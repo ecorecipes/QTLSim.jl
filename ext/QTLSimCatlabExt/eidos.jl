@@ -25,9 +25,11 @@ struct EidosCode
     code::String
 end
 
-compose(a::EidosCode, b::EidosCode) = EidosCode(Symbol(a.name, :⋅, b.name), a.code * b.code)
-compose(a::EidosCode, b::EidosCode, c::EidosCode, rest::EidosCode...) =
-    foldl(compose, (a, b, c, rest...))
+function compose(a::EidosCode, b::EidosCode)
+    isempty(a.code) && return b
+    isempty(b.code) && return a
+    EidosCode(Symbol(a.name, :⋅, b.name), a.code * b.code)
+end
 ⋅(a::EidosCode, b::EidosCode) = compose(a, b)
 
 Base.show(io::IO, c::EidosCode) = print(io, "EidosCode(:", c.name, ")")
@@ -35,6 +37,7 @@ Base.show(io::IO, ::MIME"text/plain", c::EidosCode) = print(io, c.code)
 
 "The code of a deme-level fragment for the deme `pop`, in a block that it leaves with `break`."
 function deme_block(code::AbstractString, pop::AbstractString)
+    isempty(code) && return ""
     body = replace(code, "@POP@" => pop)
     "    do {   // deme $pop\n        if ($pop.getValue(\"extinct\")) break;\n" *
         replace(body, r"^"m => "    ") * "    } while (F);\n"
@@ -62,90 +65,104 @@ eidosmeta(m::EidosMeta) = m
 
 const AnyEidos = Union{EidosCode,EidosMeta}
 
+_is_eidos_id(m::EidosMeta) = m.perm == 1:m.n && isempty(m.emit(["p$i" for i in 1:m.n]))
+
 function compose(a::EidosMeta, b::EidosMeta)
     a.n == b.n || throw(ArgumentError("composing Eidos on $(a.n) and $(b.n) demes"))
+    _is_eidos_id(a) && return b
+    _is_eidos_id(b) && return a
     EidosMeta(a.n, a.perm[b.perm], pops -> a.emit(pops) * b.emit(pops[a.perm]), Symbol(a.name, :⋅, b.name))
 end
-compose(a::AnyEidos, b::AnyEidos) = compose(eidosmeta(a), eidosmeta(b))
+compose(a::EidosMeta, b::EidosCode) = a.n == 1 && _is_eidos_id(a) ? b : compose(a, eidosmeta(b))
+compose(a::EidosCode, b::EidosMeta) = b.n == 1 && _is_eidos_id(b) ? a : compose(eidosmeta(a), b)
 compose(a::AnyEidos, b::AnyEidos, c::AnyEidos, rest::AnyEidos...) = foldl(compose, (a, b, c, rest...))
 ⋅(a::EidosMeta, b::AnyEidos) = compose(a, b)
 ⋅(a::EidosCode, b::EidosMeta) = compose(a, b)
 
-otimes(a::EidosMeta, b::EidosMeta) =
+function otimes(a::EidosMeta, b::EidosMeta)
+    a.n == 0 && _is_eidos_id(a) && return b
+    b.n == 0 && _is_eidos_id(b) && return a
     EidosMeta(a.n + b.n, vcat(a.perm, a.n .+ b.perm),
               pops -> a.emit(pops[1:a.n]) * b.emit(pops[a.n+1:end]), Symbol(a.name, :⊗, b.name))
-otimes(a::AnyEidos, b::AnyEidos) = otimes(eidosmeta(a), eidosmeta(b))
+end
+otimes(a::EidosMeta, b::EidosCode) = a.n == 0 && _is_eidos_id(a) ? b : otimes(a, eidosmeta(b))
+otimes(a::EidosCode, b::EidosMeta) = b.n == 0 && _is_eidos_id(b) ? a : otimes(eidosmeta(a), b)
+otimes(a::EidosCode, b::EidosCode) = otimes(eidosmeta(a), eidosmeta(b))
 otimes(a::AnyEidos, b::AnyEidos, c::AnyEidos, rest::AnyEidos...) = foldl(otimes, (a, b, c, rest...))
 
 "What Eidos code at each stage of the life cycle can rely on, for the deme `@POP@`."
 const EIDOS_SCOPE = Dict(
     :Zygotes => "the individuals of @POP@ carry allele vectors a0 and a1; @POP@ holds THETA, OMEGA and extinct",
-    :Adults => "adults, a0, a1 (concatenated, L values per individual), genotype, env, pheno",
-    :Survivors => "W, survived, sidx and ns ≥ 2 (and, when a model has fecundity selection, weighted, sw and nw)",
-    :Offspring => "c0 and c1, the offspring's chromosomes (concatenated, L values per offspring)")
+    :Adults => "adults_@POP@, a0_@POP@, a1_@POP@ (concatenated, L values per individual), genotype_@POP@, env_@POP@, pheno_@POP@",
+    :Survivors => "W_@POP@, survived_@POP@, sidx_@POP@ and ns_@POP@ ≥ 2 (and, when a model or step has fecundity selection, weighted_@POP@, sw_@POP@ and nw_@POP@)",
+    :Offspring => "c0_@POP@ and c1_@POP@, the offspring's chromosomes (concatenated, L values per offspring)")
+
+const EIDOS_ONE_TRAIT_VIABILITY_REPRODUCE = """
+    // reproduce: NOFF offspring of two distinct survivors; each gamete copies a parental
+    // chromosome, switching strands at most once, as QTSim does   [Survivors → Offspring]
+    // NOFF is N, as in QTSim, or density-regulated (QTLSim `noffspring`): Beverton-Holt
+    NOFF_@POP@ = N;
+    if (demography == "beverton_holt")
+        NOFF_@POP@ = min(N, rpois(1, growthRate * ns_@POP@ / (1 + (growthRate - 1) * ns_@POP@ / N)));
+    if (NOFF_@POP@ == 0) { @POP@.setValue("extinct", T); adults_@POP@.fitnessScaling = 0.0; break; }
+    i1_@POP@ = rdunif(NOFF_@POP@, 0, ns_@POP@ - 1);
+    i2_@POP@ = rdunif(NOFF_@POP@, 0, ns_@POP@ - 1);
+    dup_@POP@ = which(i1_@POP@ == i2_@POP@);
+    while (size(dup_@POP@) > 0) { i2_@POP@[dup_@POP@] = rdunif(size(dup_@POP@), 0, ns_@POP@ - 1); dup_@POP@ = which(i1_@POP@ == i2_@POP@); }
+    if (L == 1) {
+        sa0_@POP@ = a0_@POP@[sidx_@POP@]; sa1_@POP@ = a1_@POP@[sidx_@POP@];
+        c0_@POP@ = ifelse(runif(NOFF_@POP@) < 0.5, sa1_@POP@[i1_@POP@], sa0_@POP@[i1_@POP@]);
+        c1_@POP@ = ifelse(runif(NOFF_@POP@) < 0.5, sa1_@POP@[i2_@POP@], sa0_@POP@[i2_@POP@]);
+    } else {
+        par_@POP@ = c(sidx_@POP@[i1_@POP@], sidx_@POP@[i2_@POP@]);                        // the parent of each of the 2N gametes
+        npts_@POP@ = rpois(2 * NOFF_@POP@, RECOMB);                        // crossover points drawn for each gamete
+        first_@POP@ = runif(2 * NOFF_@POP@) < 0.5;                         // T: the gamete starts on the parent's a0
+        cut_@POP@ = rep(L - 1, 2 * NOFF_@POP@);                            // the last locus taken from the starting strand
+        for (j_@POP@ in which(npts_@POP@ > 0 & npts_@POP@ < L)) cut_@POP@[j_@POP@] = min(sample(0:(L - 2), npts_@POP@[j_@POP@]));
+        loc_@POP@ = rep(0:(L - 1), 2 * NOFF_@POP@);
+        at_@POP@ = repEach(par_@POP@ * L, L) + loc_@POP@;
+        g_@POP@ = ifelse((loc_@POP@ <= repEach(cut_@POP@, L)) == repEach(first_@POP@, L), a0_@POP@[at_@POP@], a1_@POP@[at_@POP@]);
+        c0_@POP@ = g_@POP@[0:(NOFF_@POP@ * L - 1)];
+        c1_@POP@ = g_@POP@[(NOFF_@POP@ * L):(2 * NOFF_@POP@ * L - 1)];
+    }
+"""
+
+eidos_viability_reproduce(::OneTraitModel) = EidosCode(:reproduce, EIDOS_ONE_TRAIT_VIABILITY_REPRODUCE)
 
 "The Eidos image of each step of the life cycle in `model` (by default QTSim's one trait), by name."
 eidos_images() = eidos_images(OneTraitModel())
 eidos_images(::OneTraitModel) = Dict{Symbol,Any}(
     :develop => EidosCode(:develop, """
     // develop: genotype the sum of allele values, phenotype genotype + e with e ~ N(0, V_E)   [Zygotes → Adults]
-    adults = @POP@.individuals;
-    a0 = adults.getValue("a0");
-    a1 = adults.getValue("a1");
-    genotype = (L == 1) ? a0 + a1 else colSums(matrix(a0, nrow = L)) + colSums(matrix(a1, nrow = L));
-    env = rnorm(size(adults), 0.0, ESD);
-    pheno = genotype + env;
+    adults_@POP@ = @POP@.individuals;
+    a0_@POP@ = adults_@POP@.getValue("a0");
+    a1_@POP@ = adults_@POP@.getValue("a1");
+    genotype_@POP@ = (L == 1) ? a0_@POP@ + a1_@POP@ else colSums(matrix(a0_@POP@, nrow = L)) + colSums(matrix(a1_@POP@, nrow = L));
+    env_@POP@ = rnorm(size(adults_@POP@), 0.0, ESD);
+    pheno_@POP@ = genotype_@POP@ + env_@POP@;
 """),
     :select => EidosCode(:select, """
     // select: move the optimum, Gaussian fitness with QTSim's 0.4, viability   [Adults → Survivors]
-    THETA = @POP@.getValue("THETA");
-    OMEGA = @POP@.getValue("OMEGA");
+    THETA_@POP@ = @POP@.getValue("THETA");
+    OMEGA_@POP@ = @POP@.getValue("OMEGA");
     if (moveGen >= 0 & gen >= moveGen) {
-        if (moveType == "phenotype") THETA = mean(pheno) + sqrt(VP) * moveSD;
-        else if (moveType == "fitness") THETA = mean(pheno) + OMEGA * moveSD;
-        else THETA = THETA + moveSD;
-        @POP@.setValue("THETA", THETA);
+        if (moveType == "phenotype") THETA_@POP@ = mean(pheno_@POP@) + sqrt(VP) * moveSD;
+        else if (moveType == "fitness") THETA_@POP@ = mean(pheno_@POP@) + OMEGA_@POP@ * moveSD;
+        else THETA_@POP@ = THETA_@POP@ + moveSD;
+        @POP@.setValue("THETA", THETA_@POP@);
     }
-    x = standardise ? (pheno - THETA) / sd(pheno) else pheno - THETA;
-    W = drift ? rep(1.0, size(adults)) else dnorm(x, 0.0, OMEGA) / (0.4 / OMEGA);
-    survived = runif(size(adults)) < W;
-    sidx = which(survived);
-    ns = size(sidx);
-    if (ns < 2) { @POP@.setValue("extinct", T); adults.fitnessScaling = 0.0; break; }
+    x_@POP@ = standardise ? (pheno_@POP@ - THETA_@POP@) / sd(pheno_@POP@) else pheno_@POP@ - THETA_@POP@;
+    W_@POP@ = drift ? rep(1.0, size(adults_@POP@)) else dnorm(x_@POP@, 0.0, OMEGA_@POP@) / (0.4 / OMEGA_@POP@);
+    survived_@POP@ = runif(size(adults_@POP@)) < W_@POP@;
+    sidx_@POP@ = which(survived_@POP@);
+    ns_@POP@ = size(sidx_@POP@);
+    if (ns_@POP@ < 2) { @POP@.setValue("extinct", T); adults_@POP@.fitnessScaling = 0.0; break; }
 """),
-    :reproduce => EidosCode(:reproduce, """
-    // reproduce: NOFF offspring of two distinct survivors; each gamete copies a parental
-    // chromosome, switching strands at most once, as QTSim does   [Survivors → Offspring]
-    // NOFF is N, as in QTSim, or density-regulated (QTLSim `noffspring`): Beverton-Holt
-    NOFF = N;
-    if (demography == "beverton_holt")
-        NOFF = min(N, rpois(1, growthRate * ns / (1 + (growthRate - 1) * ns / N)));
-    if (NOFF == 0) { @POP@.setValue("extinct", T); adults.fitnessScaling = 0.0; break; }
-    i1 = rdunif(NOFF, 0, ns - 1);
-    i2 = rdunif(NOFF, 0, ns - 1);
-    dup = which(i1 == i2);
-    while (size(dup) > 0) { i2[dup] = rdunif(size(dup), 0, ns - 1); dup = which(i1 == i2); }
-    if (L == 1) {
-        sa0 = a0[sidx]; sa1 = a1[sidx];
-        c0 = ifelse(runif(NOFF) < 0.5, sa1[i1], sa0[i1]);
-        c1 = ifelse(runif(NOFF) < 0.5, sa1[i2], sa0[i2]);
-    } else {
-        par = c(sidx[i1], sidx[i2]);                        // the parent of each of the 2N gametes
-        npts = rpois(2 * NOFF, RECOMB);                        // crossover points drawn for each gamete
-        first = runif(2 * NOFF) < 0.5;                         // T: the gamete starts on the parent's a0
-        cut = rep(L - 1, 2 * NOFF);                            // the last locus taken from the starting strand
-        for (j in which(npts > 0 & npts < L)) cut[j] = min(sample(0:(L - 2), npts[j]));
-        loc = rep(0:(L - 1), 2 * NOFF);
-        at = repEach(par * L, L) + loc;
-        g = ifelse((loc <= repEach(cut, L)) == repEach(first, L), a0[at], a1[at]);
-        c0 = g[0:(NOFF * L - 1)];
-        c1 = g[(NOFF * L):(2 * NOFF * L - 1)];
-    }
-"""),
+    :reproduce => eidos_fecundity_reproduce(EIDOS_ONE_TRAIT_VIABILITY_REPRODUCE),
     :record => EidosCode(:record, """
     // record: the parent generation's statistics, every `sampleEvery` generations   [Offspring → Offspring]
     if (gen % sampleEvery == 0)
-        catn(gen + "\\t" + mean(pheno) + "\\t" + var(genotype) + "\\t" + ns + "\\t" + @POP@.getValue("THETA") + "\\t" + @POP@.getValue("OMEGA") + ((DEMES > 1) ? "\\t" + @POP@.id else "") + ((demography != "fixed") ? "\\t" + size(adults) else ""));
+        catn(gen + "\\t" + mean(pheno_@POP@) + "\\t" + var(genotype_@POP@) + "\\t" + ns_@POP@ + "\\t" + @POP@.getValue("THETA") + "\\t" + @POP@.getValue("OMEGA") + ((DEMES > 1) ? "\\t" + @POP@.id else "") + ((demography != "fixed") ? "\\t" + size(adults_@POP@) else ""));
 """),
     :rescale => EidosCode(:rescale, """
     // rescale: the scheduled change of the fitness width, from the next generation   [Offspring → Offspring]
@@ -154,28 +171,28 @@ eidos_images(::OneTraitModel) = Dict{Symbol,Any}(
     :mutate => EidosCode(:mutate, """
     // mutate: Poisson(L·rate) mutations per offspring chromosome, each adding N(0, MUTVAR)
     // to a random locus   [Offspring → Offspring]
-    k0 = rpois(NOFF, L * rate);
-    k1 = rpois(NOFF, L * rate);
+    k0_@POP@ = rpois(NOFF_@POP@, L * rate);
+    k1_@POP@ = rpois(NOFF_@POP@, L * rate);
     if (L == 1) {
-        c0 = c0 + rnorm(NOFF, 0.0, sqrt(k0 * MUTVAR));
-        c1 = c1 + rnorm(NOFF, 0.0, sqrt(k1 * MUTVAR));
+        c0_@POP@ = c0_@POP@ + rnorm(NOFF_@POP@, 0.0, sqrt(k0_@POP@ * MUTVAR));
+        c1_@POP@ = c1_@POP@ + rnorm(NOFF_@POP@, 0.0, sqrt(k1_@POP@ * MUTVAR));
     } else {
-        at = repEach(0:(NOFF - 1), k0) * L + rdunif(sum(k0), 0, L - 1);
-        eff = rnorm(sum(k0), 0.0, sqrt(MUTVAR));
-        for (j in seqAlong(at)) c0[at[j]] = c0[at[j]] + eff[j];
-        at = repEach(0:(NOFF - 1), k1) * L + rdunif(sum(k1), 0, L - 1);
-        eff = rnorm(sum(k1), 0.0, sqrt(MUTVAR));
-        for (j in seqAlong(at)) c1[at[j]] = c1[at[j]] + eff[j];
+        at_@POP@ = repEach(0:(NOFF_@POP@ - 1), k0_@POP@) * L + rdunif(sum(k0_@POP@), 0, L - 1);
+        eff_@POP@ = rnorm(sum(k0_@POP@), 0.0, sqrt(MUTVAR));
+        for (j_@POP@ in seqAlong(at_@POP@)) c0_@POP@[at_@POP@[j_@POP@]] = c0_@POP@[at_@POP@[j_@POP@]] + eff_@POP@[j_@POP@];
+        at_@POP@ = repEach(0:(NOFF_@POP@ - 1), k1_@POP@) * L + rdunif(sum(k1_@POP@), 0, L - 1);
+        eff_@POP@ = rnorm(sum(k1_@POP@), 0.0, sqrt(MUTVAR));
+        for (j_@POP@ in seqAlong(at_@POP@)) c1_@POP@[at_@POP@[j_@POP@]] = c1_@POP@[at_@POP@[j_@POP@]] + eff_@POP@[j_@POP@];
     }
 """),
     :swap => EidosCode(:swap, """
     // swap: the offspring replace their parents   [Offspring → Zygotes]
-    kids_@POP@ = @POP@.addEmpty(count = NOFF);
-    for (k in seqLen(NOFF)) {
-        kids_@POP@[k].setValue("a0", c0[(k * L):(k * L + L - 1)]);
-        kids_@POP@[k].setValue("a1", c1[(k * L):(k * L + L - 1)]);
+    kids_@POP@ = @POP@.addEmpty(count = NOFF_@POP@);
+    for (k_@POP@ in seqLen(NOFF_@POP@)) {
+        kids_@POP@[k_@POP@].setValue("a0", c0_@POP@[(k_@POP@ * L):(k_@POP@ * L + L - 1)]);
+        kids_@POP@[k_@POP@].setValue("a1", c1_@POP@[(k_@POP@ * L):(k_@POP@ * L + L - 1)]);
     }
-    adults.fitnessScaling = 0.0;
+    adults_@POP@.fitnessScaling = 0.0;
 """))
 
 "The Eidos image of migration among the `k` demes `pops`: offspring swap places between demes."
@@ -204,19 +221,19 @@ end
 # QTSim lacks. `slim_script` splices them into the image of `select` only when `p` uses one,
 # so that the models of QTSim's own moves are unchanged. The optimum before the move
 # (THETA0) and the AR(1) noise (EPS) are deme state on @POP@, as THETA is.
-const EIDOS_CONTINUOUS_MOVE = "        else THETA = THETA + moveSD;\n"
+const EIDOS_CONTINUOUS_MOVE = "        else THETA_@POP@ = THETA_@POP@ + moveSD;\n"
 const EIDOS_FLUCTUATING_MOVE = """
         else if (moveType == "red_noise" | moveType == "periodic") {
             // θ = θ0 + d t + ε, ε AR(1) with stationary SD moveNoiseSD; or + A sin(2π t/P)
-            t = gen - moveGen;
-            if (t == 0) @POP@.setValue("THETA0", THETA);
-            THETA = @POP@.getValue("THETA0") + moveSD * t;
+            t_@POP@ = gen - moveGen;
+            if (t_@POP@ == 0) @POP@.setValue("THETA0", THETA_@POP@);
+            THETA_@POP@ = @POP@.getValue("THETA0") + moveSD * t_@POP@;
             if (moveType == "red_noise") {
-                EPS = (t == 0) ? rnorm(1, 0.0, moveNoiseSD) else
+                EPS_@POP@ = (t_@POP@ == 0) ? rnorm(1, 0.0, moveNoiseSD) else
                     moveAutocorr * @POP@.getValue("EPS") + moveNoiseSD * sqrt(1 - moveAutocorr^2) * rnorm(1);
-                @POP@.setValue("EPS", EPS);
-                THETA = THETA + EPS;
-            } else THETA = THETA + moveAmplitude * sin(2 * PI * t / movePeriod);
+                @POP@.setValue("EPS", EPS_@POP@);
+                THETA_@POP@ = THETA_@POP@ + EPS_@POP@;
+            } else THETA_@POP@ = THETA_@POP@ + moveAmplitude * sin(2 * PI * t_@POP@ / movePeriod);
         }
 """
 
@@ -228,59 +245,58 @@ function eidos_fluctuating_select(code::AbstractString = eidos_images()[:select]
     EidosCode(:select, replace(code, EIDOS_CONTINUOUS_MOVE => EIDOS_FLUCTUATING_MOVE * EIDOS_CONTINUOUS_MOVE))
 end
 
-# Fecundity selection (QTLSim `Selection = :fecundity`), which QTSim lacks. `slim_script`
-# splices it into the images of `select` and `reproduce` only when a deme or a step uses
-# it, so that the models of viability selection are unchanged. In such a model `select`
-# leaves at the stage Survivors whether parents are weighted (`weighted`), their mating
-# weights `sw` (one per survivor) and their sum `nw`, the count that density regulation
-# uses; under viability `weighted` is F, `sw` all 1 and `nw` = ns, and `reproduce` draws
-# the parents as before. The selection mode is the constant `selection`, so that a step
-# (`withparams(L.select; Selection = :fecundity)`) or a deme can set its own.
+# Fecundity selection (QTLSim `Selection = :fecundity`), which QTSim lacks. In `select`,
+# fecundity mode sets per-deme `weighted_@POP@`, mating weights `sw_@POP@` (one per
+# survivor) and their sum `nw_@POP@`. The default `:reproduce` image handles both viability
+# and fecundity locally via `exists("weighted_@POP@")` and `exists("nw_@POP@")`, keeping
+# `lower(_, :eidos)` strictly functorial; `slim_script` passes the viability-only
+# `eidos_viability_reproduce` when no deme or step uses fecundity selection.
 const EIDOS_VIABILITY = """
-    survived = runif(size(adults)) < W;
-    sidx = which(survived);
-    ns = size(sidx);
-    if (ns < 2) { @POP@.setValue("extinct", T); adults.fitnessScaling = 0.0; break; }
+    survived_@POP@ = runif(size(adults_@POP@)) < W_@POP@;
+    sidx_@POP@ = which(survived_@POP@);
+    ns_@POP@ = size(sidx_@POP@);
+    if (ns_@POP@ < 2) { @POP@.setValue("extinct", T); adults_@POP@.fitnessScaling = 0.0; break; }
 """
 const EIDOS_SELECTION = """
-    weighted = (selection == "fecundity");
-    if (weighted) {
+    weighted_@POP@ = (selection == "fecundity");
+    if (weighted_@POP@) {
         // fecundity: everyone survives, and parents are drawn in proportion to W
-        survived = rep(T, size(adults));
-        sidx = seqLen(size(adults));
-        ns = size(sidx);
-        sw = W;
-        if (sum(W > 0) < 2) { @POP@.setValue("extinct", T); adults.fitnessScaling = 0.0; break; }
+        survived_@POP@ = rep(T, size(adults_@POP@));
+        sidx_@POP@ = seqLen(size(adults_@POP@));
+        ns_@POP@ = size(sidx_@POP@);
+        sw_@POP@ = W_@POP@;
+        if (sum(W_@POP@ > 0) < 2) { @POP@.setValue("extinct", T); adults_@POP@.fitnessScaling = 0.0; break; }
     } else {
-        survived = runif(size(adults)) < W;
-        sidx = which(survived);
-        ns = size(sidx);
-        sw = rep(1.0, ns);
-        if (ns < 2) { @POP@.setValue("extinct", T); adults.fitnessScaling = 0.0; break; }
+        survived_@POP@ = runif(size(adults_@POP@)) < W_@POP@;
+        sidx_@POP@ = which(survived_@POP@);
+        ns_@POP@ = size(sidx_@POP@);
+        sw_@POP@ = rep(1.0, ns_@POP@);
+        if (ns_@POP@ < 2) { @POP@.setValue("extinct", T); adults_@POP@.fitnessScaling = 0.0; break; }
     }
-    nw = sum(sw);
+    nw_@POP@ = sum(sw_@POP@);
 """
-const EIDOS_UNIFORM_COUNT = "growthRate * ns / (1 + (growthRate - 1) * ns / N)"
-const EIDOS_WEIGHTED_COUNT = "growthRate * nw / (1 + (growthRate - 1) * nw / N)"
+const EIDOS_UNIFORM_COUNT = "growthRate * ns_@POP@ / (1 + (growthRate - 1) * ns_@POP@ / N)"
+const EIDOS_WEIGHTED_COUNT = "growthRate * ((exists(\"weighted_@POP@\") ? weighted_@POP@ else F) ? nw_@POP@ else ns_@POP@) / (1 + (growthRate - 1) * ((exists(\"weighted_@POP@\") ? weighted_@POP@ else F) ? nw_@POP@ else ns_@POP@) / N)"
 const EIDOS_UNIFORM_PARENTS = """
-    i1 = rdunif(NOFF, 0, ns - 1);
-    i2 = rdunif(NOFF, 0, ns - 1);
-    dup = which(i1 == i2);
-    while (size(dup) > 0) { i2[dup] = rdunif(size(dup), 0, ns - 1); dup = which(i1 == i2); }
+    i1_@POP@ = rdunif(NOFF_@POP@, 0, ns_@POP@ - 1);
+    i2_@POP@ = rdunif(NOFF_@POP@, 0, ns_@POP@ - 1);
+    dup_@POP@ = which(i1_@POP@ == i2_@POP@);
+    while (size(dup_@POP@) > 0) { i2_@POP@[dup_@POP@] = rdunif(size(dup_@POP@), 0, ns_@POP@ - 1); dup_@POP@ = which(i1_@POP@ == i2_@POP@); }
 """
 const EIDOS_WEIGHTED_PARENTS = """
-    if (weighted) {
+    if (exists("weighted_@POP@") ? weighted_@POP@ else F) {
         // two distinct parents, each drawn with probability proportional to its weight
-        i1 = sample(0:(ns - 1), NOFF, T, sw);
-        i2 = sample(0:(ns - 1), NOFF, T, sw);
-        dup = which(i1 == i2);
-        for (t in 1:100) { if (size(dup) == 0) break; i2[dup] = sample(0:(ns - 1), size(dup), T, sw); dup = which(i1 == i2); }
-        for (j in dup) { w2 = sw; w2[i1[j]] = 0.0; i2[j] = sample(0:(ns - 1), 1, T, w2); }   // nearly all weight on one
+        i1_@POP@ = sample(0:(ns_@POP@ - 1), NOFF_@POP@, T, sw_@POP@);
+        i2_@POP@ = sample(0:(ns_@POP@ - 1), NOFF_@POP@, T, sw_@POP@);
+        dup_@POP@ = which(i1_@POP@ == i2_@POP@);
+        for (t_@POP@ in 1:100) { if (size(dup_@POP@) == 0) break; i2_@POP@[dup_@POP@] = sample(0:(ns_@POP@ - 1), size(dup_@POP@), T, sw_@POP@); dup_@POP@ = which(i1_@POP@ == i2_@POP@); }
+        for (j_@POP@ in dup_@POP@) { w2_@POP@ = sw_@POP@; w2_@POP@[i1_@POP@[j_@POP@]] = 0.0; i2_@POP@[j_@POP@] = sample(0:(ns_@POP@ - 1), 1, T, w2_@POP@); }   // nearly all weight on one
+        weighted_@POP@ = F;
     } else {
-        i1 = rdunif(NOFF, 0, ns - 1);
-        i2 = rdunif(NOFF, 0, ns - 1);
-        dup = which(i1 == i2);
-        while (size(dup) > 0) { i2[dup] = rdunif(size(dup), 0, ns - 1); dup = which(i1 == i2); }
+        i1_@POP@ = rdunif(NOFF_@POP@, 0, ns_@POP@ - 1);
+        i2_@POP@ = rdunif(NOFF_@POP@, 0, ns_@POP@ - 1);
+        dup_@POP@ = which(i1_@POP@ == i2_@POP@);
+        while (size(dup_@POP@) > 0) { i2_@POP@[dup_@POP@] = rdunif(size(dup_@POP@), 0, ns_@POP@ - 1); dup_@POP@ = which(i1_@POP@ == i2_@POP@); }
     }
 """
 
@@ -294,30 +310,26 @@ end
 "The Eidos images of `select` and `reproduce` (by default QTSim's) with fecundity selection added."
 eidos_fecundity_select(code::AbstractString = eidos_images()[:select].code) =
     EidosCode(:select, eidos_splice(code, EIDOS_VIABILITY, EIDOS_SELECTION, "select"))
-function eidos_fecundity_reproduce(code::AbstractString = eidos_images()[:reproduce].code)
+function eidos_fecundity_reproduce(code::AbstractString = EIDOS_ONE_TRAIT_VIABILITY_REPRODUCE)
     code = eidos_splice(code, EIDOS_UNIFORM_COUNT, EIDOS_WEIGHTED_COUNT, "reproduce")
     EidosCode(:reproduce, eidos_splice(code, EIDOS_UNIFORM_PARENTS, EIDOS_WEIGHTED_PARENTS, "reproduce"))
 end
 
 # Phenotypic plasticity (QTLSim `Plasticity`, a reaction norm of fixed slope), which QTSim
-# lacks. `slim_script` splices it into the image of `select` only when a deme or a step uses
-# it, so that the other models are unchanged. As in the kernel (QTLSim.express_plasticity!)
-# the norm is expressed once the optimum of the generation is set: every phenotype gains
-# (b/B)·θ_{t−τ}, and the cost multiplies every fitness. The deme's record of its last
-# cueLag + 1 optima (CUES, the latest first) is deme state on @POP@; before the first
-# generation the environment is taken to have been the first one seen.
-const EIDOS_DEVIATION = "    x = standardise ? (pheno - THETA) / sd(pheno) else pheno - THETA;\n"
-const EIDOS_FITNESS = "    W = drift ? rep(1.0, size(adults)) else dnorm(x, 0.0, OMEGA) / (0.4 / OMEGA);\n"
+# lacks. `slim_script` splices it into the image of `select` only when a deme uses it, and
+# `eidos_with_params` splices it locally on any step carrying plasticity parameters.
+const EIDOS_DEVIATION = "    x_@POP@ = standardise ? (pheno_@POP@ - THETA_@POP@) / sd(pheno_@POP@) else pheno_@POP@ - THETA_@POP@;\n"
+const EIDOS_FITNESS = "    W_@POP@ = drift ? rep(1.0, size(adults_@POP@)) else dnorm(x_@POP@, 0.0, OMEGA_@POP@) / (0.4 / OMEGA_@POP@);\n"
 const EIDOS_PLASTICITY = """
     // plasticity: the reaction norm z = g + b ε + e, with the environment ε = θ/B as it was
     // cueLag generations ago
-    cues = @POP@.getValue("CUES");
-    if (isNULL(cues)) cues = rep(THETA, cueLag + 1);
-    cues = c(THETA, cues)[0:cueLag];
-    @POP@.setValue("CUES", cues);
-    pheno = pheno + (plasticity / optSlope) * cues[cueLag];
+    cues_@POP@ = @POP@.getValue("CUES");
+    if (isNULL(cues_@POP@)) cues_@POP@ = rep(THETA_@POP@, cueLag + 1);
+    cues_@POP@ = c(THETA_@POP@, cues_@POP@)[0:cueLag];
+    @POP@.setValue("CUES", cues_@POP@);
+    pheno_@POP@ = pheno_@POP@ + (plasticity / optSlope) * cues_@POP@[cueLag];
 """
-const EIDOS_PLASTICITY_COST = "    if (!drift) W = W * exp(-(plasticity^2) / (2 * plastCostSD^2));   // the cost of plasticity\n"
+const EIDOS_PLASTICITY_COST = "    if (!drift) W_@POP@ = W_@POP@ * exp(-(plasticity^2) / (2 * plastCostSD^2));   // the cost of plasticity\n"
 
 "The Eidos image of `select` (by default QTSim's) with a reaction norm of fixed slope added."
 function eidos_plastic_select(code::AbstractString = eidos_images()[:select].code)
@@ -380,6 +392,10 @@ function eidos_with_params(::OneTraitModel, s, c::EidosCode)
     code = c.code
     s.name === :select && get(pr, :MoveType, :none) in (:red_noise, :periodic) &&
         (code = eidos_fluctuating_select(code).code)
+    s.name === :select && haskey(pr, :Selection) &&
+        (code = eidos_fecundity_select(code).code)
+    s.name === :select && any(k -> k in QTLSim.PLASTICITY_FIELDS, keys(pr)) &&
+        (code = eidos_plastic_select(code).code)
     haskey(pr, :ω) && (code = replace(code, "@POP@.getValue(\"OMEGA\")" => eidos_literal(pr.ω)))
     haskey(pr, :θ) && (code = replace(code, "@POP@.getValue(\"THETA\")" => eidos_literal(pr.θ)))
     # the mutational variance per mutation, from the step's mutation scalar or rate
@@ -502,20 +518,21 @@ function slim_model(f, ps::Vector{Params}, images, migration_rate)
     # QTLSim's fluctuating moves: in the image of the plain select when a deme uses one, and
     # their constants when a deme or a step does
     fluctuating = any(q -> q.MoveType in FLUCTUATING_MOVES, ps)
-    # fecundity selection: in the images of the plain select and reproduce when a deme or a
-    # step uses it, with the constant `selection`
-    fecund = any(q -> q.Selection === :fecundity, ps) ||
-             any(g -> !(g isa ObExpr) && haskey(stepparams(g), :Selection), stepsof(f))
+    # fecundity selection: splice into plain select when a deme uses it; step-only fecundity
+    # is spliced locally in eidos_with_params. When neither any deme nor any step uses
+    # fecundity, slim_script uses the plain viability reproduce image.
+    deme_fecund = any(q -> q.Selection === :fecundity, ps)
+    step_fecund = any(g -> !(g isa ObExpr) && haskey(stepparams(g), :Selection), stepsof(f))
+    fecund = deme_fecund || step_fecund
     builtin = Dict{Any,Any}()
     fluctuating && (builtin[:select] = eidos_fluctuating_select(model, table[:select].code))
-    if fecund
-        builtin[:select] = eidos_fecundity_select(get(builtin, :select, table[:select]).code)
-        builtin[:reproduce] = eidos_fecundity_reproduce(table[:reproduce].code)
-    end
-    # phenotypic plasticity: in the image of the plain select when a deme or a step uses it,
-    # with its constants
-    plastic = any(q -> q.Plasticity != 0, ps) || plastic_steps(f)
-    plastic && (builtin[:select] = eidos_plastic_select(get(builtin, :select, table[:select]).code))
+    deme_fecund && (builtin[:select] = eidos_fecundity_select(get(builtin, :select, table[:select]).code))
+    fecund || (builtin[:reproduce] = eidos_viability_reproduce(model))
+    # phenotypic plasticity: in the image of the plain select when a deme uses it; step-only
+    # plasticity is spliced locally in eidos_with_params
+    deme_plastic = any(q -> q.Plasticity != 0, ps)
+    plastic = deme_plastic || plastic_steps(f)
+    deme_plastic && (builtin[:select] = eidos_plastic_select(get(builtin, :select, table[:select]).code))
     isempty(builtin) || (images = merge(builtin, Dict{Any,Any}(images)))
     stepmoves = any(g -> !(g isa ObExpr) && get(stepparams(g), :MoveType, :none) in FLUCTUATING_MOVES, stepsof(f))
     # a constant whose value differs between demes is a vector, one value per deme, and deme state

@@ -81,7 +81,9 @@ print(slim_script(meta, p; migration_rate = 0.01))  # the same metapopulation in
 
 Steps can carry parameters (`withparams`), demes can have their own `Params`
 (`[p1, p2, p3] ⊗ demes(3)`), and `operators()` gives the kernel's operators to compose
-directly. The population is also an attributed C-set (ACSet, `lift`, `lower!`).
+directly. `population_schema()` (`SchPopulation`), `lift`, and `lower!` provide an
+attributed C-set (ACSet) schema and serialization/inspection layer over `World` snapshots
+(the simulation steps themselves operate directly on `World` arrays).
 
 ## Features
 
@@ -165,8 +167,9 @@ The facts that justify the decomposition and the lowerings (the heritability alg
 stabilising selection, the mutational input, unbiased recombination, a generation as a
 composite and a run as its iterate, a lowering fixed by its images on the steps, demes,
 migration and the monoidal structure, the Gaussian moment recursion) are proved in Lean 4
-with Mathlib, in the library `CategoricalQuantGen` of the project this package comes from.
-It is not part of this repository; docstrings cite it as `lean/CategoricalQuantGen/…`.
+with Mathlib in an external library, `CategoricalQuantGen`, outside this repository.
+Those Lean proof files are **not bundled** in `QTLSim.jl`; docstrings and tutorials that
+cite `lean/CategoricalQuantGen/…` refer to that external proof library.
 
 ## Licence
 

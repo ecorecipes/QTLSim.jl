@@ -89,8 +89,10 @@ print(slim_script(meta, p; migration_rate = 0.01))  # the same metapopulation in
 The SLiM model generated this way agrees with QTSim in distribution, with one locus or
 many, and on a model QTSim does not have, demes coupled by migration, the kernel and the
 SLiM model agree with each other. In the kernel the
-steps are operators, which can be rearranged, extended or stratified into demes, and the
-population is also an attributed C-set (ACSet):
+steps are operators, which can be rearranged, extended or stratified into demes;
+`population_schema()` (`SchPopulation`), `lift`, and `lower!` also expose an attributed
+C-set (ACSet) schema and serialization/inspection layer over `World` snapshots (simulation
+steps execute directly on `World` arrays):
 
 ```julia
 (; develop, select, reproduce, mutate, swap, generation) = operators()
@@ -142,8 +144,9 @@ on every change.
 ## Proofs in Lean
 
 The facts that justify the decomposition and the lowerings are proved in Lean 4 with
-Mathlib, in the library `CategoricalQuantGen` of the project this package comes from (not
-part of the package's repository); docstrings cite it as `lean/CategoricalQuantGen/…`.
+Mathlib in an external library, `CategoricalQuantGen`, outside this repository. Those Lean
+proof files are **not bundled** in `QTLSim.jl`; docstrings and tutorials that cite
+`lean/CategoricalQuantGen/…` refer to that external proof library.
 
 ## Licence
 

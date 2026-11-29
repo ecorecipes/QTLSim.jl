@@ -199,20 +199,20 @@ end
                   MutationScalar = 0.02, MutationRatePerGamete = 0.5, InitFitnessSD = 0.3)
     p = Params(base; NoTraits = 2, MutCorr = 0.4, SelCorr = -0.3, MoveDirection = [1.0, 2.0])
     s = slim_script(g, p)
-    @test occursin("rmvnorm(sum(k0), rep(0.0, NT), MUTCOV)", s) && occursin("defineConstant(\"NT\", 2)", s)
-    @test occursin("matrixMult(matrix(SINV, nrow = NT, byrow = T), D)", s)
+    @test occursin("rmvnorm(sum(k0_p1), rep(0.0, NT), MUTCOV)", s) && occursin("defineConstant(\"NT\", 2)", s)
+    @test occursin("matrixMult(matrix(SINV, nrow = NT, byrow = T), D_p1)", s)
     @test occursin("\\tz1\\tz2\\tG11\\tG12\\tG22\\ttheta1\\ttheta2", s)
     @test occursin("rep(0.0, L * NT)", s) && occursin("pop.setValue(\"THETA\", rep(0.0, NT));", s)
     @test occursin("MCORR", s) && occursin("MCOV", slim_script(g, Params(p; MutCorr = 0.0, MutCov = [2e-4 1e-4; 1e-4 2e-4])))
     # the same syntax: each step's image comes from the trait table
     imgs = Ext.eidos_trait_images()
     @test Set(keys(imgs)) == Set(keys(Ext.eidos_images()))
-    @test occursin("for (r in 0:(NT - 1)) gsum = c(gsum,", s) && occursin("from0 = (loc <= repEach(cut, L))", s)
+    @test occursin("for (r_p1 in 0:(NT - 1)) gsum_p1 = c(gsum_p1,", s) && occursin("from0_p1 = (loc_p1 <= repEach(cut_p1, L))", s)
     # one trait's model is untouched (the golden file test above), and has none of this
     @test !occursin("NT", slim_script(g, base))
     # fecundity selection splices into the trait table as into the one-trait table
     sf = slim_script(g, Params(p; Selection = :fecundity))
-    @test occursin("weighted = (selection == \"fecundity\")", sf) && occursin("matrixMult", sf)
+    @test occursin("weighted_p1 = (selection == \"fecundity\")", sf) && occursin("matrixMult", sf)
     # several demes share the trait parameters; migration moves whole allele vectors
     @test occursin("migRate", slim_script(g ⊗ g ⋅ L.migrate(2), p; migration_rate = 0.01))
     @test_throws ArgumentError slim_script(g ⊗ g ⋅ L.migrate(2), [p, Params(p; SelCorr = 0.2)])
@@ -296,9 +296,9 @@ end
     @test !r.extinct && length(r.gmatrix) == 2 * pθ.NoGenerations
     # Eidos: the step's θ, Ω, direction and mutation are literals in its code
     e = lower(withparams(L.select, pt; θ = [0.1, -0.1]), :eidos; model = TraitModel(2)).code
-    @test occursin("THETA = c(0.1, -0.1);", e)
+    @test occursin("THETA_@POP@ = c(0.1, -0.1);", e)
     e = lower(withparams(L.select, pt; Ω = [0.1 0.0; 0.0 0.05], MoveDirection = [3.0, 4.0]), :eidos; model = TraitModel(2)).code
-    @test occursin("c(10.0, 0.0, 0.0, 20.0)", e) && occursin("c(0.6, 0.8)", e) && occursin("OMEGA = 1.0;", e)
+    @test occursin("c(10.0, 0.0, 0.0, 20.0)", e) && occursin("c(0.6, 0.8)", e) && occursin("OMEGA_@POP@ = 1.0;", e)
     e = lower(withparams(L.mutate, pt; MutCov = C), :eidos; model = TraitModel(2)).code
     @test occursin("matrix(c(0.002, -0.0005, -0.0005, 0.001), nrow = 2, byrow = T) / (2 * L * rate)", e)
     # a step's m alone rescales the deme's MUTCOV, unless the deme gives M itself
@@ -349,7 +349,7 @@ end
     @test a.trait_lag == b.trait_lag && a.gmatrix == b.gmatrix
     # Eidos: the fluctuating code, its constants, and a step's own noise
     s = slim_script(g, pr)
-    @test occursin("xi = drop(matrixMult(NOISEROOT", s) && occursin("defineConstant(\"NOISEL\"", s) &&
+    @test occursin("xi_p1 = drop(matrixMult(NOISEROOT", s) && occursin("defineConstant(\"NOISEL\"", s) &&
           occursin("defineConstant(\"NOISEROOT\", matrix(NOISEL", s)
     s = slim_script(g, pp)
     @test occursin("* FDIR;", s) && occursin("defineConstant(\"NOISEROOT\", (moveNoiseSD *", s)

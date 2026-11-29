@@ -96,9 +96,9 @@
 
     # the Eidos lowering: the new moves are in the generated model, and only there
     g = lifecycle().generation
-    for (t, marker) in ((:red_noise, "moveAutocorr * p1.getValue(\"EPS\")"), (:periodic, "sin(2 * PI * t / movePeriod)"))
+    for (t, marker) in ((:red_noise, "moveAutocorr * p1.getValue(\"EPS\")"), (:periodic, "sin(2 * PI * t_p1 / movePeriod)"))
         s = slim_script(g, Params(pm; MoveType = t))
-        @test occursin(marker, s) && occursin("p1.setValue(\"THETA0\", THETA)", s)
+        @test occursin(marker, s) && occursin("p1.setValue(\"THETA0\", THETA_p1)", s)
         @test occursin("defineConstant(\"moveType\", \"$t\")", s)
         for c in ("moveNoiseSD", "moveAutocorr", "moveAmplitude", "movePeriod")
             @test occursin("defineConstant(\"$c\"", s)

@@ -212,15 +212,6 @@ function lower(f, target::Symbol; images = Dict{Symbol,Any}(), record = nothing,
             target === :eidos ? eidos_images(m) :
             target === :moments ? moment_images(m, record) :
             throw(ArgumentError("unknown target :$target; the targets are :kernel, :eidos and :moments"))
-    # a select step with its own Selection: Eidos needs the images of select and reproduce
-    # that know fecundity selection (eidos.jl); the kernel and moments images always do
-    if target === :eidos && any(g -> !(g isa ObExpr) && haskey(stepparams(g), :Selection), stepsof(f))
-        table[:select] = eidos_fecundity_select(table[:select].code)
-        table[:reproduce] = eidos_fecundity_reproduce(table[:reproduce].code)
-    end
-    # likewise a select step with its own reaction norm (Plasticity and its fields)
-    target === :eidos && m isa OneTraitModel && plastic_steps(f) &&
-        (table[:select] = eidos_plastic_select(table[:select].code))
     table = merge!(Dict{Any,Any}(table), Dict{Any,Any}(images))
     gens = Dict{Any,Any}()
     for g in stepsof(f)

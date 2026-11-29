@@ -165,3 +165,135 @@ end
     z3 = law_z((LG1 ⊗ LG2) ⋅ (LG3 ⊗ LG4), (LG3 ⊗ LG4) ⋅ (LG3 ⊗ LG4); stats = (:pheno_mean,), R = 300, ngen = 60)
     @test any(abs.(z3) .> 4)
 end
+
+# Extract variable names assigned (`x = ...`, `x[...] = ...`, or `for (x in ...)`) inside
+# each `do { // deme <pop> ... } while (F);` block of emitted Eidos code.
+function _eidos_deme_assigned_vars(src::AbstractString)
+    vars = Dict{String,Set{String}}()
+    cur = nothing
+    for raw in split(src, '\n')
+        mstart = match(r"^\s*do\s*\{\s*//\s*deme\s+(\w+)", raw)
+        if mstart !== nothing
+            cur = String(mstart.captures[1])
+            get!(vars, cur, Set{String}())
+            continue
+        end
+        if cur !== nothing && occursin(r"^\s*\}\s*while\s*\(F\);", raw)
+            cur = nothing
+            continue
+        end
+        cur === nothing && continue
+        # strip comments and quoted strings
+        line = replace(raw, r"//.*$" => "")
+        line = replace(line, r"\"[^\"]*\"" => "\"\"")
+        # find assignments outside function-call parentheses (so named args like `nrow = L` are excluded)
+        for m in eachmatch(r"\b([A-Za-z_]\w*)\s*(?:\[[^=;]*\])?\s*=(?!=)", line)
+            idx = m.offset
+            idx > 1 && line[prevind(line, idx)] == '.' && continue
+            prefix = line[1:prevind(line, idx)]
+            count(==('('), prefix) == count(==(')'), prefix) || continue
+            push!(vars[cur], String(m.captures[1]))
+        end
+        for m in eachmatch(r"\bfor\s*\(\s*([A-Za-z_]\w*)\s+in\b", line)
+            push!(vars[cur], String(m.captures[1]))
+        end
+    end
+    vars
+end
+
+@testset "Eidos lowering: strict unitors, disjoint per-deme state (interchange), and strict functoriality" begin
+    M = Ext.LoweringCategory{:eidos}()
+    Z = Ext.Stage{:eidos}(:Zygotes)
+    A = Ext.Stage{:eidos}(:Adults)
+    I0 = Catlab.munit[M]()
+    dev = lower(LAWS.develop, :eidos; typed = true)
+    dev2 = lower(LAWS.develop ⊗ LAWS.develop, :eidos; typed = true)
+
+    # Strict unitors for both EidosCode and EidosMeta (composition and monoidal unit)
+    Z2 = Catlab.otimes[M](Z, Z)
+    A2 = Catlab.otimes[M](A, A)
+    @test Catlab.compose[M](Catlab.id[M](Z), dev).image == dev.image
+    @test Catlab.compose[M](dev, Catlab.id[M](A)).image == dev.image
+    @test Catlab.compose[M](Catlab.id[M](Z2), dev2).image === dev2.image
+    @test Catlab.compose[M](dev2, Catlab.id[M](A2)).image === dev2.image
+    @test Catlab.otimes[M](Catlab.id[M](I0), dev).image == dev.image
+    @test Catlab.otimes[M](dev, Catlab.id[M](I0)).image == dev.image
+    @test Catlab.otimes[M](Catlab.id[M](I0), dev2).image === dev2.image
+    @test Catlab.otimes[M](dev2, Catlab.id[M](I0)).image === dev2.image
+    @test isempty(Catlab.otimes[M](Catlab.id[M](Z), Catlab.id[M](Z)).image.emit(["p1", "p2"]))
+    @test isempty(Catlab.id[M](Z2).image.emit(["p1", "p2"]))
+
+    # Interchange: (develop ⊗ develop) ⋅ (select ⊗ select) ⋅ ... must keep p1 and p2
+    # stage variables completely disjoint so p2 never overwrites p1's state before p1 runs.
+    interchange_1 = (LAWS.develop ⊗ LAWS.develop) ⋅
+                    (withparams(LAWS.select; Selection = :fecundity, Plasticity = 0.3, MoveType = :periodic) ⊗
+                     withparams(LAWS.select; MoveType = :red_noise)) ⋅
+                    (LAWS.reproduce ⊗ LAWS.reproduce) ⋅
+                    (LAWS.record ⊗ LAWS.record) ⋅
+                    (LAWS.rescale ⊗ LAWS.rescale) ⋅
+                    (LAWS.mutate ⊗ LAWS.mutate) ⋅
+                    (LAWS.swap ⊗ LAWS.swap)
+    src1 = lower(interchange_1, :eidos).emit(["p1", "p2"])
+    vars1 = _eidos_deme_assigned_vars(src1)
+    @test !isempty(vars1["p1"]) && !isempty(vars1["p2"])
+    @test isempty(intersect(vars1["p1"], vars1["p2"]))
+    @test all(v -> endswith(v, "_p1"), vars1["p1"])
+    @test all(v -> endswith(v, "_p2"), vars1["p2"])
+    # Check that p1's develop defines pheno_p1, p2's develop defines pheno_p2, and p1's select reads pheno_p1
+    @test occursin("pheno_p1 = genotype_p1 + env_p1;", src1)
+    @test occursin("pheno_p2 = genotype_p2 + env_p2;", src1)
+
+    # Same disjoint-state check for TraitModel(2)
+    pt2 = Params(LP; NoTraits = 2, MutCorr = 0.3, SelCorr = -0.2)
+    interchange_2 = (LAWS.develop ⊗ LAWS.develop) ⋅
+                    (withparams(LAWS.select, pt2; Selection = :fecundity, MoveType = :red_noise) ⊗
+                     withparams(LAWS.select, pt2; MoveType = :periodic)) ⋅
+                    (LAWS.reproduce ⊗ LAWS.reproduce) ⋅
+                    (LAWS.record ⊗ LAWS.record) ⋅
+                    (LAWS.rescale ⊗ LAWS.rescale) ⋅
+                    (LAWS.mutate ⊗ LAWS.mutate) ⋅
+                    (LAWS.swap ⊗ LAWS.swap)
+    src2 = lower(interchange_2, :eidos; model = TraitModel(2)).emit(["p1", "p2"])
+    vars2 = _eidos_deme_assigned_vars(src2)
+    @test !isempty(vars2["p1"]) && !isempty(vars2["p2"])
+    @test isempty(intersect(vars2["p1"], vars2["p2"]))
+    @test all(v -> endswith(v, "_p1"), vars2["p1"])
+    @test all(v -> endswith(v, "_p2"), vars2["p2"])
+
+    # Functoriality: lower(f ⋅ g, :eidos) == compose(lower(f, :eidos), lower(g, :eidos))
+    # and lower(h1 ⊗ h2, :eidos) == otimes(lower(h1, :eidos), lower(h2, :eidos))
+    # even when one factor/step carries Selection or Plasticity parameters!
+    f_fec = LAWS.develop ⋅ withparams(LAWS.select; Selection = :fecundity)
+    g_rep = LAWS.reproduce ⋅ LAWS.mutate ⋅ LAWS.swap
+    @test lower(f_fec ⋅ g_rep, :eidos).code ==
+          Catlab.compose(lower(f_fec, :eidos), lower(g_rep, :eidos)).code
+    @test occursin("sample(0:(ns_@POP@ - 1), NOFF_@POP@, T, sw_@POP@)", lower(f_fec ⋅ g_rep, :eidos).code)
+
+    # Tensor functoriality with fecundity on one deme only: deme p1's select must NOT be mutated
+    h_fec = withparams(LG; Selection = :fecundity)
+    e_fec = lower(LG ⊗ h_fec, :eidos).emit(["p1", "p2"])
+    @test e_fec == Catlab.otimes(lower(LG, :eidos), lower(h_fec, :eidos)).emit(["p1", "p2"])
+    @test !occursin("weighted_p1 = (", e_fec) && !occursin("nw_p1 =", e_fec)
+    @test occursin("weighted_p2 = (\"fecundity\" == \"fecundity\");", e_fec) && occursin("nw_p2 =", e_fec)
+
+    # Tensor functoriality with plasticity on one deme only: deme p1 must NOT get cues/plasticity
+    h_pl = withparams(LG; Plasticity = 0.3)
+    @test lower(LG ⊗ h_pl, :eidos).emit(["p1", "p2"]) ==
+          Catlab.otimes(lower(LG, :eidos), lower(h_pl, :eidos)).emit(["p1", "p2"])
+    @test !occursin("cues_p1", lower(LG ⊗ h_pl, :eidos).emit(["p1", "p2"]))
+    @test occursin("cues_p2", lower(LG ⊗ h_pl, :eidos).emit(["p1", "p2"]))
+
+    # Composition functoriality with plasticity on one generation only
+    @test lower(LG ⋅ h_pl, :eidos).code ==
+          Catlab.compose(lower(LG, :eidos), lower(h_pl, :eidos)).code
+
+    # Functoriality on TraitModel(2) with fecundity on one step
+    f2_fec = LAWS.develop ⋅ withparams(LAWS.select, pt2; Selection = :fecundity)
+    @test lower(f2_fec ⋅ g_rep, :eidos; model = TraitModel(2)).code ==
+          Catlab.compose(lower(f2_fec, :eidos; model = TraitModel(2)),
+                         lower(g_rep, :eidos; model = TraitModel(2))).code
+    h2_fec = withparams(LG, pt2; Selection = :fecundity)
+    @test lower(LG ⊗ h2_fec, :eidos; model = TraitModel(2)).emit(["p1", "p2"]) ==
+          Catlab.otimes(lower(LG, :eidos; model = TraitModel(2)),
+                        lower(h2_fec, :eidos; model = TraitModel(2))).emit(["p1", "p2"])
+end

@@ -67,81 +67,81 @@ reproduction() {
     do {   // deme p1
         if (p1.getValue("extinct")) break;
         // develop: genotype the sum of allele values, phenotype genotype + e with e ~ N(0, V_E)   [Zygotes → Adults]
-        adults = p1.individuals;
-        a0 = adults.getValue("a0");
-        a1 = adults.getValue("a1");
-        genotype = (L == 1) ? a0 + a1 else colSums(matrix(a0, nrow = L)) + colSums(matrix(a1, nrow = L));
-        env = rnorm(size(adults), 0.0, ESD);
-        pheno = genotype + env;
+        adults_p1 = p1.individuals;
+        a0_p1 = adults_p1.getValue("a0");
+        a1_p1 = adults_p1.getValue("a1");
+        genotype_p1 = (L == 1) ? a0_p1 + a1_p1 else colSums(matrix(a0_p1, nrow = L)) + colSums(matrix(a1_p1, nrow = L));
+        env_p1 = rnorm(size(adults_p1), 0.0, ESD);
+        pheno_p1 = genotype_p1 + env_p1;
         // select: move the optimum, Gaussian fitness with QTSim's 0.4, viability   [Adults → Survivors]
-        THETA = p1.getValue("THETA");
-        OMEGA = p1.getValue("OMEGA");
+        THETA_p1 = p1.getValue("THETA");
+        OMEGA_p1 = p1.getValue("OMEGA");
         if (moveGen >= 0 & gen >= moveGen) {
-            if (moveType == "phenotype") THETA = mean(pheno) + sqrt(VP) * moveSD;
-            else if (moveType == "fitness") THETA = mean(pheno) + OMEGA * moveSD;
-            else THETA = THETA + moveSD;
-            p1.setValue("THETA", THETA);
+            if (moveType == "phenotype") THETA_p1 = mean(pheno_p1) + sqrt(VP) * moveSD;
+            else if (moveType == "fitness") THETA_p1 = mean(pheno_p1) + OMEGA_p1 * moveSD;
+            else THETA_p1 = THETA_p1 + moveSD;
+            p1.setValue("THETA", THETA_p1);
         }
-        x = standardise ? (pheno - THETA) / sd(pheno) else pheno - THETA;
-        W = drift ? rep(1.0, size(adults)) else dnorm(x, 0.0, OMEGA) / (0.4 / OMEGA);
-        survived = runif(size(adults)) < W;
-        sidx = which(survived);
-        ns = size(sidx);
-        if (ns < 2) { p1.setValue("extinct", T); adults.fitnessScaling = 0.0; break; }
+        x_p1 = standardise ? (pheno_p1 - THETA_p1) / sd(pheno_p1) else pheno_p1 - THETA_p1;
+        W_p1 = drift ? rep(1.0, size(adults_p1)) else dnorm(x_p1, 0.0, OMEGA_p1) / (0.4 / OMEGA_p1);
+        survived_p1 = runif(size(adults_p1)) < W_p1;
+        sidx_p1 = which(survived_p1);
+        ns_p1 = size(sidx_p1);
+        if (ns_p1 < 2) { p1.setValue("extinct", T); adults_p1.fitnessScaling = 0.0; break; }
         // reproduce: NOFF offspring of two distinct survivors; each gamete copies a parental
         // chromosome, switching strands at most once, as QTSim does   [Survivors → Offspring]
         // NOFF is N, as in QTSim, or density-regulated (QTLSim `noffspring`): Beverton-Holt
-        NOFF = N;
+        NOFF_p1 = N;
         if (demography == "beverton_holt")
-            NOFF = min(N, rpois(1, growthRate * ns / (1 + (growthRate - 1) * ns / N)));
-        if (NOFF == 0) { p1.setValue("extinct", T); adults.fitnessScaling = 0.0; break; }
-        i1 = rdunif(NOFF, 0, ns - 1);
-        i2 = rdunif(NOFF, 0, ns - 1);
-        dup = which(i1 == i2);
-        while (size(dup) > 0) { i2[dup] = rdunif(size(dup), 0, ns - 1); dup = which(i1 == i2); }
+            NOFF_p1 = min(N, rpois(1, growthRate * ns_p1 / (1 + (growthRate - 1) * ns_p1 / N)));
+        if (NOFF_p1 == 0) { p1.setValue("extinct", T); adults_p1.fitnessScaling = 0.0; break; }
+        i1_p1 = rdunif(NOFF_p1, 0, ns_p1 - 1);
+        i2_p1 = rdunif(NOFF_p1, 0, ns_p1 - 1);
+        dup_p1 = which(i1_p1 == i2_p1);
+        while (size(dup_p1) > 0) { i2_p1[dup_p1] = rdunif(size(dup_p1), 0, ns_p1 - 1); dup_p1 = which(i1_p1 == i2_p1); }
         if (L == 1) {
-            sa0 = a0[sidx]; sa1 = a1[sidx];
-            c0 = ifelse(runif(NOFF) < 0.5, sa1[i1], sa0[i1]);
-            c1 = ifelse(runif(NOFF) < 0.5, sa1[i2], sa0[i2]);
+            sa0_p1 = a0_p1[sidx_p1]; sa1_p1 = a1_p1[sidx_p1];
+            c0_p1 = ifelse(runif(NOFF_p1) < 0.5, sa1_p1[i1_p1], sa0_p1[i1_p1]);
+            c1_p1 = ifelse(runif(NOFF_p1) < 0.5, sa1_p1[i2_p1], sa0_p1[i2_p1]);
         } else {
-            par = c(sidx[i1], sidx[i2]);                        // the parent of each of the 2N gametes
-            npts = rpois(2 * NOFF, RECOMB);                        // crossover points drawn for each gamete
-            first = runif(2 * NOFF) < 0.5;                         // T: the gamete starts on the parent's a0
-            cut = rep(L - 1, 2 * NOFF);                            // the last locus taken from the starting strand
-            for (j in which(npts > 0 & npts < L)) cut[j] = min(sample(0:(L - 2), npts[j]));
-            loc = rep(0:(L - 1), 2 * NOFF);
-            at = repEach(par * L, L) + loc;
-            g = ifelse((loc <= repEach(cut, L)) == repEach(first, L), a0[at], a1[at]);
-            c0 = g[0:(NOFF * L - 1)];
-            c1 = g[(NOFF * L):(2 * NOFF * L - 1)];
+            par_p1 = c(sidx_p1[i1_p1], sidx_p1[i2_p1]);                        // the parent of each of the 2N gametes
+            npts_p1 = rpois(2 * NOFF_p1, RECOMB);                        // crossover points drawn for each gamete
+            first_p1 = runif(2 * NOFF_p1) < 0.5;                         // T: the gamete starts on the parent's a0
+            cut_p1 = rep(L - 1, 2 * NOFF_p1);                            // the last locus taken from the starting strand
+            for (j_p1 in which(npts_p1 > 0 & npts_p1 < L)) cut_p1[j_p1] = min(sample(0:(L - 2), npts_p1[j_p1]));
+            loc_p1 = rep(0:(L - 1), 2 * NOFF_p1);
+            at_p1 = repEach(par_p1 * L, L) + loc_p1;
+            g_p1 = ifelse((loc_p1 <= repEach(cut_p1, L)) == repEach(first_p1, L), a0_p1[at_p1], a1_p1[at_p1]);
+            c0_p1 = g_p1[0:(NOFF_p1 * L - 1)];
+            c1_p1 = g_p1[(NOFF_p1 * L):(2 * NOFF_p1 * L - 1)];
         }
         // record: the parent generation's statistics, every `sampleEvery` generations   [Offspring → Offspring]
         if (gen % sampleEvery == 0)
-            catn(gen + "\t" + mean(pheno) + "\t" + var(genotype) + "\t" + ns + "\t" + p1.getValue("THETA") + "\t" + p1.getValue("OMEGA") + ((DEMES > 1) ? "\t" + p1.id else "") + ((demography != "fixed") ? "\t" + size(adults) else ""));
+            catn(gen + "\t" + mean(pheno_p1) + "\t" + var(genotype_p1) + "\t" + ns_p1 + "\t" + p1.getValue("THETA") + "\t" + p1.getValue("OMEGA") + ((DEMES > 1) ? "\t" + p1.id else "") + ((demography != "fixed") ? "\t" + size(adults_p1) else ""));
         // rescale: the scheduled change of the fitness width, from the next generation   [Offspring → Offspring]
         if (gen == changeGen) p1.setValue("OMEGA", changeSD);
         // mutate: Poisson(L·rate) mutations per offspring chromosome, each adding N(0, MUTVAR)
         // to a random locus   [Offspring → Offspring]
-        k0 = rpois(NOFF, L * rate);
-        k1 = rpois(NOFF, L * rate);
+        k0_p1 = rpois(NOFF_p1, L * rate);
+        k1_p1 = rpois(NOFF_p1, L * rate);
         if (L == 1) {
-            c0 = c0 + rnorm(NOFF, 0.0, sqrt(k0 * MUTVAR));
-            c1 = c1 + rnorm(NOFF, 0.0, sqrt(k1 * MUTVAR));
+            c0_p1 = c0_p1 + rnorm(NOFF_p1, 0.0, sqrt(k0_p1 * MUTVAR));
+            c1_p1 = c1_p1 + rnorm(NOFF_p1, 0.0, sqrt(k1_p1 * MUTVAR));
         } else {
-            at = repEach(0:(NOFF - 1), k0) * L + rdunif(sum(k0), 0, L - 1);
-            eff = rnorm(sum(k0), 0.0, sqrt(MUTVAR));
-            for (j in seqAlong(at)) c0[at[j]] = c0[at[j]] + eff[j];
-            at = repEach(0:(NOFF - 1), k1) * L + rdunif(sum(k1), 0, L - 1);
-            eff = rnorm(sum(k1), 0.0, sqrt(MUTVAR));
-            for (j in seqAlong(at)) c1[at[j]] = c1[at[j]] + eff[j];
+            at_p1 = repEach(0:(NOFF_p1 - 1), k0_p1) * L + rdunif(sum(k0_p1), 0, L - 1);
+            eff_p1 = rnorm(sum(k0_p1), 0.0, sqrt(MUTVAR));
+            for (j_p1 in seqAlong(at_p1)) c0_p1[at_p1[j_p1]] = c0_p1[at_p1[j_p1]] + eff_p1[j_p1];
+            at_p1 = repEach(0:(NOFF_p1 - 1), k1_p1) * L + rdunif(sum(k1_p1), 0, L - 1);
+            eff_p1 = rnorm(sum(k1_p1), 0.0, sqrt(MUTVAR));
+            for (j_p1 in seqAlong(at_p1)) c1_p1[at_p1[j_p1]] = c1_p1[at_p1[j_p1]] + eff_p1[j_p1];
         }
         // swap: the offspring replace their parents   [Offspring → Zygotes]
-        kids_p1 = p1.addEmpty(count = NOFF);
-        for (k in seqLen(NOFF)) {
-            kids_p1[k].setValue("a0", c0[(k * L):(k * L + L - 1)]);
-            kids_p1[k].setValue("a1", c1[(k * L):(k * L + L - 1)]);
+        kids_p1 = p1.addEmpty(count = NOFF_p1);
+        for (k_p1 in seqLen(NOFF_p1)) {
+            kids_p1[k_p1].setValue("a0", c0_p1[(k_p1 * L):(k_p1 * L + L - 1)]);
+            kids_p1[k_p1].setValue("a1", c1_p1[(k_p1 * L):(k_p1 * L + L - 1)]);
         }
-        adults.fitnessScaling = 0.0;
+        adults_p1.fitnessScaling = 0.0;
     } while (F);
     dead = 0;
     for (pop in sim.subpopulations) dead = dead + asInteger(pop.getValue("extinct"));

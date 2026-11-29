@@ -247,20 +247,20 @@ end
     code(f) = lower(f, :eidos).code
     plain = code(L.select)
     s = code(withparams(L.select; ω = 0.3))
-    @test occursin("OMEGA = 0.3;", s) && !occursin("OMEGA = @POP@.getValue(\"OMEGA\");", s)
+    @test occursin("OMEGA_@POP@ = 0.3;", s) && !occursin("OMEGA_@POP@ = @POP@.getValue(\"OMEGA\");", s)
     s = code(withparams(L.select; θ = 0.1))
-    @test occursin("THETA = 0.1;", s) && occursin("if (-1 >= 0 & gen >= -1)", s)
+    @test occursin("THETA_@POP@ = 0.1;", s) && occursin("if (-1 >= 0 & gen >= -1)", s)
     s = code(withparams(L.select; MoveType = :continuous, MoveFitnessSD = 0.01, MoveFitnessSDGen = 100))
-    @test occursin("if (100 >= 0 & gen >= 100)", s) && occursin("THETA = THETA + 0.01;", s)
+    @test occursin("if (100 >= 0 & gen >= 100)", s) && occursin("THETA_@POP@ = THETA_@POP@ + 0.01;", s)
     @test !occursin("red_noise", s)
     # the bare image of a step with a fluctuating move has the fluctuating moves
     s = code(withparams(L.select; MoveType = :periodic, MoveAmplitude = 0.1, MovePeriod = 50.0))
-    @test occursin("\"periodic\" == \"periodic\"", s) && occursin("0.1 * sin(2 * PI * t / 50.0)", s)
+    @test occursin("\"periodic\" == \"periodic\"", s) && occursin("0.1 * sin(2 * PI * t_@POP@ / 50.0)", s)
     @test !occursin("red_noise", plain)                                   # the plain step is QTSim's
     s = code(withparams(L.mutate; MutationScalar = 0.01))
-    @test occursin("((0.01 / (2 * L * rate)) * VE)", s) && !occursin("k0 * MUTVAR", s)
+    @test occursin("((0.01 / (2 * L * rate)) * VE)", s) && !occursin("k0_@POP@ * MUTVAR", s)
     @test occursin("// mutate: Poisson(L·rate) mutations", s)              # comments untouched
-    @test occursin("RECOMB", code(L.reproduce)) && occursin("rpois(2 * NOFF, 3.0)", code(withparams(L.reproduce; RecombPoissonMean = 3.0)))
+    @test occursin("RECOMB", code(L.reproduce)) && occursin("rpois(2 * NOFF_@POP@, 3.0)", code(withparams(L.reproduce; RecombPoissonMean = 3.0)))
     @test occursin("gen % 10 == 0", code(withparams(L.record; Sample = 10)))
     @test occursin("if (gen == 50) @POP@.setValue(\"OMEGA\", 0.5);",
                    code(withparams(L.rescale; ChangeFitnessGen = 50, ChangeFitnessSD = 0.5)))
@@ -273,17 +273,17 @@ end
     # slim_script: a step's fluctuating move defines the constants it reads
     p = Params(PopSize=100, NoQTL=1, Ploidy=2, NoGenerations=30, InitFitnessSD = 0.3)
     sc = slim_script(withparams(g; MoveType = :periodic, MoveFitnessSDGen = 10, MoveAmplitude = 0.1), p)
-    @test occursin("defineConstant(\"movePeriod\", 100.0)", sc) && occursin("0.1 * sin(2 * PI * t / movePeriod)", sc)
+    @test occursin("defineConstant(\"movePeriod\", 100.0)", sc) && occursin("0.1 * sin(2 * PI * t_p1 / movePeriod)", sc)
     @test !occursin("movePeriod", slim_script(g, p))
-    # fecundity selection: spliced into select and reproduce only when a deme or a step uses it
+    # fecundity selection: spliced into select only when a deme or a step uses it; slim_script omits it when unused
     @test !occursin("selection", slim_script(g, p)) && !occursin("weighted", slim_script(g, p))
     sc = slim_script(g, Params(p; Selection = :fecundity))
     @test occursin("defineConstant(\"selection\", \"fecundity\")", sc)
-    @test occursin("i1 = sample(0:(ns - 1), NOFF, T, sw);", sc) && occursin("growthRate * nw /", sc)
-    @test occursin("i1 = rdunif(NOFF, 0, ns - 1);", sc)                 # viability, as before
+    @test occursin("i1_p1 = sample(0:(ns_p1 - 1), NOFF_p1, T, sw_p1);", sc) && occursin("nw_p1 else ns_p1", sc)
+    @test occursin("i1_p1 = rdunif(NOFF_p1, 0, ns_p1 - 1);", sc)                 # viability, as before
     s = code(withparams(L.select; Selection = :fecundity))
-    @test occursin("weighted = (\"fecundity\" == \"fecundity\");", s)
-    @test occursin("sample(0:(ns - 1), NOFF, T, sw)", code(L.develop ⋅ withparams(L.select; Selection = :fecundity) ⋅ L.reproduce))
+    @test occursin("weighted_@POP@ = (\"fecundity\" == \"fecundity\");", s)
+    @test occursin("sample(0:(ns_@POP@ - 1), NOFF_@POP@, T, sw_@POP@)", code(L.develop ⋅ withparams(L.select; Selection = :fecundity) ⋅ L.reproduce))
     sc = slim_script(g ⊗ g ⋅ L.migrate(2), [p, Params(p; Selection = :fecundity)])
     @test occursin("defineConstant(\"selection\", c(\"viability\", \"fecundity\"))", sc) &&
           occursin("p1.getValue(\"selection\") == \"fecundity\"", sc)

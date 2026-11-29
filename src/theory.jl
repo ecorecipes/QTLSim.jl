@@ -62,7 +62,8 @@ with probability ½; the two copies of one offspring come from different parents
 probability of identity rises by `1/(2n)` per generation (inbreeding size `n`), the
 mutation–drift balance is `E[V_G] = 2nV_m` exactly, `Var(Δp)` is that of `n` and the
 variance decays by `1 − 1/(2n + 1)` per generation without mutation (eigenvalue size
-`n + ½`); Lean `CategoricalQuantGen/EffectiveSize.lean`, symbolic checks
+`n + ½`); proved in the external Lean 4 library `CategoricalQuantGen/EffectiveSize.lean`
+(not bundled in this repository), with symbolic checks in
 `validate/symbolic/check_effective_size.jl`. Neutral kernel runs agree (decay of variance,
 mutation–drift balance and pair coalescence times with a tenth to all of 200 and 1000
 adults surviving: 27 of 27 cells within 5% or two standard errors;

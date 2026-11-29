@@ -53,8 +53,9 @@ a function `(state, rng) -> state` for `:kernel` and `:moments`, a string of Eid
 `:eidos`. A key that is the name of a step with parameters, `first(Catlab.args(s))` for
 the generator `s`, gives that step its own image. Eidos steps keep a deme's state on its
 subpopulation: `@POP@.getValue("THETA")` and `@POP@.getValue("OMEGA")` are its optimum
-and fitness width, set with `setValue`, and the steps before `select` leave `adults`,
-`genotype` and `pheno` defined.
+and fitness width, set with `setValue`, and per-deme stage variables are suffixed with
+`_@POP@` so concurrent demes do not collide (the steps before `select` leave
+`adults_@POP@`, `genotype_@POP@` and `pheno_@POP@` defined).
 
 The targets are categories (roadmap C1): each image is checked when `f` is lowered — it
 must be a morphism of the target (an `Operator` or `DemeOp` for `:kernel` and `:moments`,
@@ -478,8 +479,9 @@ relabelling the demes, not even for the island model (k = 2 demes of 2 individua
 counterexample). Each call therefore visits the demes in a uniformly random order (a
 `randperm(rng, k)`), and the individuals of each deme in order. Then migration commutes
 with every relabelling that preserves the matrix, in distribution: every relabelling for
-the island model (`island_migrate_after_generation_equivariant` in
-`lean/CategoricalQuantGen/Migration.lean`), the rotations and reflections of the ring for
+the island model (`island_migrate_after_generation_equivariant` in the external Lean 4
+library `lean/CategoricalQuantGen/Migration.lean`, not bundled in this repository), the
+rotations and reflections of the ring for
 [`stepping_stone`](@ref). Extinct demes are skipped. The SLiM lowering draws its order
 the same way.
 """
@@ -510,9 +512,12 @@ function ndemes end
 """
     population_schema()
 
-The schema of the population ACSet: individuals and alleles, a map `owner` from each
-allele to the individual carrying it, allele attribute `effect`, and individual
-attributes `env`, `genotype`, `phenotype` and `fitness`. Requires Catlab.
+The schema `SchPopulation` of the population ACSet: individuals and alleles, a map `owner`
+from each allele to the individual carrying it, allele attribute `effect`, and individual
+attributes `env`, `genotype`, `phenotype` and `fitness`. Together with [`lift`](@ref) and
+[`lower!`](@ref), this provides a schema/serialization and inspection layer translating
+`World` snapshots to and from Catlab ACSets; simulation steps themselves execute directly
+on `World` arrays. Requires Catlab.
 """
 function population_schema end
 

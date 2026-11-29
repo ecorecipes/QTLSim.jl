@@ -178,14 +178,14 @@
     sp = slim_script(g, Params(short; over...))
     @test occursin("defineConstant(\"plasticity\", 0.8)", sp) && occursin("defineConstant(\"cueLag\", 2)", sp) &&
           occursin("defineConstant(\"optSlope\", 2.0)", sp) && occursin("defineConstant(\"plastCostSD\", 1.5)", sp)
-    @test occursin("pheno = pheno + (plasticity / optSlope) * cues[cueLag];", sp) && occursin("p1.setValue(\"CUES\", cues);", sp)
+    @test occursin("pheno_p1 = pheno_p1 + (plasticity / optSlope) * cues_p1[cueLag];", sp) && occursin("p1.setValue(\"CUES\", cues_p1);", sp)
     @test occursin("defineConstant(\"plastCostSD\", INF)", slim_script(g, Params(short; Plasticity = 0.5)))
     # the rest of the model is the plain one's
     strip(s) = filter(l -> !occursin(r"plasticity|optSlope|cueLag|plastCostSD|cues|CUES|// cueLag", l), split(s, '\n'))
     @test strip(sp) == strip(plain)
     # a step's slope is a literal; per-deme slopes are deme state
     st = slim_script(withparams(g; Plasticity = 0.3), short)
-    @test occursin("pheno = pheno + (0.3 / optSlope) * cues[cueLag];", st) && occursin("defineConstant(\"plasticity\", 0.0)", st)
+    @test occursin("pheno_p1 = pheno_p1 + (0.3 / optSlope) * cues_p1[cueLag];", st) && occursin("defineConstant(\"plasticity\", 0.0)", st)
     @test occursin("(0.3 / optSlope)", Ext.lower(withparams(L.select; Plasticity = 0.3), :eidos).code)
     sd = slim_script(g ⊗ g, [Params(short; Plasticity = 0.5), short])
     @test occursin("defineConstant(\"plasticity\", c(0.5, 0.0))", sd) && occursin("p2.getValue(\"plasticity\")", sd)
