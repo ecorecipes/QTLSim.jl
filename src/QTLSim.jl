@@ -16,6 +16,8 @@ functions are declared, documented and exported here.
 module QTLSim
 
 using Random, Statistics, Distributions
+using EcologicalInterfaces: EcologicalInterfaces, NoIntervention
+import EcologicalInterfaces: simulate
 using LinearAlgebra: I, kron, eigvals, eigen, Symmetric, cholesky, det, tr, dot, norm, schur, ordschur!, isposdef, Diagonal
 
 include("params.jl")
@@ -47,6 +49,7 @@ include("emulator.jl")
 include("block_lineages.jl")
 include("two_stage.jl")
 include("k50_gradient.jl")
+include("interfaces.jl")
 
 # the simulation kernel
 export Params, World, genomes, setgenomes!, simulate, run!, generation!, init_env!, checkparams,

@@ -1000,14 +1000,23 @@ The same seed gives the same run with the same versions of Julia and Distributio
 the streams of `rand(rng, 1:n)` and of the Poisson sampler are not guaranteed across
 their releases.
 """
-function simulate(p::Params; seed=p.Seed, init::Symbol=:zero, burnin::Union{Nothing,Integer}=nothing,
+function simulate(p::Params; seed=nothing, rng::Union{Nothing,AbstractRNG}=nothing,
+                  init::Symbol=:zero, burnin::Union{Nothing,Integer}=nothing,
                   at::Integer=first_event(p), target=:genic, spectrum=nothing)
-    seed === nothing && (seed = Int(rand(RandomDevice(), UInt32)))
-    init === :zero && return merge(run!(World(p), MersenneTwister(seed)), (; seed))
+    eff_seed = if seed !== nothing
+        seed
+    elseif rng !== nothing
+        Int(rand(rng, UInt32))
+    elseif p.Seed !== nothing
+        p.Seed
+    else
+        Int(rand(RandomDevice(), UInt32))
+    end
+    init === :zero && return merge(run!(World(p), MersenneTwister(eff_seed)), (; seed = eff_seed))
     init === :equilibrium || throw(ArgumentError("init is :zero or :equilibrium; got :$init"))
     burnin === nothing && throw(ArgumentError("init = :equilibrium needs burnin, the generations run before generation `at`"))
-    rng = MersenneTwister(seed)
-    w = equilibrium_world(p, rng; burnin, at, target, spectrum = spectrum === nothing ? stationary_spectrum(p) : spectrum)
+    sim_rng = MersenneTwister(eff_seed)
+    w = equilibrium_world(p, sim_rng; burnin, at, target, spectrum = spectrum === nothing ? stationary_spectrum(p) : spectrum)
     start = w.gen
-    merge(run!(w, rng; resume = true), (; seed, start))
+    merge(run!(w, sim_rng; resume = true), (; seed = eff_seed, start))
 end
