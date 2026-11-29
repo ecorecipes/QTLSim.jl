@@ -5,8 +5,461 @@
 # morphisms"). Several of them repeat hand tests written before the declarations
 # (`covers`); those stay.
 
-using QTLSim: ModelMorphism, Reduction
+using QTLSim: ModelMorphism, Reduction, LIFECYCLE_STAGES, check_semantic_functor
 import QTLSim: model_morphisms, closure_order
+
+# --- helpers for copying and projecting Moments / DemeMoments states --------------------
+
+function _copy_demecov(c::DemeCov)
+    DemeCov(copy(c.T), copy(c.R), copy(c.Q), copy(c.ω), copy(c.ρ), c.origins,
+            Dict{Any,Any}(), c.ploidy, c.drift, copy(c.α2),
+            c.gain === nothing ? nothing : copy(c.gain))
+end
+_copy_demecov(::Nothing) = nothing
+
+function _copy_moments(m::Moments; cov = _copy_demecov(m.cov))
+    Moments(m.p, m.gen, m.zbar, m.VG, m.VP, m.θ, m.ω, m.nsurv, m.Wbar, m.S,
+            m.zs, m.VGs, m.zoff, m.VGoff, m.extinct, m.N, m.Noff, m.θ0,
+            m.erosion, m.VE, m.weighted, m.W2bar, cov, m.idx, m.sinv,
+            m.shift, copy(m.cues), m.cuegen)
+end
+
+function _copy_deme_moments(s::DemeMoments)
+    isempty(s.demes) && return DemeMoments(Moments[])
+    cov = _copy_demecov(s.demes[1].cov)
+    DemeMoments([_copy_moments(m; cov = cov) for m in s.demes])
+end
+
+function _copy_state(x::Moments)
+    _copy_moments(x)
+end
+_copy_state(x::DemeMoments) = _copy_deme_moments(x)
+_copy_state(x::EidosState) = EidosState(x.stage, x.code, copy(x.pops))
+_copy_state(x) = deepcopy(x)
+
+# --- empirical haplotype moments from a kernel World (for :kernel ⇒ :moments) -----------
+
+function _empirical_cov(p::Params, G::Array{Float64,3}, VG_target::Float64;
+                        loci::Symbol = :multilocus, erosion::Bool = false)
+    loci === :aggregate && return nothing
+    n = size(G, 3)
+    L, P = p.NoQTL, p.Ploidy
+    α2 = loci in (:rare_alleles, :rare_local) ? QTLSim.rare_alleles_effect(p, loci) : 0.0
+    v_init = isfinite(VG_target) ? max(VG_target, 0.0) : 0.0
+    cov = DemeCov(p, [float(max(n, 2))], [v_init]; α2, drift = erosion, localal = loci === :rare_local)
+    (n <= 1 || !isfinite(VG_target) || VG_target <= 0.0) && return cov
+    nc = length(cov.ω)
+    w_ld = nc > 1 ? sum(view(cov.ω, 2:nc)) : 0.0
+    if P == 2
+        h1 = vec(sum(view(G, :, 1, :); dims = 1))
+        h2 = vec(sum(view(G, :, 2, :); dims = 1))
+        hbar = (sum(h1) + sum(h2)) / (2n)
+        T_tot = (sum(abs2, h1 .- hbar) + sum(abs2, h2 .- hbar)) / (2n)
+        R_tot = sum((h1 .- hbar) .* (h2 .- hbar)) / n
+        T_gen = 0.0
+        R_gen = 0.0
+        @inbounds for l in 1:L
+            a1 = view(G, l, 1, :)
+            a2 = view(G, l, 2, :)
+            ab = (sum(a1) + sum(a2)) / (2n)
+            T_gen += (sum(abs2, a1 .- ab) + sum(abs2, a2 .- ab)) / (2n)
+            R_gen += sum((a1 .- ab) .* (a2 .- ab)) / n
+        end
+        v_emp = 2 * (T_tot + R_tot)
+        sc = v_emp > 0 ? VG_target / v_emp : 1.0
+        T_gen *= sc; R_gen *= sc
+        T_ld = (T_tot - T_gen / sc) * sc
+        R_ld = (R_tot - R_gen / sc) * sc
+        if w_ld > 0 && nc > 1
+            cov.T[1, 1] = T_gen
+            cov.R[1, 1] = R_gen
+            for k in 2:nc
+                frac = cov.ω[k] / w_ld
+                cov.T[1, k] = T_ld * frac
+                cov.R[1, k] = R_ld * frac
+            end
+        else
+            cov.T[1, 1] = T_tot * sc
+            cov.R[1, 1] = R_tot * sc
+        end
+        if erosion
+            Nf = max(float(n), 2.0)
+            for k in 1:nc
+                cov.Q[1, 1, k] = -(cov.T[1, k] + cov.R[1, k]) / (2Nf - 2)
+            end
+        else
+            cov.Q .= 0.0
+        end
+    else
+        h1 = vec(sum(view(G, :, 1, :); dims = 1))
+        hbar = mean(h1)
+        T_tot = sum(abs2, h1 .- hbar) / n
+        T_gen = 0.0
+        @inbounds for l in 1:L
+            a1 = view(G, l, 1, :)
+            ab = mean(a1)
+            T_gen += sum(abs2, a1 .- ab) / n
+        end
+        sc = T_tot > 0 ? VG_target / T_tot : 1.0
+        T_gen *= sc
+        T_ld = (T_tot - T_gen / sc) * sc
+        if w_ld > 0 && nc > 1
+            cov.T[1, 1] = T_gen
+            for k in 2:nc
+                cov.T[1, k] = T_ld * (cov.ω[k] / w_ld)
+            end
+        else
+            cov.T[1, 1] = T_tot * sc
+        end
+        cov.R .= 0.0
+        if erosion
+            Nf = max(float(n), 2.0)
+            for k in 1:nc
+                cov.Q[1, 1, k] = -cov.T[1, k] / (Nf - 1)
+            end
+        else
+            cov.Q .= 0.0
+        end
+    end
+    cov
+end
+
+function _world_to_moments(w::World, stage::Symbol; loci::Symbol = :multilocus, erosion::Bool = false)
+    p = w.p
+    p.NoTraits == 1 || throw(ArgumentError("_world_to_moments supports one-trait Worlds; got NoTraits = $(p.NoTraits)"))
+    VE = QTLSim.envVar(p)
+    if stage === :Zygotes
+        g = chr_genotypes(w, w.chr, w.N)
+        zbar = isempty(g) ? NaN : mean(g)
+        VG = length(g) > 1 ? var(g) : 0.0
+        cov = _empirical_cov(p, genomes(w), VG; loci, erosion)
+        m = Moments(p; zbar, VG, erosion, cov)
+        m.VP = VG + VE
+    elseif stage === :Adults
+        g = view(w.genotype, 1:w.N)
+        zbar = isempty(g) ? NaN : mean(g)
+        VG = length(g) > 1 ? var(g) : 0.0
+        cov = _empirical_cov(p, genomes(w), VG; loci, erosion)
+        m = Moments(p; zbar, VG, erosion, cov)
+        m.VP = VG + VE
+    elseif stage === :Survivors
+        surv = w.survivors
+        g_all = view(w.genotype, 1:w.N)
+        zbar = isempty(g_all) ? NaN : mean(g_all)
+        VG = length(g_all) > 1 ? var(g_all) : 0.0
+        g_surv = isempty(surv) ? Float64[] : w.genotype[surv]
+        zs = isempty(g_surv) ? NaN : mean(g_surv)
+        VGs = length(g_surv) > 1 ? var(g_surv) : 0.0
+        G_all = genomes(w)
+        G_surv = isempty(surv) ? zeros(Float64, p.NoQTL, p.Ploidy, 0) : G_all[:, :, surv]
+        cov = _empirical_cov(p, G_surv, VGs; loci, erosion)
+        m = Moments(p; zbar, VG, erosion, cov)
+        m.VP = VG + VE
+        m.zs = zs
+        m.VGs = VGs
+        m.nsurv = float(length(surv))
+        m.weighted = w.weighted
+        m.Wbar = w.weighted ? (w.N > 0 ? w.wsum / w.N : 0.0) : (w.N > 0 ? length(surv) / w.N : 0.0)
+        m.W2bar = w.N > 0 ? mean(abs2, view(w.fitness, 1:w.N)) : 0.0
+    elseif stage === :Offspring
+        g = chr_genotypes(w, w.schr, w.Noff)
+        zoff = isempty(g) ? NaN : mean(g)
+        VGoff = length(g) > 1 ? var(g) : 0.0
+        cov = _empirical_cov(p, genomes(w; offspring = true), VGoff; loci, erosion)
+        m = Moments(p; zbar = zoff, VG = VGoff, erosion, cov)
+        m.zoff = zoff
+        m.VGoff = VGoff
+        m.Noff = float(w.Noff)
+    else
+        throw(ArgumentError("unknown life-cycle stage :$stage"))
+    end
+    m.θ = w.θ
+    m.ω = w.ω
+    m.gen = w.gen
+    m.N = float(w.N)
+    m.VE = VE
+    m.extinct = w.extinct
+    m.θ0 = w.θ0
+    m.shift = w.plastic
+    m.cues = copy(w.cues)
+    m.cuegen = w.cuegen
+    m
+end
+
+function _stratified_to_moments(s::Stratified, stage::Symbol; loci::Symbol = :multilocus, erosion::Bool = false)
+    k = length(s.demes)
+    ms = [_world_to_moments(w, stage; loci, erosion) for w in s.demes]
+    if loci === :aggregate || k == 0
+        for (i, m) in enumerate(ms); m.idx = i; end
+        return DemeMoments(ms)
+    end
+    c1 = ms[1].cov
+    nc = length(c1.ω)
+    T = zeros(Float64, k, nc)
+    R = zeros(Float64, k, nc)
+    Q = zeros(Float64, k, k, nc)
+    α2 = zeros(Float64, k)
+    for d in 1:k
+        cd = ms[d].cov
+        T[d, :] .= cd.T[1, :]
+        R[d, :] .= cd.R[1, :]
+        Q[d, d, :] .= cd.Q[1, 1, :]
+        α2[d] = cd.α2[1]
+    end
+    shared = DemeCov(T, R, Q, copy(c1.ω), copy(c1.ρ), c1.origins, Dict{Any,Any}(),
+                     c1.ploidy, c1.drift, α2, loci === :rare_local ? zeros(Float64, k) : nothing)
+    for (i, m) in enumerate(ms)
+        m.cov = shared
+        m.idx = i
+    end
+    DemeMoments(ms)
+end
+
+function _kernel_to_moments_component(stage::Symbol, loci::Symbol, erosion::Bool)
+    return function (st)
+        st isa World && return _world_to_moments(st, stage; loci, erosion)
+        st isa Stratified && return _stratified_to_moments(st, stage; loci, erosion)
+        throw(ArgumentError("kernel_to_moments component at :$stage expects World or Stratified; got $(typeof(st))"))
+    end
+end
+
+function kernel_to_moments_morphism(; loci::Symbol = :multilocus, erosion::Bool = false,
+                                    model = OneTraitModel(), between::Bool = false)
+    loci in (:aggregate, :multilocus, :rare_alleles, :rare_local) ||
+        throw(ArgumentError("loci must be :aggregate, :multilocus, :rare_alleles or :rare_local; got :$loci"))
+    drift = erosion || between
+    comps = Dict{Symbol,Function}(
+        s => _kernel_to_moments_component(s, loci, drift) for s in LIFECYCLE_STAGES
+    )
+    ModelMorphism(:kernel, :moments, comps;
+                  name = "kernel ⇒ moments(:$loci)",
+                  from = ":kernel",
+                  to = ":moments(:$loci)",
+                  kind = :natural_transformation,
+                  statement = "sample mean, genetic variance, and empirical haplotype second moments from :kernel to :moments(:$loci)",
+                  condition = loci === :aggregate ? "exact on develop/record/rescale/swap; approximate on select/reproduce" :
+                              "exact on develop/record/rescale/swap; Gaussian/multilocus closure on select/reproduce",
+                  source_options = (model = model_of(model),),
+                  target_options = (model = model_of(model), loci = loci, erosion = drift, between = between))
+end
+
+# --- moments closure projection natural transformations (:moments ⇒ :moments) -----------
+
+const _CLOSURE_RANK = Dict(:aggregate => 1, :multilocus => 2, :rare_alleles => 3, :rare_local => 4)
+
+function _sync_stage_var!(m_dst::Moments, m_src::Moments, stage::Symbol)
+    m_src.cov === nothing && return m_dst
+    v = cov_vpop(m_src, m_src.cov)
+    if stage === :Zygotes
+        m_dst.VG = v
+    elseif stage === :Adults
+        m_dst.VG = v
+        m_dst.VP = v + m_dst.VE
+    elseif stage === :Survivors
+        m_dst.VGs = v
+    elseif stage === :Offspring
+        m_dst.VGoff = v
+    end
+    m_dst
+end
+
+function _project_moments_state(m::Moments, stage::Symbol, to_loci::Symbol)
+    if to_loci === :aggregate
+        m2 = _copy_moments(m; cov = nothing)
+        return _sync_stage_var!(m2, m, stage)
+    end
+    m2 = _copy_moments(m)
+    if m2.cov !== nothing
+        if to_loci === :multilocus
+            m2.cov.α2 .= 0.0
+            m2.cov.gain = nothing
+        elseif to_loci === :rare_alleles
+            m2.cov.gain = nothing
+        end
+    end
+    m2
+end
+
+function _project_moments_state(s::DemeMoments, stage::Symbol, to_loci::Symbol)
+    isempty(s.demes) && return DemeMoments(Moments[])
+    if to_loci === :aggregate
+        ms2 = [_sync_stage_var!(_copy_moments(m; cov = nothing), m, stage) for m in s.demes]
+        return DemeMoments(ms2)
+    end
+    cov = _copy_demecov(s.demes[1].cov)
+    if cov !== nothing
+        if to_loci === :multilocus
+            cov.α2 .= 0.0
+            cov.gain = nothing
+        elseif to_loci === :rare_alleles
+            cov.gain = nothing
+        end
+    end
+    DemeMoments([_copy_moments(m; cov = cov) for m in s.demes])
+end
+
+function moments_closure_morphism(from_loci::Symbol, to_loci::Symbol; model = OneTraitModel())
+    haskey(_CLOSURE_RANK, from_loci) ||
+        throw(ArgumentError("unknown closure :$from_loci; expected one of :aggregate, :multilocus, :rare_alleles, :rare_local"))
+    haskey(_CLOSURE_RANK, to_loci) ||
+        throw(ArgumentError("unknown closure :$to_loci; expected one of :aggregate, :multilocus, :rare_alleles, :rare_local"))
+    _CLOSURE_RANK[from_loci] >= _CLOSURE_RANK[to_loci] ||
+        throw(ArgumentError("closure projection must go from finer to coarser closure; got :$from_loci ⇒ :$to_loci"))
+    comps = Dict{Symbol,Function}(
+        s => (let st = s, tl = to_loci; x -> _project_moments_state(x, st, tl) end) for s in LIFECYCLE_STAGES
+    )
+    ModelMorphism(:moments, :moments, comps;
+                  name = ":$from_loci ⇒ :$to_loci",
+                  from = ":$from_loci",
+                  to = ":$to_loci",
+                  kind = :refinement,
+                  statement = "closure projection from :$from_loci to :$to_loci moments semantics",
+                  condition = from_loci === to_loci ? "always (identity)" :
+                              (from_loci === :rare_local && to_loci === :rare_alleles) ? "exact when gain Λ = 0 (one deme, common optimum, or zero migration)" :
+                              (from_loci === :rare_alleles && to_loci === :multilocus) ? "exact as α² → 0; closure defect β²α²/(2s) on select" :
+                              (from_loci === :multilocus && to_loci === :aggregate) ? "exact for haploids without drift; LD closure defect on reproduce for diploids" :
+                              "composite closure refinement",
+                  source_options = (model = model_of(model), loci = from_loci),
+                  target_options = (model = model_of(model), loci = to_loci))
+end
+
+# --- exact plasticity conjugacy natural transformation (:moments ⇒ :moments) ------------
+
+function moments_conjugacy_morphism(p_plastic::Params, p_plain::Params)
+    p_plastic.NoTraits == 1 && p_plain.NoTraits == 1 ||
+        throw(ArgumentError("moments_conjugacy_morphism is for one-trait models"))
+    p_plastic.CueLag == 0 && isinf(p_plastic.PlasticityCostSD) ||
+        throw(ArgumentError("exact plasticity conjugacy requires CueLag = 0 and PlasticityCostSD = Inf"))
+    p_plain.Plasticity == 0.0 ||
+        throw(ArgumentError("target Params must have Plasticity = 0.0; got $(p_plain.Plasticity)"))
+    p_plastic.MoveType === :continuous && p_plain.MoveType === :continuous ||
+        throw(ArgumentError("exact plasticity conjugacy requires MoveType = :continuous on both Params"))
+    φ = QTLSim.plasticity_ratio(p_plastic)
+    expected_rate = (1.0 - φ) * p_plastic.MoveFitnessSD
+    isapprox(p_plain.MoveFitnessSD, expected_rate; atol = 1e-12, rtol = 1e-9) ||
+        throw(ArgumentError("expected plain MoveFitnessSD = (1 - φ)*k = $expected_rate; got $(p_plain.MoveFitnessSD)"))
+    scale = 1.0 - φ
+    map_one = function (m::Moments)
+        m2 = _copy_moments(m)
+        m2.p = p_plain
+        m2.θ = scale * m.θ
+        m2.shift = 0.0
+        empty!(m2.cues)
+        m2.cuegen = -1
+        m2
+    end
+    comps = Dict{Symbol,Function}(s => map_one for s in LIFECYCLE_STAGES)
+    ModelMorphism(:moments, :moments, comps;
+                  name = "plastic conjugacy (1 - φ = $(round(scale; sigdigits=4)))",
+                  from = "OneTraitModel(), Plasticity = $(p_plastic.Plasticity)",
+                  to = "OneTraitModel(), Plasticity = 0",
+                  kind = :conjugacy,
+                  statement = "exact state conjugacy subtracting plastic shift φθ and rescaling θ ↦ (1 - φ)θ",
+                  condition = "CueLag = 0, PlasticityCostSD = Inf, MoveType = :continuous",
+                  lean = "Plasticity.lean: lower_conj, plastic_generation_conj",
+                  source_options = (model = OneTraitModel(),),
+                  target_options = (model = OneTraitModel(),))
+end
+
+# --- deme permutation natural transformation (:moments, :kernel, :eidos) ----------------
+
+function _permute_deme_moments(s::DemeMoments, perm::Vector{Int})
+    k = length(s.demes)
+    length(perm) == k || throw(ArgumentError("permutation of length $(length(perm)) for $k demes"))
+    c0 = s.demes[1].cov
+    cov = if c0 === nothing
+        nothing
+    else
+        DemeCov(c0.T[perm, :], c0.R[perm, :], c0.Q[perm, perm, :],
+                copy(c0.ω), copy(c0.ρ), c0.origins, Dict{Any,Any}(),
+                c0.ploidy, c0.drift, c0.α2[perm],
+                c0.gain === nothing ? nothing : c0.gain[perm])
+    end
+    ms2 = Moments[]
+    for (new_i, old_i) in enumerate(perm)
+        m = _copy_moments(s.demes[old_i]; cov = cov)
+        m.idx = new_i
+        push!(ms2, m)
+    end
+    DemeMoments(ms2)
+end
+
+function deme_permutation_morphism(perm::AbstractVector{<:Integer}; functor::Symbol = :moments)
+    check_semantic_functor(functor)
+    p = collect(Int, perm)
+    k = length(p)
+    (k >= 2 && sort(p) == collect(1:k)) ||
+        throw(ArgumentError("perm must be a permutation of 1:k with k ≥ 2; got $p"))
+    fn = if functor === :moments
+        x -> x isa DemeMoments ? _permute_deme_moments(x, p) :
+             throw(ArgumentError("deme_permutation_morphism(:moments) expects DemeMoments; got $(typeof(x))"))
+    elseif functor === :kernel
+        x -> x isa Stratified ? Stratified([deepcopy(x.demes[i]) for i in p]) :
+             throw(ArgumentError("deme_permutation_morphism(:kernel) expects Stratified; got $(typeof(x))"))
+    else
+        x -> x isa EidosState ? EidosState(x.stage, x.code, x.pops[p]) :
+             throw(ArgumentError("deme_permutation_morphism(:eidos) expects EidosState; got $(typeof(x))"))
+    end
+    comps = Dict{Symbol,Function}(s => fn for s in LIFECYCLE_STAGES)
+    ModelMorphism(functor, functor, comps;
+                  name = "deme_perm($(p))",
+                  from = ":$functor($k demes)",
+                  to = ":$functor($k demes)",
+                  kind = :conjugacy,
+                  statement = "deme relabelling by permutation $p on :$functor semantics",
+                  condition = "exact when deme parameters and migration matrix are invariant under $p")
+end
+
+# --- Eidos renaming and :kernel ⇒ :eidos natural transformations ------------------------
+
+function _rename_eidos_code(code::AbstractString, pop_map::Dict{String,String})
+    isempty(pop_map) && return String(code)
+    keys_sorted = sort(collect(keys(pop_map)); by = length, rev = true)
+    escaped = [replace(k, r"([\\^$.|?*+()\[\]{}])" => s"\\\1") for k in keys_sorted]
+    rx = Regex("(?<![A-Za-z0-9])(" * join(escaped, "|") * ")(?![A-Za-z0-9_])")
+    replace(String(code), rx => m -> pop_map[m])
+end
+
+function eidos_rename_morphism(pop_map::AbstractDict{<:AbstractString,<:AbstractString})
+    pmap = Dict{String,String}(String(k) => String(v) for (k, v) in pairs(pop_map))
+    length(unique(values(pmap))) == length(pmap) ||
+        throw(ArgumentError("pop_map must be injective (bijective renaming of subpopulation identifiers)"))
+    fn = function (st::EidosState)
+        new_pops = String[get(pmap, p, p) for p in st.pops]
+        EidosState(st.stage, _rename_eidos_code(st.code, pmap), new_pops)
+    end
+    comps = Dict{Symbol,Function}(s => fn for s in LIFECYCLE_STAGES)
+    ModelMorphism(:eidos, :eidos, comps;
+                  name = "eidos_rename($(join(("$k→$v" for (k, v) in sort!(collect(pmap))), ", ")))",
+                  from = ":eidos",
+                  to = ":eidos",
+                  kind = :conjugacy,
+                  statement = "bijective subpopulation identifier renaming on :eidos code states",
+                  condition = "always (exact)")
+end
+
+function kernel_to_eidos_morphism(; pops = nothing)
+    mk(stage::Symbol) = function (st)
+        ps = if pops !== nothing
+            String[String(p) for p in pops]
+        elseif st isa World
+            ["p1"]
+        elseif st isa Stratified
+            ["p$i" for i in 1:length(st.demes)]
+        else
+            throw(ArgumentError("kernel_to_eidos_morphism expects World or Stratified; got $(typeof(st))"))
+        end
+        EidosState(stage, "", ps)
+    end
+    comps = Dict{Symbol,Function}(s => mk(s) for s in LIFECYCLE_STAGES)
+    ModelMorphism(:kernel, :eidos, comps;
+                  name = "kernel ⇒ eidos",
+                  from = ":kernel",
+                  to = ":eidos",
+                  kind = :natural_transformation,
+                  statement = "structural stage/deme correspondence from :kernel states to :eidos states",
+                  condition = "stage and deme-label structure matches on every life-cycle morphism")
+end
 
 # small cases, fast enough for the tests
 const MORPH_P = Params(PopSize = 200, NoQTL = 20, Ploidy = 2, NoGenerations = 400, PhenotypeVar = 1.0, Heritability = 0.5,
@@ -103,6 +556,9 @@ function closure_order()
     within(l, θs, rate) = run_moments(p; cycle = cyc(θs), migration_rate = rate, between = true, loci = l).metapop.within
     sp = Params(PopSize = 1000, Ploidy = 2, NoQTL = 100, PhenotypeVar = 0.022, Heritability = 0.32, MutationScalar = 0.004,
                 MutationRatePerGamete = 1e-4, RecombPoissonMean = 3.0, InitFitnessSD = 5.0)
+    rl_ra = moments_closure_morphism(:rare_local, :rare_alleles)
+    ra_ml = moments_closure_morphism(:rare_alleles, :multilocus)
+    ml_ag = moments_closure_morphism(:multilocus, :aggregate)
     ModelMorphism[
         ModelMorphism(":rare_local → :rare_alleles", ":rare_local", ":rare_alleles", :refinement,
             "the closure with locally favoured alleles uses [s⁻¹ − 2Λ]₊ for s⁻¹; Λ = 0 reduces it to the rare-alleles closure",
@@ -118,7 +574,9 @@ function closure_order()
              Reduction("four demes, a common optimum, migration 0.01", :moments, :tolerance, 1e-12,
                        () -> (within(:rare_local, zeros(4), 0.01), within(:rare_alleles, zeros(4), 0.01))),
              Reduction("four demes, local optima, no migration", :moments, :tolerance, 1e-12,
-                       () -> (within(:rare_local, [2.0, 1, -1, -2], 0.0), within(:rare_alleles, [2.0, 1, -1, -2], 0.0)))]),
+                       () -> (within(:rare_local, [2.0, 1, -1, -2], 0.0), within(:rare_alleles, [2.0, 1, -1, -2], 0.0)))];
+            source_functor = :moments, target_functor = :moments, components = rl_ra.components,
+            source_options = rl_ra.source_options, target_options = rl_ra.target_options),
         ModelMorphism(":rare_alleles → :multilocus", ":rare_alleles", ":multilocus", :refinement,
             "the rare-alleles closure adds the loss β²α²/(2s) of the genic variance; α² → 0 (many small mutations) removes it",
             "a limit: α² = V_m/(Ploidy·L·μ) → 0 as μ → ∞; at μ = 1 per locus the equilibria differ by less than 0.1%",
@@ -126,7 +584,9 @@ function closure_order()
             [Reduction("equilibrium V_G at μ = 1 (no drift and with drift)", :theory, :tolerance, 1e-3,
                        () -> (q = Params(MORPH_P; MutationRatePerGamete = 1.0, PopSize = 1000);
                               ((rare_alleles_vg(q), rare_alleles_vg(q; drift = true)),
-                               (gaussian_vg_loci(q), gaussian_vg_loci(q; drift = true)))))]),
+                               (gaussian_vg_loci(q), gaussian_vg_loci(q; drift = true)))))];
+            source_functor = :moments, target_functor = :moments, components = ra_ml.components,
+            source_options = ra_ml.source_options, target_options = ra_ml.target_options),
         ModelMorphism(":multilocus → :aggregate", ":multilocus", ":aggregate", :refinement,
             "the multilocus model's haplotype moments carry LD that recombination breaks up; a haploid genome is inherited " *
             "whole (clones), so all of selection's reduction is inherited, as the aggregate recursion assumes",
@@ -138,7 +598,9 @@ function closure_order()
                               (run_moments(q; loci = :multilocus).geno_var[2:end], run_moments(q; loci = :aggregate).geno_var[2:end]))),
              Reduction("haploid clones, ten loci", :moments, :tolerance, 1e-12,
                        () -> (q = Params(MORPH_P; Ploidy = 1, NoQTL = 10);
-                              (run_moments(q; loci = :multilocus).geno_var[2:end], run_moments(q; loci = :aggregate).geno_var[2:end])))]),
+                              (run_moments(q; loci = :multilocus).geno_var[2:end], run_moments(q; loci = :aggregate).geno_var[2:end])))];
+            source_functor = :moments, target_functor = :moments, components = ml_ag.components,
+            source_options = ml_ag.source_options, target_options = ml_ag.target_options),
         ModelMorphism(":spectrum → :rare_alleles", ":spectrum", ":rare_alleles", :refinement,
             "at a fixed optimum the spectrum's stationary V_G is close to the rare-alleles closure in linkage equilibrium " *
             "(house_of_gauss_vg), and neutral it holds 2N·V_m",

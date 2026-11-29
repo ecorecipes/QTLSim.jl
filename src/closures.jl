@@ -176,14 +176,40 @@ end
 Reduction(name, backend, exactness, tolerance, check; covers = "") =
     Reduction(String(name), backend, exactness, Float64(tolerance), check, String(covers))
 
-"""
-    QTLSim.ModelMorphism(name, from, to, kind, statement, condition, lean, reductions)
+const SEMANTIC_FUNCTORS = (:kernel, :eidos, :moments)
+const LIFECYCLE_STAGES = (:Zygotes, :Adults, :Survivors, :Offspring)
 
-A map between models of QTLSim (or between closures of the moments lowering) declared as
-data: `kind` is `:embedding`, `:projection`, `:restriction`, `:conjugacy` or `:refinement`;
-`statement` says what it maps, `condition` when its reductions hold, `lean` the Lean
-theorem behind it (or what is missing), and `reductions` the [`QTLSim.Reduction`](@ref)s
-that must hold, from which the tests are generated ([`QTLSim.check_reduction`](@ref)).
+function check_semantic_functor(F::Symbol)
+    F in SEMANTIC_FUNCTORS ||
+        throw(ArgumentError("semantic functor must be one of $(join((":$s" for s in SEMANTIC_FUNCTORS), ", ")); got :$F"))
+    F
+end
+
+"""
+    ModelMorphism(name, from, to, kind, statement, condition, lean, reductions;
+                  source_functor = :unspecified, target_functor = :unspecified,
+                  components = Dict{Symbol,Function}(), source_options = (;), target_options = (;))
+    ModelMorphism(source_functor, target_functor, components;
+                  name = ..., kind = :natural_transformation, statement = "", condition = "",
+                  lean = "", reductions = Reduction[], source_options = (;), target_options = (;))
+
+A natural transformation ``\\alpha : F \\Rightarrow G`` between semantic functors
+(`:kernel`, `:eidos`, `:moments`) of the life-cycle category, as well as a declared map
+between models or closures of QTLSim (`model_morphisms()`, `QTLSim.closure_order()`).
+
+In addition to its declarative metadata (`name`, `from`, `to`, `kind`, `statement`,
+`condition`, `lean`, `reductions`), a `ModelMorphism` carries:
+- `source_functor::Symbol` and `target_functor::Symbol`: the source and target semantic
+  functors (`:kernel`, `:eidos`, `:moments`, or `:unspecified` for purely declarative maps);
+- `components::Dict{Symbol,Function}`: component comparison maps ``\\alpha_X`` indexed by
+  life-cycle stage / object `X` (e.g. `:Zygotes`, `:Adults`, `:Survivors`, `:Offspring`);
+- `source_options::NamedTuple` and `target_options::NamedTuple`: lowering options (such as
+  `model`, `loci`, `erosion`, `migration_rate`) specifying the source and target functors.
+
+Vertical composition is [`compose_morphisms`](@ref), identity natural transformations are
+built with [`id_morphism`](@ref), stage components are accessed with [`component`](@ref),
+and step-level naturality squares ``\\|\\alpha_{Y_k}(F(s_k)(x)) - G(s_k)(\\alpha_{X_k}(x))\\|``
+are verified with [`check_naturality`](@ref).
 """
 struct ModelMorphism
     name::String
@@ -194,10 +220,162 @@ struct ModelMorphism
     condition::String
     lean::String
     reductions::Vector{Reduction}
+    source_functor::Symbol
+    target_functor::Symbol
+    components::Dict{Symbol,Function}
+    source_options::NamedTuple
+    target_options::NamedTuple
 end
 
-Base.show(io::IO, m::ModelMorphism) = print(io, "ModelMorphism(\"", m.name, "\": ", m.from, " → ", m.to, ", ",
-                                            length(m.reductions), " reduction", length(m.reductions) == 1 ? "" : "s", ")")
+function ModelMorphism(name::AbstractString, from::AbstractString, to::AbstractString, kind::Symbol,
+                       statement::AbstractString, condition::AbstractString, lean::AbstractString,
+                       reductions::Vector{Reduction};
+                       source_functor::Symbol = :unspecified,
+                       target_functor::Symbol = :unspecified,
+                       components::AbstractDict{Symbol,<:Function} = Dict{Symbol,Function}(),
+                       source_options::NamedTuple = (;),
+                       target_options::NamedTuple = (;))
+    source_functor === :unspecified || check_semantic_functor(source_functor)
+    target_functor === :unspecified || check_semantic_functor(target_functor)
+    comps = Dict{Symbol,Function}(k => v for (k, v) in pairs(components))
+    ModelMorphism(String(name), String(from), String(to), kind, String(statement),
+                  String(condition), String(lean), reductions,
+                  source_functor, target_functor, comps, source_options, target_options)
+end
+
+function ModelMorphism(source_functor::Symbol, target_functor::Symbol,
+                       components::AbstractDict{Symbol,<:Function};
+                       name::AbstractString = ":$(source_functor) ⇒ :$(target_functor)",
+                       from::AbstractString = ":$(source_functor)",
+                       to::AbstractString = ":$(target_functor)",
+                       kind::Symbol = :natural_transformation,
+                       statement::AbstractString = "",
+                       condition::AbstractString = "",
+                       lean::AbstractString = "",
+                       reductions::Vector{Reduction} = Reduction[],
+                       source_options::NamedTuple = (;),
+                       target_options::NamedTuple = (;))
+    check_semantic_functor(source_functor)
+    check_semantic_functor(target_functor)
+    comps = Dict{Symbol,Function}(k => v for (k, v) in pairs(components))
+    ModelMorphism(String(name), String(from), String(to), kind, String(statement),
+                  String(condition), String(lean), reductions,
+                  source_functor, target_functor, comps, source_options, target_options)
+end
+
+function Base.show(io::IO, m::ModelMorphism)
+    if isempty(m.reductions) && m.source_functor !== :unspecified
+        print(io, "ModelMorphism(\"", m.name, "\": :", m.source_functor, " ⇒ :", m.target_functor,
+              ", ", length(m.components), " component", length(m.components) == 1 ? "" : "s", ")")
+    else
+        print(io, "ModelMorphism(\"", m.name, "\": ", m.from, " → ", m.to, ", ",
+              length(m.reductions), " reduction", length(m.reductions) == 1 ? "" : "s", ")")
+    end
+end
+
+"""
+    component(m::ModelMorphism, stage::Symbol) -> Function
+
+Return the component comparison map ``\\alpha_X`` of natural transformation `m` at stage /
+object `stage` (e.g. `:Zygotes`, `:Adults`, `:Survivors`, `:Offspring`). For an identity
+morphism ([`id_morphism`](@ref)), returns `identity` for any stage.
+"""
+function component(m::ModelMorphism, stage::Symbol)
+    f = get(m.components, stage, nothing)
+    f !== nothing && return f
+    m.kind === :identity && return identity
+    # fallback for homogeneous multi-deme tensor objects like Symbol("Zygotes⊗Zygotes")
+    s = String(stage)
+    if occursin('⊗', s)
+        parts = unique(split(s, '⊗'))
+        if length(parts) == 1
+            f1 = get(m.components, Symbol(parts[1]), nothing)
+            f1 !== nothing && return f1
+        end
+    end
+    throw(ArgumentError("ModelMorphism \"$(m.name)\" has no component for stage :$stage " *
+                        "(defined stages: $(join((":$k" for k in sort!(collect(keys(m.components)))), ", ")))"))
+end
+
+Base.getindex(m::ModelMorphism, stage::Symbol) = component(m, stage)
+
+"""
+    id_morphism(F::Symbol; options = (;), stages = (:Zygotes, :Adults, :Survivors, :Offspring)) -> ModelMorphism
+
+The identity natural transformation ``\\mathrm{id}_F : F \\Rightarrow F`` on semantic functor
+`F` (`:kernel`, `:eidos`, or `:moments`), with component ``(\\mathrm{id}_F)_X = \\mathrm{id}``
+at every stage `X`.
+"""
+function id_morphism(F::Symbol; options::NamedTuple = (;), stages = LIFECYCLE_STAGES)
+    check_semantic_functor(F)
+    comps = Dict{Symbol,Function}(Symbol(s) => identity for s in stages)
+    ModelMorphism(F, F, comps;
+                  name = "id_:$F",
+                  from = ":$F",
+                  to = ":$F",
+                  kind = :identity,
+                  statement = "identity natural transformation on :$F semantics",
+                  condition = "always (exact)",
+                  source_options = options,
+                  target_options = options)
+end
+
+"""
+    compose_morphisms(α::ModelMorphism, β::ModelMorphism) -> ModelMorphism
+    compose_morphisms(α, β, γ, rest...) -> ModelMorphism
+
+Vertical composition of natural transformations ``\\alpha : F \\Rightarrow G`` and
+``\\beta : G \\Rightarrow H``, yielding ``\\beta \\cdot \\alpha : F \\Rightarrow H`` with
+component ``(\\beta \\cdot \\alpha)_X = \\beta_X \\circ \\alpha_X`` (applying `α` then `β`)
+at each object `X`. Throws `ArgumentError` if `α.target_functor ≠ β.source_functor` or
+either morphism lacks semantic functors. Satisfies associativity and left/right unit laws
+with [`id_morphism`](@ref).
+"""
+function compose_morphisms(α::ModelMorphism, β::ModelMorphism)
+    (α.source_functor === :unspecified || α.target_functor === :unspecified) &&
+        throw(ArgumentError("cannot compose ModelMorphism \"$(α.name)\" without explicit source/target semantic functors"))
+    (β.source_functor === :unspecified || β.target_functor === :unspecified) &&
+        throw(ArgumentError("cannot compose ModelMorphism \"$(β.name)\" without explicit source/target semantic functors"))
+    α.target_functor === β.source_functor ||
+        throw(ArgumentError("non-composable natural transformations: \"$(α.name)\" targets :$(α.target_functor), " *
+                            "but \"$(β.name)\" has source :$(β.source_functor)"))
+    stages = if α.kind === :identity
+        isempty(β.components) ? collect(keys(α.components)) : collect(keys(β.components))
+    elseif β.kind === :identity
+        collect(keys(α.components))
+    else
+        ks = collect(keys(α.components))
+        for k in ks
+            haskey(β.components, k) ||
+                throw(ArgumentError("cannot compose \"$(α.name)\" and \"$(β.name)\": stage :$k missing in target morphism"))
+        end
+        ks
+    end
+    comps = Dict{Symbol,Function}()
+    for k in stages
+        f = component(α, k)
+        g = component(β, k)
+        comps[k] = f === identity ? g : g === identity ? f : (let f_ = f, g_ = g; x -> g_(f_(x)) end)
+    end
+    src_opts = (α.kind === :identity && isempty(α.source_options)) ? β.source_options : α.source_options
+    tgt_opts = (β.kind === :identity && isempty(β.target_options)) ? α.target_options : β.target_options
+    kind = (α.kind === :identity && β.kind === :identity) ? :identity :
+           α.kind === :identity ? β.kind :
+           β.kind === :identity ? α.kind : :natural_transformation
+    ModelMorphism(α.source_functor, β.target_functor, comps;
+                  name = "$(β.name) ⋅ $(α.name)",
+                  from = α.from,
+                  to = β.to,
+                  kind = kind,
+                  statement = "vertical composite of $(α.name) followed by $(β.name)",
+                  condition = isempty(α.condition) ? β.condition :
+                              isempty(β.condition) ? α.condition : "$(α.condition); $(β.condition)",
+                  source_options = src_opts,
+                  target_options = tgt_opts)
+end
+
+compose_morphisms(α::ModelMorphism, β::ModelMorphism, γ::ModelMorphism, rest::ModelMorphism...) =
+    foldl(compose_morphisms, (α, β, γ, rest...))
 
 """
     QTLSim.check_reduction(r::Reduction) -> NamedTuple

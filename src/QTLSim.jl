@@ -89,13 +89,19 @@ export tag_founders!, shared_blocks, ibd_fraction, ibd_sharing, ibd_fst,
        tskit_tables, write_tskit, read_tskit, check_tables, table_tmrca
 # the categorical layer (implemented by QTLSimCatlabExt; load Catlab to use it)
 export lifecycle, withparams, lower, slim_script, operators, operator, demes, run_composed, migrate!,
-       migration, totalpop, ndemes, population_schema, lift, lower!, genotypes, phenotypes,
-       genome_from_acset, run_moments
+       migration, totalpop, ndemes, population_schema, structured_population_schema,
+       to_population_acset, from_population_acset, from_population_acset!, permute_population,
+       deme_inclusion, locus_projection, individual_inclusion, population_isomorphism,
+       lift, lower!, genotypes, phenotypes, genome_from_acset, run_moments
 # sweeps and replicates on all threads, with a resumable CSV cache
 export sweep, replicate
 # naturality as the validation harness (roadmap C2; implemented by QTLSimCatlabExt)
-export NaturalityCase, NaturalityResult, check_naturality, naturality_steps
-# morphisms between models and the closures of the moments lowering, declared as data (roadmap C7)
-export model_morphisms, explain, support_matrix, support_markdown
+export NaturalityCase, NaturalityResult, NaturalityStepReport, NaturalityReport, EidosState,
+       check_naturality, naturality_steps
+# morphisms between models and natural transformations between semantic functors (roadmap C7 / D.2)
+export ModelMorphism, id_morphism, compose_morphisms, component,
+       kernel_to_moments_morphism, moments_closure_morphism, moments_conjugacy_morphism,
+       deme_permutation_morphism, eidos_rename_morphism, kernel_to_eidos_morphism,
+       model_morphisms, explain, support_matrix, support_markdown
 
 end # module

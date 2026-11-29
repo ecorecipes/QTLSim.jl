@@ -418,6 +418,15 @@ ndemes
 
 ```@docs
 population_schema
+structured_population_schema
+to_population_acset
+from_population_acset
+from_population_acset!
+permute_population
+deme_inclusion
+locus_projection
+individual_inclusion
+population_isomorphism
 lift
 lower!
 genotypes
@@ -435,6 +444,9 @@ error for others. A square is a [`NaturalityCase`](@ref), a row of the table of 
 ```@docs
 NaturalityCase
 NaturalityResult
+NaturalityStepReport
+NaturalityReport
+EidosState
 check_naturality
 naturality_steps
 QTLSim.first_failure
@@ -465,7 +477,16 @@ QTLSim.ClosureDecl
 QTLSim.closures
 QTLSim.auto_closure
 QTLSim.closure_reasons
-QTLSim.ModelMorphism
+ModelMorphism
+id_morphism
+compose_morphisms
+component
+kernel_to_moments_morphism
+moments_closure_morphism
+moments_conjugacy_morphism
+deme_permutation_morphism
+eidos_rename_morphism
+kernel_to_eidos_morphism
 QTLSim.Reduction
 QTLSim.check_reduction
 model_morphisms
@@ -496,6 +517,8 @@ QTLSimCatlabExt.Operator
 QTLSimCatlabExt.Demes
 QTLSimCatlabExt.Stratified
 QTLSimCatlabExt.Population
+QTLSimCatlabExt.StructuredPopulation
+QTLSimCatlabExt.StructuredTraitPopulation
 QTLSimCatlabExt.Moments
 QTLSimCatlabExt.DemeMoments
 QTLSimCatlabExt.TraitMoments

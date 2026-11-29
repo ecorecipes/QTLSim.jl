@@ -81,9 +81,14 @@ print(slim_script(meta, p; migration_rate = 0.01))  # the same metapopulation in
 
 Steps can carry parameters (`withparams`), demes can have their own `Params`
 (`[p1, p2, p3] ⊗ demes(3)`), and `operators()` gives the kernel's operators to compose
-directly. `population_schema()` (`SchPopulation`), `lift`, and `lower!` provide an
-attributed C-set (ACSet) schema and serialization/inspection layer over `World` snapshots
-(the simulation steps themselves operate directly on `World` arrays).
+directly. `population_schema()` (`SchPopulation`), `lift`, and `lower!` provide a flat
+attributed C-set (ACSet) layer over `World` snapshots, while `structured_population_schema()`
+(`SchStructuredPopulation`), `to_population_acset`, `from_population_acset`, `deme_inclusion`,
+and `locus_projection` provide an isomorphism-invariant multi-sort ACSet (`Deme`, `Individual`,
+`Haplotype`, `Locus`, `Allele`, `Trait`) with `ACSetTransformation` morphisms. `ModelMorphism`
+represents natural transformations between `:kernel`, `:eidos`, and `:moments` semantics, with
+vertical composition (`compose_morphisms`), identities (`id_morphism`), and step-level naturality
+verification (`check_naturality`). Simulation steps themselves operate directly on `World` arrays.
 
 ## Features
 

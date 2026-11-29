@@ -292,3 +292,373 @@ function naturality_steps(p::Params; cycle = lifecycle().generation, loci::Symbo
     end
     rows
 end
+
+
+# =======================================================================================
+# Step-level naturality squares for ModelMorphism natural transformations (Phase D.2)
+# =======================================================================================
+
+function _stage_symbol(ob)
+    ns = obnames(ob)
+    isempty(ns) && return :munit
+    length(ns) == 1 ? ns[1] : Symbol(join(ns, "⊗"))
+end
+
+function _stage_list(stage::Symbol, k::Int)
+    ps = Symbol.(split(String(stage), '⊗'))
+    length(ps) == k ? ps : fill(ps[1], k)
+end
+
+function _step_label(g)
+    h = head(g)
+    h === :generator && return stepname(g)
+    h === :otimes && return Symbol(join((string(_step_label(a)) for a in args(g)), "⊗"))
+    h === :braid && return :braid
+    h === :id && return :id
+    Symbol(string(h))
+end
+
+function _infer_model(m::ModelMorphism, init_state, model)
+    model !== nothing && return model_of(model)
+    haskey(m.source_options, :model) && return model_of(m.source_options.model)
+    haskey(m.target_options, :model) && return model_of(m.target_options.model)
+    init_state isa World && return model_of(init_state.p)
+    init_state isa Stratified && return model_of(first(init_state.demes).p)
+    init_state isa Moments && return model_of(init_state.p)
+    init_state isa DemeMoments && return model_of(first(init_state.demes).p)
+    init_state isa TraitMoments && return model_of(init_state.p)
+    init_state isa TraitDemeMoments && return model_of(first(init_state.demes).p)
+    init_state isa Params && return model_of(init_state)
+    OneTraitModel()
+end
+
+function _init_state_for_functor(functor::Symbol, init_state, m::ModelMorphism, pipeline, seed::Integer)
+    if init_state isa Params
+        p = init_state
+        k = nfactors(dom(pipeline))
+        if functor === :kernel
+            rng = Xoshiro(seed)
+            if k <= 1
+                w = World(p); init_env!(w, rng); return w
+            else
+                s = p ⊗ demes(k); foreach(w -> init_env!(w, rng), s.demes); return s
+            end
+        elseif functor === :moments
+            loci = get(m.source_options, :loci, :multilocus)
+            erosion = get(m.source_options, :erosion, false)
+            VG0 = max(QTLSim.geneticVar(p), 0.0)
+            if k <= 1
+                loci2, α2 = resolve_loci([p], pipeline, loci)
+                cov = loci2 === :aggregate ? nothing :
+                      DemeCov(p, [float(p.PopSize)], [VG0]; α2, drift = erosion, localal = loci2 === :rare_local)
+                return Moments(p; VG = VG0, erosion, cov)
+            else
+                ps = fill(p, k)
+                loci2, α2 = resolve_loci(ps, pipeline, loci)
+                cov = loci2 === :aggregate ? nothing :
+                      DemeCov(p, [float(p.PopSize) for _ in 1:k], fill(VG0, k); α2, drift = erosion, localal = loci2 === :rare_local)
+                return DemeMoments([Moments(p; VG = VG0, erosion, cov, idx = i) for i in 1:k])
+            end
+        elseif functor === :eidos
+            return EidosState(_stage_symbol(dom(pipeline)), "", ["p$i" for i in 1:max(k, 1)])
+        end
+    elseif functor === :eidos && init_state isa AbstractString
+        k = max(nfactors(dom(pipeline)), 1)
+        return EidosState(_stage_symbol(dom(pipeline)), String(init_state), ["p$i" for i in 1:k])
+    end
+    _copy_state(init_state)
+end
+
+function _apply_semantic_step(functor::Symbol, op, state, codom_stage::Symbol, rng)
+    if functor === :kernel
+        st = _copy_state(state)
+        if op isa Operator
+            isextinct(st) || op(st, rng)
+            return st
+        elseif op isa DemeOp
+            k = op.n
+            d = collect(1:k)
+            op.act(st, d, rng)
+            return op.perm == d ? st : Stratified([st.demes[i] for i in op.perm])
+        end
+        throw(ArgumentError("unexpected :kernel lowered operator type $(typeof(op))"))
+    elseif functor === :moments
+        st = _copy_state(state)
+        if op isa Operator
+            isextinct(st) || op(st, nothing)
+            return st
+        elseif op isa DemeOp
+            k = op.n
+            d = collect(1:k)
+            op.act(st, d, nothing)
+            return op.perm == d ? st : _permute_deme_moments(st, op.perm)
+        end
+        throw(ArgumentError("unexpected :moments lowered operator type $(typeof(op))"))
+    elseif functor === :eidos
+        st = state isa EidosState ? state : EidosState(:Zygotes, String(state), ["p1"])
+        if op isa EidosCode
+            pop = isempty(st.pops) ? "p1" : st.pops[1]
+            chunk = replace(op.code, "@POP@" => pop)
+            return EidosState(codom_stage, st.code * chunk, copy(st.pops))
+        elseif op isa EidosMeta
+            chunk = op.emit(st.pops)
+            new_pops = op.perm == collect(1:op.n) ? copy(st.pops) : st.pops[op.perm]
+            return EidosState(codom_stage, st.code * chunk, new_pops)
+        end
+        throw(ArgumentError("unexpected :eidos lowered operator type $(typeof(op))"))
+    end
+    throw(ArgumentError("unknown semantic functor :$functor"))
+end
+
+function _trait_moment_observables(m::TraitMoments, stage::Symbol)
+    if stage in (:Zygotes, :Adults)
+        return (mean = copy(m.zbar), G = copy(m.G), N = m.N)
+    elseif stage === :Survivors
+        G = m.cov === nothing ? m.Gs : _vpop(m.cov, m.idx, m.N)
+        return (mean = copy(m.zs), G = copy(G), N = m.nsurv)
+    else
+        G = m.cov === nothing ? m.Goff : _vpop(m.cov, m.idx, m.N)
+        return (mean = copy(m.zoff), G = copy(G), N = m.Noff)
+    end
+end
+
+function _state_obs_vector(x::Moments, stage::Symbol)
+    o = moment_observables(x, _stage_list(stage, 1)[1])
+    Float64[o.mean, o.VG, o.N]
+end
+function _state_obs_vector(x::DemeMoments, stage::Symbol)
+    sts = _stage_list(stage, length(x.demes))
+    v = Float64[]
+    for (m, st) in zip(x.demes, sts)
+        o = moment_observables(m, st)
+        push!(v, o.mean, o.VG, o.N)
+    end
+    v
+end
+function _state_obs_vector(x::TraitMoments, stage::Symbol)
+    o = _trait_moment_observables(x, _stage_list(stage, 1)[1])
+    vcat(o.mean, vec(o.G), [o.N])
+end
+function _state_obs_vector(x::TraitDemeMoments, stage::Symbol)
+    sts = _stage_list(stage, length(x.demes))
+    reduce(vcat, (_state_obs_vector(m, st) for (m, st) in zip(x.demes, sts)); init = Float64[])
+end
+function _state_obs_vector(x::World, stage::Symbol)
+    o = kernel_observables(x, _stage_list(stage, 1)[1])
+    Float64[o.mean, o.VG, o.N]
+end
+function _state_obs_vector(x::Stratified, stage::Symbol)
+    sts = _stage_list(stage, length(x.demes))
+    v = Float64[]
+    for (w, st) in zip(x.demes, sts)
+        o = kernel_observables(w, st)
+        push!(v, o.mean, o.VG, o.N)
+    end
+    v
+end
+_state_obs_vector(x::Real, ::Symbol) = Float64[Float64(x)]
+_state_obs_vector(x::AbstractArray{<:Real}, ::Symbol) = Float64[Float64(v) for v in vec(x)]
+_state_obs_vector(x::Tuple, s::Symbol) = reduce(vcat, (_state_obs_vector(y, s) for y in x); init = Float64[])
+_state_obs_vector(x::NamedTuple, s::Symbol) = reduce(vcat, (_state_obs_vector(y, s) for y in values(x)); init = Float64[])
+
+function _obs_scales(x::Moments, stage::Symbol)
+    o = moment_observables(x, _stage_list(stage, 1)[1])
+    Float64[max(sqrt(max(o.VG, 0.0)), 1e-12), max(abs(o.VG), 1e-12), max(abs(o.N), 1e-12)]
+end
+function _obs_scales(x::DemeMoments, stage::Symbol)
+    sts = _stage_list(stage, length(x.demes))
+    reduce(vcat, (_obs_scales(m, st) for (m, st) in zip(x.demes, sts)); init = Float64[])
+end
+function _obs_scales(x::World, stage::Symbol)
+    o = kernel_observables(x, _stage_list(stage, 1)[1])
+    Float64[max(sqrt(max(o.VG, 0.0)), 1e-12), max(abs(o.VG), 1e-12), max(abs(o.N), 1e-12)]
+end
+function _obs_scales(x::Stratified, stage::Symbol)
+    sts = _stage_list(stage, length(x.demes))
+    reduce(vcat, (_obs_scales(w, st) for (w, st) in zip(x.demes, sts)); init = Float64[])
+end
+function _obs_scales(x, stage::Symbol)
+    v = _state_obs_vector(x, stage)
+    Float64[max(abs(y), 1e-12) for y in v]
+end
+
+function _obs_summary(x::Moments, stage::Symbol)
+    moment_observables(x, _stage_list(stage, 1)[1])
+end
+function _obs_summary(x::DemeMoments, stage::Symbol)
+    sts = _stage_list(stage, length(x.demes))
+    [moment_observables(m, st) for (m, st) in zip(x.demes, sts)]
+end
+function _obs_summary(x::World, stage::Symbol)
+    kernel_observables(x, _stage_list(stage, 1)[1])
+end
+function _obs_summary(x::Stratified, stage::Symbol)
+    sts = _stage_list(stage, length(x.demes))
+    [kernel_observables(w, st) for (w, st) in zip(x.demes, sts)]
+end
+_obs_summary(x, ::Symbol) = x
+
+function _state_defect(lhs, rhs, stage::Symbol, state_distance)
+    if state_distance !== nothing
+        d = Float64(state_distance(lhs, rhs, stage))
+        return (defect = d, relative_defect = d)
+    end
+    if lhs isa EidosState && rhs isa EidosState
+        d = lhs == rhs ? 0.0 : 1.0
+        return (defect = d, relative_defect = d)
+    elseif lhs isa AbstractString && rhs isa AbstractString
+        d = lhs == rhs ? 0.0 : 1.0
+        return (defect = d, relative_defect = d)
+    end
+    va = _state_obs_vector(lhs, stage)
+    vb = _state_obs_vector(rhs, stage)
+    length(va) == length(vb) || return (defect = Inf, relative_defect = Inf)
+    diff = va .- vb
+    d = norm(diff)
+    if d == 0.0
+        return (defect = 0.0, relative_defect = 0.0)
+    end
+    sc = _obs_scales(rhs, stage)
+    rel = maximum(abs(diff[i]) / sc[i] for i in eachindex(diff); init = 0.0)
+    (defect = d, relative_defect = rel)
+end
+
+function naturality_steps(m::ModelMorphism, pipeline, init_state;
+                          tol::Real = 1e-6,
+                          replicates::Integer = 200,
+                          seed::Integer = 1,
+                          migration_rate::Union{Real,AbstractMatrix} = 0.0,
+                          model = nothing,
+                          images = Dict{Symbol,Any}(),
+                          state_distance = nothing,
+                          relative::Bool = false)
+    (m.source_functor === :unspecified || m.target_functor === :unspecified) &&
+        throw(ArgumentError("ModelMorphism \"$(m.name)\" has unspecified semantic functors; construct it with explicit source_functor and target_functor"))
+    F, G = m.source_functor, m.target_functor
+    mod = _infer_model(m, init_state, model)
+    src_mod = model_of(get(m.source_options, :model, mod))
+    tgt_mod = model_of(get(m.target_options, :model, mod))
+    mig_src = migration_rate == 0.0 ? get(m.source_options, :migration_rate, migration_rate) : migration_rate
+    mig_tgt = migration_rate == 0.0 ? get(m.target_options, :migration_rate, migration_rate) : migration_rate
+
+    x0 = _init_state_for_functor(F, init_state, m, pipeline, seed)
+    steps_seq = stepsequence(pipeline)
+    is_stochastic_to_det = (F === :kernel && G === :moments)
+    rows = NaturalityStepReport[]
+
+    if is_stochastic_to_det
+        R = max(Int(replicates), 1)
+        xs = [_copy_state(x0) for _ in 1:R]
+        rngs = [Xoshiro(seed + r) for r in 1:R]
+        for g in steps_seq
+            X_sym = _stage_symbol(dom(g))
+            Y_sym = _stage_symbol(codom(g))
+            αX = component(m, X_sym)
+            αY = component(m, Y_sym)
+            F_op = lower(g, F; model = src_mod, migration_rate = mig_src, images)
+            G_op = lower(g, G; model = tgt_mod, migration_rate = mig_tgt, images)
+
+            diffs = Vector{Vector{Float64}}()
+            lhs_vecs = Vector{Vector{Float64}}()
+            rhs_vecs = Vector{Vector{Float64}}()
+            rel_diffs = Vector{Vector{Float64}}()
+            xs_next = Vector{Any}(undef, R)
+            last_rhs = nothing
+            for r in 1:R
+                xr = xs[r]
+                xr_next = _apply_semantic_step(F, F_op, xr, Y_sym, rngs[r])
+                xs_next[r] = xr_next
+                if (xr isa World && xr.extinct) || (xr isa Stratified && isextinct(xr))
+                    continue
+                end
+                u = αY(_copy_state(xr_next))
+                v = _apply_semantic_step(G, G_op, αX(_copy_state(xr)), Y_sym, nothing)
+                last_rhs = v
+                if state_distance === nothing
+                    vu = _state_obs_vector(u, Y_sym)
+                    vv = _state_obs_vector(v, Y_sym)
+                    sc = _obs_scales(v, Y_sym)
+                    d = vu .- vv
+                    push!(diffs, d)
+                    push!(lhs_vecs, vu)
+                    push!(rhs_vecs, vv)
+                    push!(rel_diffs, d ./ sc)
+                else
+                    dval = Float64(state_distance(u, v, Y_sym))
+                    push!(diffs, Float64[dval])
+                    push!(lhs_vecs, Float64[dval])
+                    push!(rhs_vecs, Float64[0.0])
+                    push!(rel_diffs, Float64[dval])
+                end
+            end
+            xs = xs_next
+            n_used = length(diffs)
+            if n_used == 0
+                push!(rows, NaturalityStepReport(_step_label(g), X_sym, Y_sym, NaN, NaN, NaN, nothing, nothing, false))
+                continue
+            end
+            dbar = mean(diffs)
+            defect = norm(dbar)
+            se = n_used > 1 ? sqrt(sum(var([d[j] for d in diffs]) / n_used for j in eachindex(dbar); init = 0.0)) : 0.0
+            rbar = mean(rel_diffs)
+            rel_defect = defect == 0.0 ? 0.0 : maximum(abs, rbar; init = 0.0)
+            rel_se = if n_used > 1 && defect > 0.0
+                jmax = argmax(abs.(rbar))
+                std([rd[jmax] for rd in rel_diffs]) / sqrt(n_used)
+            else
+                0.0
+            end
+            metric = relative ? rel_defect : defect
+            metric_se = relative ? rel_se : se
+            pass = isfinite(metric) && (metric_se == 0.0 ? metric <= tol : !(metric - 1.96 * metric_se > tol))
+            lhs_mean = mean(lhs_vecs)
+            rhs_mean = mean(rhs_vecs)
+            push!(rows, NaturalityStepReport(_step_label(g), X_sym, Y_sym, defect, rel_defect,
+                                             relative ? rel_se : se, lhs_mean, rhs_mean, pass))
+        end
+    else
+        x_curr = x0
+        for (step_idx, g) in enumerate(steps_seq)
+            X_sym = _stage_symbol(dom(g))
+            Y_sym = _stage_symbol(codom(g))
+            αX = component(m, X_sym)
+            αY = component(m, Y_sym)
+            F_op = lower(g, F; model = src_mod, migration_rate = mig_src, images)
+            G_op = lower(g, G; model = tgt_mod, migration_rate = mig_tgt, images)
+            # matched step seed when both F and G use an RNG (e.g. :kernel ⇒ :kernel)
+            rng_f = Xoshiro(seed + step_idx)
+            rng_g = Xoshiro(seed + step_idx)
+            x_next = _apply_semantic_step(F, F_op, x_curr, Y_sym, rng_f)
+            lhs = αY(_copy_state(x_next))
+            rhs = _apply_semantic_step(G, G_op, αX(_copy_state(x_curr)), Y_sym, rng_g)
+            res = _state_defect(lhs, rhs, Y_sym, state_distance)
+            metric = relative ? res.relative_defect : res.defect
+            pass = isfinite(metric) && metric <= tol
+            push!(rows, NaturalityStepReport(_step_label(g), X_sym, Y_sym, res.defect, res.relative_defect,
+                                             0.0, _obs_summary(lhs, Y_sym), _obs_summary(rhs, Y_sym), pass))
+            x_curr = x_next
+        end
+    end
+    rows
+end
+
+function check_naturality(m::ModelMorphism, pipeline, init_state;
+                          tol::Real = 1e-6,
+                          replicates::Integer = 200,
+                          seed::Integer = 1,
+                          migration_rate::Union{Real,AbstractMatrix} = 0.0,
+                          model = nothing,
+                          images = Dict{Symbol,Any}(),
+                          state_distance = nothing,
+                          relative::Bool = false)
+    steps = naturality_steps(m, pipeline, init_state;
+                             tol, replicates, seed, migration_rate, model, images,
+                             state_distance, relative)
+    max_def = isempty(steps) ? 0.0 : maximum(s.defect for s in steps)
+    tot_def = isempty(steps) ? 0.0 : sum(s.defect for s in steps)
+    is_ex = isfinite(max_def) && max_def <= 1e-12 && all(s -> s.se == 0.0, steps)
+    ok = all(s -> s.pass, steps)
+    ff = findfirst(s -> !s.pass, steps)
+    NaturalityReport(m, m.source_functor, m.target_functor, Float64(tol), steps,
+                     max_def, tot_def, is_ex, ok, ff === nothing ? nothing : steps[ff])
+end

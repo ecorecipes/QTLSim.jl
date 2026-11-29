@@ -90,8 +90,13 @@ The SLiM model generated this way agrees with QTSim in distribution, with one lo
 many, and on a model QTSim does not have, demes coupled by migration, the kernel and the
 SLiM model agree with each other. In the kernel the
 steps are operators, which can be rearranged, extended or stratified into demes;
-`population_schema()` (`SchPopulation`), `lift`, and `lower!` also expose an attributed
-C-set (ACSet) schema and serialization/inspection layer over `World` snapshots (simulation
+`population_schema()` (`SchPopulation`), `lift`, and `lower!` expose a flat attributed
+C-set (ACSet) layer over `World` snapshots, while `structured_population_schema()`
+(`SchStructuredPopulation`), `to_population_acset`, `from_population_acset`, `deme_inclusion`,
+and `locus_projection` provide an isomorphism-invariant multi-sort ACSet (`Deme`, `Individual`,
+`Haplotype`, `Locus`, `Allele`, `Trait`) with `ACSetTransformation` morphisms, and
+`ModelMorphism` with `compose_morphisms`, `id_morphism`, and `check_naturality` encodes
+natural transformations across `:kernel`, `:eidos`, and `:moments` semantics (simulation
 steps execute directly on `World` arrays):
 
 ```julia

@@ -511,15 +511,190 @@ function ndemes end
 
 """
     population_schema()
+    population_schema(kind::Symbol)
 
-The schema `SchPopulation` of the population ACSet: individuals and alleles, a map `owner`
-from each allele to the individual carrying it, allele attribute `effect`, and individual
-attributes `env`, `genotype`, `phenotype` and `fitness`. Together with [`lift`](@ref) and
-[`lower!`](@ref), this provides a schema/serialization and inspection layer translating
-`World` snapshots to and from Catlab ACSets; simulation steps themselves execute directly
-on `World` arrays. Requires Catlab.
+The schema of the population ACSet. With no arguments (or `kind = :flat`), returns the
+legacy flat schema `SchPopulation` (individuals, alleles, `owner`, `effect`, `env`,
+`genotype`, `phenotype`, `fitness`) used by [`lift`](@ref) and [`lower!`](@ref). With
+`kind = :structured`, returns [`structured_population_schema`](@ref)
+(`SchStructuredPopulation`), the isomorphism-invariant multi-sort schema with `Deme`,
+`Individual`, `Haplotype`, `Locus`, `Allele`, and `Trait`. Requires Catlab.
 """
 function population_schema end
+
+"""
+    structured_population_schema()
+
+The isomorphism-invariant multi-sort ACSet schema `SchStructuredPopulation` with six
+biological sorts:
+- `Deme` (`deme_name`, `deme_size`)
+- `Individual` (`ind_deme : Individual → Deme`, `ind_sex`, `ind_id`)
+- `Haplotype` (`hap_ind : Haplotype → Individual`, `hap_ploidy_slot`)
+- `Locus` (`locus_name`, `locus_position`, `locus_effect`)
+- `Allele` (`allele_hap : Allele → Haplotype`, `allele_locus : Allele → Locus`, `allele_state`)
+- `Trait` (`trait_name`, `trait_ind : Trait → Individual`, `trait_value`)
+
+Two populations differing only by permuting demes, individuals, haplotypes, or loci are
+canonically ACSet-isomorphic (`Catlab.is_isomorphic(pop1, pop2) == true`). Use
+[`to_population_acset`](@ref) and [`from_population_acset`](@ref) for round-trip conversion
+and [`deme_inclusion`](@ref), [`locus_projection`](@ref), [`individual_inclusion`](@ref),
+and [`population_isomorphism`](@ref) for `ACSetTransformation` population morphisms.
+Requires Catlab.
+"""
+function structured_population_schema end
+
+"""
+    to_population_acset(w::World; deme_name = "", ind_sex = "hermaphrodite", ind_ids = nothing,
+                        phased = false, locus_names = nothing, locus_positions = nothing,
+                        locus_effects = nothing)
+    to_population_acset(s; deme_names = nothing, ind_sex = "hermaphrodite", ind_ids = nothing,
+                        phased = false, locus_names = nothing, locus_positions = nothing,
+                        locus_effects = nothing)
+
+Convert a `World` or stratified metapopulation `s` into an isomorphism-invariant multi-sort
+ACSet on [`structured_population_schema`](@ref) (`SchStructuredPopulation`).
+
+By default, positional labels (`deme_name`, `ind_id`, `locus_name`) are empty strings,
+`locus_position = 0.0`, `locus_effect = 1.0`, and `hap_ploidy_slot = 0` (`phased = false`),
+so permuting demes, individuals, homologous haplotypes, or loci yields canonically
+ACSet-isomorphic populations (`Catlab.is_isomorphic(pop1, pop2) == true`). Pass explicit
+`deme_names`, `ind_ids`, `phased = true`, `locus_names`, `locus_positions`, or
+`locus_effects` to attach semantic labels/phasing/map coordinates. Requires Catlab.
+"""
+function to_population_acset end
+
+"""
+    from_population_acset(pop, p::Params) -> World or Stratified
+    from_population_acset(pop, ps::AbstractVector{Params}) -> Stratified
+
+Reconstruct a [`World`](@ref) (when `pop` has 1 deme) or a stratified metapopulation (when
+`pop` has multiple demes) from a `SchStructuredPopulation` ACSet, inverting
+[`to_population_acset`](@ref) independently of part insertion order. When loci carry
+distinct `locus_position` values, loci are ordered canonically by ascending position.
+Requires Catlab.
+"""
+function from_population_acset end
+
+"""
+    from_population_acset!(pop, w::World; deme = 1) -> World
+
+Write the genomes, environmental deviations, and size of deme `deme` of a
+`SchStructuredPopulation` ACSet `pop` into `w`, and run [`develop!`](@ref). Requires Catlab.
+"""
+function from_population_acset! end
+
+"""
+    permute_population(pop; deme_perm = nothing, ind_perm = nothing, hap_perm = nothing,
+                       locus_perm = nothing, allele_perm = nothing, trait_perm = nothing)
+
+Return a copy of a `SchStructuredPopulation` ACSet `pop` whose part indices for any subset
+of the six sorts (`Deme`, `Individual`, `Haplotype`, `Locus`, `Allele`, `Trait`) have been
+re-indexed by the given permutations. The returned ACSet is always canonically isomorphic
+to `pop` (`Catlab.is_isomorphic(pop, permute_population(pop; ...)) == true`). Requires Catlab.
+"""
+function permute_population end
+
+"""
+    deme_inclusion(pop, deme_ids) -> ACSetTransformation
+
+Restrict a `SchStructuredPopulation` ACSet `pop` to the demes `deme_ids` (a collection of
+deme part indices or deme names) and return the monic `ACSetTransformation`
+`ι : subpop ↪ pop` (`Catlab.is_natural(ι) && Catlab.is_monic(ι)`). The restricted
+subpopulation is `Catlab.dom(ι)`. Requires Catlab.
+"""
+function deme_inclusion end
+
+"""
+    locus_projection(pop, locus_ids) -> ACSetTransformation
+
+Project a `SchStructuredPopulation` ACSet `pop` onto the subset of loci `locus_ids` (part
+indices or locus names), keeping all demes, individuals, haplotypes, and traits while
+retaining only the selected loci and their alleles, and return the monic
+`ACSetTransformation` `ι : subpop ↪ pop`. `genotypes(Catlab.dom(ι))` gives the additive
+breeding values contributed by `locus_ids` alone. Requires Catlab.
+"""
+function locus_projection end
+
+"""
+    individual_inclusion(pop, ind_ids) -> ACSetTransformation
+
+Restrict a `SchStructuredPopulation` ACSet `pop` to the individuals `ind_ids` (part indices)
+together with their demes, haplotypes, alleles, traits, and loci, returning the monic
+`ACSetTransformation` `ι : subpop ↪ pop`. Requires Catlab.
+"""
+function individual_inclusion end
+
+"""
+    population_isomorphism(pop1, pop2) -> Union{Nothing, ACSetTransformation}
+
+Return a canonical isomorphism `φ : pop1 ≅ pop2` as a Catlab `ACSetTransformation`
+(`Catlab.is_natural(φ) && Catlab.is_iso(φ)`), or `nothing` if `pop1` and `pop2` are not
+ACSet-isomorphic. Requires Catlab.
+"""
+function population_isomorphism end
+
+"""
+    kernel_to_moments_morphism(; loci = :multilocus, erosion = false, model = OneTraitModel(),
+                               between = false) -> ModelMorphism
+
+Construct the canonical natural transformation ``\\alpha : K \\Rightarrow M`` from `:kernel`
+semantics to `:moments` semantics (under closure `loci`), with explicit stage component
+maps ``\\alpha_{\\mathrm{Zygotes}}, \\alpha_{\\mathrm{Adults}}, \\alpha_{\\mathrm{Survivors}},
+\\alpha_{\\mathrm{Offspring}}`` extracting empirical means, variances, and haplotype
+second moments (genic and LD components) from a `World` or metapopulation at each stage.
+Requires Catlab.
+"""
+function kernel_to_moments_morphism end
+
+"""
+    moments_closure_morphism(from_loci::Symbol, to_loci::Symbol; model = OneTraitModel()) -> ModelMorphism
+
+Construct the natural transformation ``\\alpha : M_{\\mathrm{from}} \\Rightarrow M_{\\mathrm{to}}``
+between two closures of the `:moments` lowering (`:rare_local`, `:rare_alleles`,
+`:multilocus`, `:aggregate`), with stage components projecting finer moment states (local
+gains, rare-allele fourth cumulant `α²`, haplotype LD `DemeCov`) to coarser moment states.
+Requires Catlab.
+"""
+function moments_closure_morphism end
+
+"""
+    moments_conjugacy_morphism(p_plastic::Params, p_plain::Params) -> ModelMorphism
+
+Construct the exact `:moments ⇒ :moments` natural transformation realising the phenotypic
+plasticity conjugacy from a plastic population (`Plasticity = b`, `OptimumSlope = B`,
+rate `k`) to a plain population at rate `(1 - b/B) k` (exact 0 naturality defect on every
+step of the life cycle when `CueLag = 0` and `PlasticityCostSD = Inf`). Requires Catlab.
+"""
+function moments_conjugacy_morphism end
+
+"""
+    deme_permutation_morphism(perm::AbstractVector{<:Integer}; functor = :moments) -> ModelMorphism
+
+Construct a natural transformation permuting demes by `perm` on multi-deme states of
+`functor` (`:moments`, `:kernel`, or `:eidos`). On symmetric migration graphs (e.g.
+[`island_migration`](@ref), or rotations/reflections of circular [`stepping_stone`](@ref))
+this is an exact natural transformation with `0.0` defect on both selection and migration.
+Requires Catlab.
+"""
+function deme_permutation_morphism end
+
+"""
+    eidos_rename_morphism(pop_map::AbstractDict{<:AbstractString,<:AbstractString}) -> ModelMorphism
+
+Construct an exact `:eidos ⇒ :eidos` natural transformation renaming SLiM subpopulation
+identifiers (e.g. `Dict("p1" => "d1", "p2" => "d2")`) across every life-cycle stage.
+Requires Catlab.
+"""
+function eidos_rename_morphism end
+
+"""
+    kernel_to_eidos_morphism(; pops = nothing) -> ModelMorphism
+
+Construct a `:kernel ⇒ :eidos` natural transformation mapping kernel states at each stage
+to their stage-typed [`EidosState`](@ref) descriptor, enabling naturality verification and
+vertical composition with `:eidos ⇒ :eidos` morphisms. Requires Catlab.
+"""
+function kernel_to_eidos_morphism end
 
 """
     lift(w::World)
@@ -546,7 +721,8 @@ function lower! end
     genotypes(pop)
 
 Each individual's genotype, computed on the ACSet by summing the effects of the alleles
-in the preimage of `owner` (QTSim `CaclGenotype`). Requires Catlab.
+in the preimage of `owner` (for `SchPopulation`) or `locus_effect * allele_state` over
+`hap_ind` and `allele_hap` (for `SchStructuredPopulation`). Requires Catlab.
 """
 function genotypes end
 
@@ -568,7 +744,14 @@ function genome_from_acset end
 
 const CATEGORICAL = (lifecycle, withparams, lower, slim_script, operators, operator, demes,
                      run_composed, migrate!, migration, totalpop, ndemes, population_schema,
-                     lift, lower!, genotypes, phenotypes, genome_from_acset, run_moments, moments_replicates, check_naturality, naturality_steps, model_morphisms, closure_order, explain, support_matrix, support_markdown)
+                     structured_population_schema, to_population_acset, from_population_acset,
+                     from_population_acset!, permute_population, deme_inclusion, locus_projection,
+                     individual_inclusion, population_isomorphism,
+                     lift, lower!, genotypes, phenotypes, genome_from_acset, run_moments,
+                     moments_replicates, check_naturality, naturality_steps, model_morphisms,
+                     closure_order, kernel_to_moments_morphism, moments_closure_morphism,
+                     moments_conjugacy_morphism, deme_permutation_morphism, eidos_rename_morphism,
+                     kernel_to_eidos_morphism, explain, support_matrix, support_markdown)
 
 function __init__()
     Base.Experimental.register_error_hint(MethodError) do io, exc, argtypes, kwargs

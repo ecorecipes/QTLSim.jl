@@ -265,3 +265,249 @@ end
     @test er.closure === :multilocus && er.backends[2].status === :unsupported
     @test occursin("closure: :rare_alleles", sprint(io -> explain(p; io)))
 end
+
+
+# ─── Phase D.2: Genuine Natural Transformation ModelMorphisms ───────────────
+
+@testset "ModelMorphism natural transformations: composition, identity, associativity" begin
+    # Identity natural transformations on all three semantic functors
+    for F in (:kernel, :eidos, :moments)
+        idF = id_morphism(F)
+        @test idF isa ModelMorphism
+        @test idF.source_functor === F && idF.target_functor === F
+        @test idF.kind === :identity
+        for st in (:Zygotes, :Adults, :Survivors, :Offspring)
+            @test component(idF, st) === identity
+            @test idF[st] === identity
+        end
+    end
+    @test_throws ArgumentError id_morphism(:bogus)
+    @test_throws ArgumentError ModelMorphism(:bogus, :moments, Dict{Symbol,Function}())
+    @test_throws ArgumentError compose_morphisms(id_morphism(:kernel), id_morphism(:moments))
+    @test_throws ArgumentError compose_morphisms(kernel_to_moments_morphism(), kernel_to_eidos_morphism())
+
+    # Vertical composition associativity & left/right unit laws on closure chain
+    α = moments_closure_morphism(:rare_local, :rare_alleles)
+    β = moments_closure_morphism(:rare_alleles, :multilocus)
+    γ = moments_closure_morphism(:multilocus, :aggregate)
+    @test α.source_functor === :moments && α.target_functor === :moments
+    @test_throws ArgumentError moments_closure_morphism(:aggregate, :multilocus)
+
+    p = Params(PopSize = 200, NoQTL = 20, Ploidy = 2, PhenotypeVar = 1.0, Heritability = 0.5,
+               MutationScalar = 0.01, MutationRatePerGamete = 0.002, InitFitnessSD = 2.0)
+    α2 = QTLSim.rare_alleles_effect(p, :rare_local)
+    cov0 = Ext.DemeCov(p, [float(p.PopSize)], [0.5]; α2, drift = false, localal = true)
+    cov0.gain .= 0.05
+    m0 = Ext.Moments(p; zbar = 0.2, VG = 0.5, cov = cov0)
+    m0.zs = 0.15; m0.VGs = 0.4; m0.zoff = 0.15; m0.VGoff = 0.45
+
+    lhs_assoc = compose_morphisms(compose_morphisms(α, β), γ)
+    rhs_assoc = compose_morphisms(α, compose_morphisms(β, γ))
+    vararg_assoc = compose_morphisms(α, β, γ)
+    @test lhs_assoc.source_functor === :moments && lhs_assoc.target_functor === :moments
+    for st in (:Zygotes, :Adults, :Survivors, :Offspring)
+        a = component(lhs_assoc, st)(m0)
+        b = component(rhs_assoc, st)(m0)
+        c = component(vararg_assoc, st)(m0)
+        @test a.zbar == b.zbar == c.zbar
+        @test a.VG == b.VG == c.VG
+        @test a.VGs == b.VGs == c.VGs
+        @test a.VGoff == b.VGoff == c.VGoff
+        @test a.cov === nothing && b.cov === nothing && c.cov === nothing
+    end
+
+    # Left and right identity laws: id_G ⋅ α == α == α ⋅ id_F
+    idM = id_morphism(:moments)
+    α_left = compose_morphisms(idM, α)
+    α_right = compose_morphisms(α, idM)
+    for st in (:Zygotes, :Adults, :Survivors, :Offspring)
+        x0 = component(α, st)(m0)
+        xl = component(α_left, st)(m0)
+        xr = component(α_right, st)(m0)
+        @test xl.zbar == x0.zbar == xr.zbar && xl.VG == x0.VG == xr.VG
+        @test xl.cov.gain === nothing && xr.cov.gain === nothing
+    end
+
+    # Cross-functor composition (:kernel ⇒ :moments composed with :moments ⇒ :moments)
+    k2m_ml = kernel_to_moments_morphism(; loci = :multilocus)
+    k2m_ag_comp = compose_morphisms(k2m_ml, γ)
+    k2m_ag_direct = kernel_to_moments_morphism(; loci = :aggregate)
+    @test k2m_ag_comp.source_functor === :kernel && k2m_ag_comp.target_functor === :moments
+    @test compose_morphisms(id_morphism(:kernel), k2m_ml).source_functor === :kernel
+    @test compose_morphisms(k2m_ml, id_morphism(:moments)).target_functor === :moments
+
+    w = World(p); rng = Xoshiro(7); setgenomes!(w, 0.05 .* randn(rng, p.NoQTL, p.Ploidy, p.PopSize)); init_env!(w, rng); develop!(w)
+    for st in (:Zygotes, :Adults)
+        mc = component(k2m_ag_comp, st)(w)
+        md = component(k2m_ag_direct, st)(w)
+        @test mc.zbar ≈ md.zbar && mc.VG ≈ md.VG && mc.cov === nothing && md.cov === nothing
+    end
+
+    # Cross-functor composition (:kernel ⇒ :eidos composed with :eidos ⇒ :eidos)
+    k2e = compose_morphisms(kernel_to_eidos_morphism(), eidos_rename_morphism(Dict("p1" => "demeA")))
+    @test k2e.source_functor === :kernel && k2e.target_functor === :eidos
+    @test component(k2e, :Zygotes)(w) == EidosState(:Zygotes, "", ["demeA"])
+
+    # First three declared closure_order() morphisms are directly vertically composable
+    co = QTLSim.closure_order()
+    co_comp = compose_morphisms(co[1], co[2], co[3])
+    @test co_comp.source_functor === :moments && co_comp.target_functor === :moments
+    @test component(co_comp, :Zygotes)(m0).cov === nothing
+end
+
+@testset "ModelMorphism check_naturality: exact 0 defect natural transformations" begin
+    L = lifecycle(); g = L.generation
+    p = Params(PopSize = 200, NoQTL = 20, Ploidy = 2, NoGenerations = 100, PhenotypeVar = 1.0, Heritability = 0.5,
+               MutationScalar = 0.01, MutationRatePerGamete = 0.01, InitFitnessSD = 2.0, Sample = 10)
+    cov1 = Ext.DemeCov(p, [float(p.PopSize)], [0.4]; drift = false)
+    m0 = Ext.Moments(p; zbar = 0.3, VG = 0.4, cov = cov1)
+
+    # 1. Identity on :moments (single deme, all 7 steps)
+    rep_id = check_naturality(id_morphism(:moments), g, m0; tol = 1e-12)
+    @test rep_id isa NaturalityReport
+    @test rep_id.pass && rep_id.is_exact && rep_id.max_defect == 0.0 && rep_id.total_defect == 0.0
+    @test rep_id.first_failure === nothing && QTLSim.first_failure(rep_id) === nothing
+    @test length(rep_id.steps) == 7
+    @test [s.step for s in rep_id.steps] == [:develop, :select, :reproduce, :record, :rescale, :mutate, :swap]
+
+    # 2. Deterministic selection + migration moments: deme permutation on symmetric island migration
+    k = 3
+    zs0, vs0 = [0.5, -0.3, 0.1], [0.2, 0.5, 0.3]
+    cov3 = Ext.DemeCov(p, fill(float(p.PopSize), k), vs0; drift = false)
+    dm0 = Ext.DemeMoments([Ext.Moments(p; zbar = zs0[i], VG = vs0[i], cov = cov3, idx = i) for i in 1:k])
+    M_isl = island_migration(k, 0.08)
+    pipe_meta = (L.develop ⊗ L.develop ⊗ L.develop) ⋅
+                (L.select ⊗ L.select ⊗ L.select) ⋅
+                (L.reproduce ⊗ L.reproduce ⊗ L.reproduce) ⋅
+                (L.mutate ⊗ L.mutate ⊗ L.mutate) ⋅
+                (L.swap ⊗ L.swap ⊗ L.swap) ⋅
+                L.migrate(k)
+    rep_isl = check_naturality(deme_permutation_morphism([2, 3, 1]; functor = :moments),
+                               pipe_meta, dm0; tol = 1e-12, migration_rate = M_isl)
+    @test rep_isl.pass && rep_isl.is_exact && rep_isl.max_defect <= 1e-13
+    @test rep_isl.steps[end].step === :migrate && rep_isl.steps[end].defect <= 1e-13
+
+    # 3. Circular stepping stone: rotation is exact (0 defect), non-automorphism fails ONLY at :migrate
+    k4 = 4
+    zs4, vs4 = [0.6, -0.4, 0.2, -0.1], [0.2, 0.4, 0.3, 0.5]
+    cov4 = Ext.DemeCov(p, fill(float(p.PopSize), k4), vs4; drift = false)
+    dm4 = Ext.DemeMoments([Ext.Moments(p; zbar = zs4[i], VG = vs4[i], cov = cov4, idx = i) for i in 1:k4])
+    M_ring = stepping_stone(k4, 0.06; circular = true)
+    pipe4 = (g ⊗ g ⊗ g ⊗ g) ⋅ L.migrate(k4)
+    rep_rot = check_naturality(deme_permutation_morphism([2, 3, 4, 1]; functor = :moments),
+                               pipe4, dm4; tol = 1e-12, migration_rate = M_ring)
+    @test rep_rot.pass && rep_rot.is_exact && rep_rot.max_defect <= 1e-13
+    rep_nonauto = check_naturality(deme_permutation_morphism([1, 3, 2, 4]; functor = :moments),
+                                   pipe4, dm4; tol = 1e-12, migration_rate = M_ring)
+    @test !rep_nonauto.pass && rep_nonauto.first_failure.step === :migrate && rep_nonauto.first_failure.defect > 1e-4
+    @test rep_nonauto.steps[1].defect <= 1e-13
+
+    # 4. Exact plasticity conjugacy natural transformation (plastic rate k ⇒ plain rate (1 - φ)k)
+    p_pl = Params(p; MoveFitnessSDGen = 0, MoveType = :continuous, MoveFitnessSD = 0.04,
+                  Plasticity = 1.5, OptimumSlope = 2.0)
+    p_no = Params(p; MoveFitnessSDGen = 0, MoveType = :continuous, MoveFitnessSD = 0.01)
+    m_pl = Ext.Moments(p_pl; zbar = 0.1, VG = 0.4, cov = Ext.DemeCov(p_pl, [float(p.PopSize)], [0.4]; drift = false))
+    rep_conj = check_naturality(moments_conjugacy_morphism(p_pl, p_no), g, m_pl; tol = 1e-12)
+    @test rep_conj.pass && rep_conj.is_exact && rep_conj.max_defect <= 1e-12
+
+    # 5. Exact closure reductions: haploid :multilocus ⇒ :aggregate and 1-deme :rare_local ⇒ :rare_alleles
+    ph = Params(p; Ploidy = 1, NoQTL = 10)
+    mh = Ext.Moments(ph; zbar = 0.2, VG = 0.3, cov = Ext.DemeCov(ph, [float(ph.PopSize)], [0.3]; drift = false))
+    rep_hap = check_naturality(moments_closure_morphism(:multilocus, :aggregate), g, mh; tol = 1e-12)
+    @test rep_hap.pass && rep_hap.is_exact && rep_hap.max_defect <= 1e-12
+
+    α2_1 = QTLSim.rare_alleles_effect(p, :rare_local)
+    m_rl = Ext.Moments(p; zbar = 0.2, VG = 0.4, cov = Ext.DemeCov(p, [float(p.PopSize)], [0.4]; α2 = α2_1, drift = false, localal = true))
+    rep_rl = check_naturality(moments_closure_morphism(:rare_local, :rare_alleles), g, m_rl; tol = 1e-12)
+    @test rep_rl.pass && rep_rl.is_exact && rep_rl.max_defect <= 1e-12
+
+    # 6. Exact :eidos ⇒ :eidos natural transformations (identity and bijective pop renaming, including swap)
+    e0 = EidosState(:Zygotes, "", ["p1"])
+    rep_e_id = check_naturality(id_morphism(:eidos), g, e0; tol = 1e-12)
+    @test rep_e_id.pass && rep_e_id.is_exact && rep_e_id.max_defect == 0.0
+    e2 = EidosState(:Zygotes, "", ["p1", "p2"])
+    pipe_e2 = (L.develop ⊗ L.develop) ⋅ (L.select ⊗ L.select) ⋅ (L.reproduce ⊗ L.reproduce) ⋅
+              (L.mutate ⊗ L.mutate) ⋅ (L.swap ⊗ L.swap) ⋅ L.migrate(2)
+    rep_e_ren = check_naturality(eidos_rename_morphism(Dict("p1" => "north", "p2" => "south")),
+                                 pipe_e2, e2; tol = 1e-12, migration_rate = 0.05)
+    @test rep_e_ren.pass && rep_e_ren.is_exact && rep_e_ren.max_defect == 0.0
+    rep_e_swap = check_naturality(eidos_rename_morphism(Dict("p1" => "p2", "p2" => "p1")),
+                                  pipe_e2, e2; tol = 1e-12, migration_rate = 0.05)
+    @test rep_e_swap.pass && rep_e_swap.is_exact && rep_e_swap.max_defect == 0.0
+
+    # 7. Exact :kernel ⇒ :kernel identity
+    w0 = World(p); rng = Xoshiro(9); setgenomes!(w0, 0.05 .* randn(rng, p.NoQTL, p.Ploidy, p.PopSize)); init_env!(w0, rng)
+    rep_k_id = check_naturality(id_morphism(:kernel), g, w0; tol = 1e-12, seed = 42)
+    @test rep_k_id.pass && rep_k_id.is_exact && rep_k_id.max_defect == 0.0
+end
+
+@testset "ModelMorphism check_naturality: explicit quantitative moment-closure defects" begin
+    L = lifecycle(); g = L.generation
+
+    # 1. Diploid :multilocus ⇒ :aggregate: exact 0 everywhere except explicit LD closure defect at :reproduce
+    p = Params(PopSize = 500, NoQTL = 20, Ploidy = 2, PhenotypeVar = 1.0, Heritability = 0.5,
+               MutationScalar = 0.02, MutationRatePerGamete = 0.01, InitFitnessSD = 2.0, RecombPoissonMean = 3.0)
+    m_ml = Ext.Moments(p; zbar = 0.0, VG = 1.5, cov = Ext.DemeCov(p, [float(p.PopSize)], [1.5]; drift = false))
+    rep_ml_ag = check_naturality(moments_closure_morphism(:multilocus, :aggregate), g, m_ml; tol = 1e-6)
+    @test !rep_ml_ag.pass && !rep_ml_ag.is_exact
+    @test rep_ml_ag.first_failure !== nothing && rep_ml_ag.first_failure.step === :reproduce
+    @test rep_ml_ag.first_failure.defect > 1e-2
+    @test all(s -> s.defect <= 1e-12, filter(s -> s.step !== :reproduce, rep_ml_ag.steps))
+
+    # 2. House-of-cards :rare_alleles ⇒ :multilocus: exact 0 everywhere except explicit fourth-cumulant defect at :select
+    p_hoc = Params(PopSize = 500, NoQTL = 20, Ploidy = 2, PhenotypeVar = 1.0, Heritability = 0.5,
+                   MutationScalar = 0.05, MutationRatePerGamete = 1e-4, InitFitnessSD = 2.0)
+    α2_hoc = QTLSim.rare_alleles_effect(p_hoc, :rare_alleles)
+    m_ra = Ext.Moments(p_hoc; zbar = 0.0, VG = 0.5, cov = Ext.DemeCov(p_hoc, [float(p_hoc.PopSize)], [0.5]; α2 = α2_hoc, drift = false))
+    rep_ra_ml = check_naturality(moments_closure_morphism(:rare_alleles, :multilocus), g, m_ra; tol = 1e-6)
+    @test !rep_ra_ml.pass && rep_ra_ml.first_failure.step === :select
+    @test rep_ra_ml.first_failure.defect > 1e-4
+    @test all(s -> s.defect <= 1e-12, filter(s -> s.step !== :select, rep_ra_ml.steps))
+
+    # 3. :rare_local ⇒ :rare_alleles on 2 demes with divergent local optima & migration: defect at :select
+    p_loc = Params(PopSize = 200, NoQTL = 20, Ploidy = 2, PhenotypeVar = 2.0, Heritability = 0.5,
+                   MutationScalar = 1e-3, MutationRatePerGamete = 2e-4, InitFitnessSD = 3.0)
+    α2_loc = fill(QTLSim.rare_alleles_effect(p_loc, :rare_local), 2)
+    cov_loc = Ext.DemeCov(p_loc, [200.0, 200.0], [0.4, 0.4]; α2 = α2_loc, drift = false, localal = true)
+    dm_loc = Ext.DemeMoments([Ext.Moments(p_loc; zbar = -0.5, VG = 0.4, cov = cov_loc, idx = 1),
+                              Ext.Moments(p_loc; zbar = 0.5, VG = 0.4, cov = cov_loc, idx = 2)])
+    # Populate sinv via one select, then migrate to compute local gain Λ > 0, then check select
+    dm_loc.demes[1].θ = -2.0; dm_loc.demes[2].θ = 2.0
+    dm_loc.demes[1].sinv = 1.0 / (3.0^2 + 1.4); dm_loc.demes[2].sinv = 1.0 / (3.0^2 + 1.4)
+    pipe_loc = L.migrate(2) ⋅ (L.develop ⊗ L.develop) ⋅
+               (withparams(L.select, p_loc; θ = -2.0) ⊗ withparams(L.select, p_loc; θ = 2.0))
+    rep_loc = check_naturality(moments_closure_morphism(:rare_local, :rare_alleles),
+                               pipe_loc, dm_loc; tol = 1e-8, migration_rate = 0.05)
+    @test !rep_loc.pass && rep_loc.max_defect > 1e-6
+    @test rep_loc.steps[1].step === :migrate && rep_loc.steps[1].defect <= 1e-12
+
+    # 4. :kernel ⇒ :moments step-level naturality via naturality_steps + vertical composition
+    ps = Params(PopSize = 1000, NoQTL = 100, Ploidy = 2, PhenotypeVar = 1.0, Heritability = 0.5,
+                MutationScalar = 0.02, MutationRatePerGamete = 0.01, InitFitnessSD = 4.0, RecombPoissonMean = 3.0)
+    rng = Xoshiro(1)
+    w0 = World(Params(ps; NoGenerations = 2000)); run!(w0, rng; record = false)
+    Ext.linkage_equilibrium!(w0, rng)
+
+    k2m_agg = kernel_to_moments_morphism(; loci = :aggregate)
+    k2m_ml = kernel_to_moments_morphism(; loci = :multilocus)
+    k2m_comp = compose_morphisms(k2m_ml, moments_closure_morphism(:multilocus, :aggregate))
+
+    rep_agg = check_naturality(k2m_agg, g, w0; tol = 0.1, replicates = 60, seed = 1, relative = true)
+    @test !rep_agg.pass && rep_agg.first_failure !== nothing && rep_agg.first_failure.step === :reproduce
+    @test rep_agg.first_failure.relative_defect > 0.10
+    @test all(s -> s.defect == 0.0 && s.se == 0.0,
+              filter(s -> s.step in (:develop, :record, :rescale, :swap), rep_agg.steps))
+
+    rep_ml = check_naturality(k2m_ml, g, w0; tol = 0.1, replicates = 60, seed = 1, relative = true)
+    @test rep_ml.pass
+    @test rep_ml.steps[3].relative_defect < rep_agg.steps[3].relative_defect
+
+    # Vertical composite (moments_closure ⋅ kernel_to_moments(:multilocus)) reproduces kernel_to_moments(:aggregate)
+    rep_comp = check_naturality(k2m_comp, g, w0; tol = 0.1, replicates = 60, seed = 1, relative = true)
+    @test !rep_comp.pass && rep_comp.first_failure.step === :reproduce
+    @test isapprox(rep_comp.first_failure.defect, rep_agg.first_failure.defect; rtol = 1e-12)
+
+    # Pretty-printing smoke test
+    txt = sprint(show, MIME"text/plain"(), rep_agg)
+    @test occursin("NaturalityReport", txt) && occursin("reproduce", txt)
+end

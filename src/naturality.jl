@@ -387,57 +387,148 @@ function check_case(c::NaturalityCase)
 end
 
 """
+    EidosState(stage::Symbol, code::AbstractString, pops::Vector{String} = ["p1"])
+
+A semantic state for the `:eidos` lowering functor at life-cycle `stage`, holding the
+emitted Eidos code accumulated so far and the ordered SLiM subpopulation labels `pops`
+(one per deme; braidings permute `pops`).
+"""
+struct EidosState
+    stage::Symbol
+    code::String
+    pops::Vector{String}
+end
+
+EidosState(stage::Symbol = :Zygotes, code::AbstractString = ""; pops::AbstractVector{<:AbstractString} = ["p1"]) =
+    EidosState(stage, String(code), String[String(p) for p in pops])
+
+Base.:(==)(a::EidosState, b::EidosState) = a.stage == b.stage && a.code == b.code && a.pops == b.pops
+Base.hash(s::EidosState, h::UInt) = hash(s.pops, hash(s.code, hash(s.stage, hash(:EidosState, h))))
+Base.show(io::IO, s::EidosState) =
+    print(io, "EidosState(:", s.stage, ", ", length(s.pops), " pop", length(s.pops) == 1 ? "" : "s",
+          ", ", length(s.code), " chars)")
+
+"""
+    NaturalityStepReport
+
+Step-level naturality square measurement for one step ``s_k : X_k \\to Y_k`` under a
+[`ModelMorphism`](@ref) ``\\alpha : F \\Rightarrow G``:
+- `step`: step label (e.g. `:develop`, `:select`, `:reproduce`, `:migrate`);
+- `dom_stage`, `codom_stage`: domain and codomain stage objects ``X_k, Y_k``;
+- `defect`: step-level naturality defect ``\\|\\alpha_{Y_k}(F(s_k)(x_k)) - G(s_k)(\\alpha_{X_k}(x_k))\\|``;
+- `relative_defect`: `defect` scaled by the norm of the target side (0 when exact);
+- `se`: Monte Carlo standard error of `defect` (`0.0` for deterministic functors);
+- `lhs`, `rhs`: observable summaries of the two paths around the square;
+- `pass`: whether the square commutes within `tol` (allowing 1.96 SE for stochastic functors).
+"""
+struct NaturalityStepReport
+    step::Symbol
+    dom_stage::Symbol
+    codom_stage::Symbol
+    defect::Float64
+    relative_defect::Float64
+    se::Float64
+    lhs::Any
+    rhs::Any
+    pass::Bool
+end
+
+Base.show(io::IO, r::NaturalityStepReport) =
+    print(io, "NaturalityStepReport(:", r.step, " (", r.dom_stage, " → ", r.codom_stage,
+          "), defect=", sig(r.defect, 4), ", ", r.pass ? "pass" : "FAIL", ")")
+
+"""
+    NaturalityReport
+
+Structured report returned by `check_naturality(m::ModelMorphism, pipeline, init_state; tol = ...)`:
+- `morphism`: the [`ModelMorphism`](@ref) checked;
+- `source_functor`, `target_functor`: `:kernel`, `:eidos`, or `:moments`;
+- `tol`: tolerance threshold;
+- `steps`: per-step [`NaturalityStepReport`](@ref)s along `pipeline`;
+- `max_defect`: maximum step-level naturality defect across `pipeline`;
+- `total_defect`: sum of step-level defects (telescoping upper bound when steps are 1-Lipschitz);
+- `is_exact`: `true` when `max_defect <= 1e-12` (exact natural transformation);
+- `pass`: `true` when every step passes within `tol`;
+- `first_failure`: first failing [`NaturalityStepReport`](@ref), or `nothing`.
+"""
+struct NaturalityReport
+    morphism::ModelMorphism
+    source_functor::Symbol
+    target_functor::Symbol
+    tol::Float64
+    steps::Vector{NaturalityStepReport}
+    max_defect::Float64
+    total_defect::Float64
+    is_exact::Bool
+    pass::Bool
+    first_failure::Union{Nothing,NaturalityStepReport}
+end
+
+function Base.show(io::IO, ::MIME"text/plain", r::NaturalityReport)
+    println(io, "NaturalityReport(\"", r.morphism.name, "\": :", r.source_functor, " ⇒ :", r.target_functor,
+            ", tol = ", r.tol, ", ", r.is_exact ? "EXACT" : (r.pass ? "PASS" : "FAIL"), ")")
+    for s in r.steps
+        println(io, "  ", rpad(string(s.step), 22), " ",
+                rpad(string(s.dom_stage, " → ", s.codom_stage), 26),
+                " defect = ", rpad(sig(s.defect, 4), 12),
+                s.se > 0 ? string(" (± ", sig(s.se, 2), ") ") : " ",
+                "rel = ", rpad(sig(s.relative_defect, 3), 10), " ",
+                s.pass ? "ok" : "FAIL")
+    end
+    print(io, "  max_defect = ", sig(r.max_defect, 4), ", total_defect = ", sig(r.total_defect, 4),
+          ", verdict = ", r.pass ? "PASS" : "FAIL")
+end
+Base.show(io::IO, r::NaturalityReport) =
+    print(io, "NaturalityReport(\"", r.morphism.name, "\", max_defect=", sig(r.max_defect, 4),
+          ", ", r.pass ? "pass" : "FAIL", ")")
+
+"""
     check_naturality(case::NaturalityCase; seed = case.seed, ntasks = Threads.nthreads(), verbose = false) -> NaturalityResult
     check_naturality(cycle, p; from = :kernel, to = :moments, statistic, tolerance, criterion = :band,
                      replicates = 20, generations = nothing, seed = 1, options = (;), name = "") -> NaturalityResult
+    check_naturality(m::ModelMorphism, pipeline, init_state; tol = 1e-6, replicates = 200,
+                     seed = 1, migration_rate = 0.0, model = nothing, images = Dict(),
+                     state_distance = nothing, relative = false) -> NaturalityReport
 
-Check one naturality square: run the life cycle `case.cycle` with `case.params` in the
-backends `case.from` (replicated `case.replicates` times when stochastic, seeds `seed + r`)
-and `case.to`, evaluate each statistic on both sides and compare it under the case's
-criterion and tolerance (see [`NaturalityCase`](@ref)). The second form builds the case
-from its arguments, one `statistic` (a [`QTLSim.Statistic`](@ref)) or several with one
-`tolerance` each. Replicates run on `ntasks` tasks. Requires Catlab.
+Check naturality of semantic lowerings of a life-cycle morphism.
 
-The squares are those of the lowering functors: σ ∘ K(f) = M(f) ∘ σ for the statistic σ,
-exact when the two lowerings agree in law (Lean `stochastic_lowerings_agree`, and
-`lower_conj` after a map of states), and up to a closure's error otherwise; see
-[`naturality_steps`](@ref) for the square of every step of a generation, and
-validate/naturality_cases.jl for the table of cases ported from the validation scripts.
+The first two forms run a [`NaturalityCase`](@ref) across backends (`:kernel`, `:slim`,
+`:qtsim`, `:moments`, `:theory`) and compare statistics over trajectories, returning a
+[`NaturalityResult`](@ref).
+
+The third form checks a [`ModelMorphism`](@ref) ``\\alpha : F \\Rightarrow G`` directly
+against a `pipeline` starting from `init_state`, executing the step-level naturality
+squares ``\\|\\alpha_{Y_k}(F(s_k)(x_k)) - G(s_k)(\\alpha_{X_k}(x_k))\\|`` via
+[`naturality_steps`](@ref) and returning a [`NaturalityReport`](@ref) (exact `0.0` defect
+for exact natural transformations, and explicit quantitative closure defect for
+moment-closure approximations). Requires Catlab.
 """
 function check_naturality end
 
 """
     naturality_steps(p; cycle = lifecycle().generation, loci = :multilocus, erosion = false, replicates = 200,
                      world = nothing, burnin = 1000, linkage_equilibrium = true, tolerance = 0.05, seed = 1)
+    naturality_steps(m::ModelMorphism, pipeline, init_state; tol = 1e-6, replicates = 200, seed = 1,
+                     migration_rate = 0.0, model = nothing, images = Dict(), state_distance = nothing,
+                     relative = false) -> Vector{NaturalityStepReport}
 
-The naturality square of each step of one generation, from matched states, for one deme
-of one trait: a kernel population `w` (`world`, or `burnin` generations of `p` from zero
-genomes, its alleles then shuffled among chromosomes locus by locus when
-`linkage_equilibrium`, so that it has no LD and is in Hardy–Weinberg proportions) and the
-moments state σ(w) with its mean genotype and genetic variance (`loci`, `erosion` as for
-[`run_moments`](@ref); the moments' initial haplotypes are in linkage equilibrium). The
-steps of `cycle` (a composite of steps from Zygotes to Zygotes) are applied in order, to
-`replicates` copies of `w` with their own random numbers and to σ(w), and after each step
-the observables of its codomain stage are compared: the mean genotype (relative to the
-predicted √V_G), the genetic variance and the number of individuals (survivors, offspring).
-A square whose comparison FAILS (whole 95% CI outside `tolerance`) after a step whose
-predecessors all passed localises the disagreement to that step. Returns a vector of
-rows `(step, stage, observable, kernel, se, moments, measure, pass)`; `first_failure`
-of the result names the step. Requires Catlab.
+Evaluate the naturality square of each step of a life-cycle pipeline from matched states.
 
-For example (100 loci, N = 1000, ω = 4; docs/src/naturality_design.md) the squares of
-develop and select hold for every closure; that of reproduce fails by 18% for the aggregate
-recursion (`loci = :aggregate`), which inherits all of selection's reduction of the
-variance, and is within 4% for the multilocus model (`loci = :multilocus`). Under strong
-selection (ω = 1, V_G/s ≈ 0.7) the multilocus and rare-alleles reproduce squares miss by
-about 10%: the closure's error sits in reproduce, not in select.
+With `p::Params`, compares the kernel against the moments lowering step by step over one
+generation from a burned-in population in linkage equilibrium, returning a vector of
+`(step, stage, observable, kernel, se, moments, measure, pass)` rows.
+
+With `m::ModelMorphism`, evaluates each step ``s_k : X_k \\to Y_k`` of `pipeline` from
+`init_state` by computing ``\\|\\alpha_{Y_k}(F(s_k)(x_k)) - G(s_k)(\\alpha_{X_k}(x_k))\\|``,
+returning a `Vector{NaturalityStepReport}`. Requires Catlab.
 """
 function naturality_steps end
 
 """
-    QTLSim.first_failure(rows) -> Union{Nothing,NamedTuple}
+    QTLSim.first_failure(rows) -> Union{Nothing,NamedTuple,NaturalityStepReport}
 
-The first row of [`naturality_steps`](@ref)' result that fails: the step whose square
-does not commute, given that those before it do.
+The first step of [`naturality_steps`](@ref) (or a [`NaturalityReport`](@ref)) that fails:
+the step whose square does not commute within tolerance.
 """
 first_failure(rows) = (i = findfirst(r -> !r.pass, rows); i === nothing ? nothing : rows[i])
+first_failure(r::NaturalityReport) = r.first_failure
