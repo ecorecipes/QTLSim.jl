@@ -3,6 +3,8 @@
 /Manifest-v*.toml
 docs/Manifest.toml
 docs/Manifest-v*.toml
+vignettes/Manifest.toml
+vignettes/Manifest-v*.toml
 docs/.quarto/
 *.cov
 *.mem
