@@ -16,8 +16,16 @@ functions are declared, documented and exported here.
 module QTLSim
 
 using Random, Statistics, Distributions
-using EcologicalInterfaces: EcologicalInterfaces, NoIntervention
-import EcologicalInterfaces: simulate
+using EcologicalInterfaces: EcologicalInterfaces, AbstractEffectiveSizeDefinition,
+                            AbstractResilienceDefinition, AdditiveVarianceEffectiveSize,
+                            CoalescentEffectiveSize, CriticalSpeedResilience,
+                            DirectionalAdaptiveEffectiveSize, EffectiveSizeEstimate,
+                            EvolutionaryRescueResilience, InbreedingEffectiveSize,
+                            NoIntervention, PersistenceResilience,
+                            ProportionalEffectiveSize, ResilienceEstimate,
+                            TemporalHarmonicEffectiveSize, VarianceEffectiveSize,
+                            adaptive_variance, cumulative_effective_size
+import EcologicalInterfaces: effective_size, evaluate_resilience, simulate
 using LinearAlgebra: I, kron, eigvals, eigen, Symmetric, cholesky, det, tr, dot, norm, schur, ordschur!, isposdef, Diagonal
 
 include("params.jl")
@@ -50,6 +58,13 @@ include("block_lineages.jl")
 include("two_stage.jl")
 include("k50_gradient.jl")
 include("interfaces.jl")
+include("nonadditive.jl")
+include("deleterious_load.jl")
+include("captive_breeding.jl")
+include("genomic_selection.jl")
+include("assisted_gene_flow.jl")
+include("ne_resilience.jl")
+include("viability_bridge.jl")
 
 # the simulation kernel
 export Params, World, genomes, setgenomes!, simulate, run!, generation!, init_env!, checkparams,
@@ -106,5 +121,24 @@ export ModelMorphism, id_morphism, compose_morphisms, component,
        kernel_to_moments_morphism, moments_closure_morphism, moments_conjugacy_morphism,
        deme_permutation_morphism, eidos_rename_morphism, kernel_to_eidos_morphism,
        model_morphisms, explain, support_matrix, support_markdown
+# non-additive architectures: dominance & epistasis
+export DominanceArchitecture, EpistasisTerm, EpistasisArchitecture, TraitArchitecture,
+       dominance_deviation, epistasis_deviation, genetic_values, decompose_genetic_values,
+       genetic_variance_components
+# deleterious recessive load & inbreeding depression
+export DeleteriousLoadSpec, DeleteriousLoadState, init_deleterious_load,
+       deleterious_fitness, realized_load, masked_load, observed_heterozygosity,
+       expected_heterozygosity, inbreeding_coefficient, inbreeding_depression,
+       mutate_load!, reproduce_load!
+# captive breeding & minimum-kinship pairing
+export kinship_matrix, mean_kinship, MinimumKinshipPairing, minimum_kinship_pairing,
+       breed_minimum_kinship!
+# genomic selection (RR-BLUP / GEBV)
+export GenomicModel, marker_matrix, fit_genomic_model, predict_gebv, prediction_accuracy,
+       genomic_selection!
+# assisted gene flow (AGF)
+export AGFSchedule, AGFResult, assisted_gene_flow!, assisted_gene_flow
+# live PopulationViability bridge (implemented by QTLSimPopulationViabilityExt)
+export qtsim_genetic_coupling, coupled_extinction_vortex, coupled_genetic_rescue
 
 end # module

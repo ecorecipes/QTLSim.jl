@@ -375,6 +375,59 @@ check_tables
 table_tmrca
 ```
 
+## Non-additive architectures, genetic load, and conservation breeding
+
+Locus-level dominance deviations and pairwise or higher-order epistasis
+(`src/nonadditive.jl`), deleterious recessive load and inbreeding depression
+(`src/deleterious_load.jl`), coancestry matrices and minimum-kinship captive pairing
+(`src/captive_breeding.jl`), RR-BLUP marker-based genomic selection
+(`src/genomic_selection.jl`), unidirectional and structured assisted gene flow
+(`src/assisted_gene_flow.jl`), and live eco-evolutionary coupling to
+`PopulationViability.jl` via the weak-dependency extension
+`QTLSimPopulationViabilityExt` (`src/viability_bridge.jl`).
+
+```@docs
+DominanceArchitecture
+EpistasisTerm
+EpistasisArchitecture
+TraitArchitecture
+dominance_deviation
+epistasis_deviation
+genetic_values
+decompose_genetic_values
+genetic_variance_components
+DeleteriousLoadSpec
+DeleteriousLoadState
+init_deleterious_load
+deleterious_fitness
+realized_load
+masked_load
+observed_heterozygosity
+expected_heterozygosity
+inbreeding_coefficient
+inbreeding_depression
+mutate_load!
+reproduce_load!
+kinship_matrix
+mean_kinship
+MinimumKinshipPairing
+minimum_kinship_pairing
+breed_minimum_kinship!
+GenomicModel
+marker_matrix
+fit_genomic_model
+predict_gebv
+prediction_accuracy
+genomic_selection!
+AGFSchedule
+AGFResult
+assisted_gene_flow!
+assisted_gene_flow
+qtsim_genetic_coupling
+coupled_extinction_vortex
+coupled_genetic_rescue
+```
+
 ## The categorical layer
 
 These functions are implemented by the package extension `QTLSimCatlabExt`, which Julia
