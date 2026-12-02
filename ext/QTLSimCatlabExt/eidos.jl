@@ -28,7 +28,7 @@ end
 function compose(a::EidosCode, b::EidosCode)
     isempty(a.code) && return b
     isempty(b.code) && return a
-    EidosCode(Symbol(a.name, :⋅, b.name), a.code * b.code)
+    return EidosCode(Symbol(a.name, :⋅, b.name), a.code * b.code)
 end
 ⋅(a::EidosCode, b::EidosCode) = compose(a, b)
 
@@ -39,7 +39,7 @@ Base.show(io::IO, ::MIME"text/plain", c::EidosCode) = print(io, c.code)
 function deme_block(code::AbstractString, pop::AbstractString)
     isempty(code) && return ""
     body = replace(code, "@POP@" => pop)
-    "    do {   // deme $pop\n        if ($pop.getValue(\"extinct\")) break;\n" *
+    return "    do {   // deme $pop\n        if ($pop.getValue(\"extinct\")) break;\n" *
         replace(body, r"^"m => "    ") * "    } while (F);\n"
 end
 
@@ -63,7 +63,7 @@ Base.show(io::IO, ::MIME"text/plain", m::EidosMeta) = print(io, m.emit(["p$i" fo
 eidosmeta(c::EidosCode) = EidosMeta(1, [1], pops -> deme_block(c.code, pops[1]), c.name)
 eidosmeta(m::EidosMeta) = m
 
-const AnyEidos = Union{EidosCode,EidosMeta}
+const AnyEidos = Union{EidosCode, EidosMeta}
 
 _is_eidos_id(m::EidosMeta) = m.perm == 1:m.n && isempty(m.emit(["p$i" for i in 1:m.n]))
 
@@ -71,7 +71,7 @@ function compose(a::EidosMeta, b::EidosMeta)
     a.n == b.n || throw(ArgumentError("composing Eidos on $(a.n) and $(b.n) demes"))
     _is_eidos_id(a) && return b
     _is_eidos_id(b) && return a
-    EidosMeta(a.n, a.perm[b.perm], pops -> a.emit(pops) * b.emit(pops[a.perm]), Symbol(a.name, :⋅, b.name))
+    return EidosMeta(a.n, a.perm[b.perm], pops -> a.emit(pops) * b.emit(pops[a.perm]), Symbol(a.name, :⋅, b.name))
 end
 compose(a::EidosMeta, b::EidosCode) = a.n == 1 && _is_eidos_id(a) ? b : compose(a, eidosmeta(b))
 compose(a::EidosCode, b::EidosMeta) = b.n == 1 && _is_eidos_id(b) ? a : compose(eidosmeta(a), b)
@@ -82,8 +82,10 @@ compose(a::AnyEidos, b::AnyEidos, c::AnyEidos, rest::AnyEidos...) = foldl(compos
 function otimes(a::EidosMeta, b::EidosMeta)
     a.n == 0 && _is_eidos_id(a) && return b
     b.n == 0 && _is_eidos_id(b) && return a
-    EidosMeta(a.n + b.n, vcat(a.perm, a.n .+ b.perm),
-              pops -> a.emit(pops[1:a.n]) * b.emit(pops[a.n+1:end]), Symbol(a.name, :⊗, b.name))
+    return EidosMeta(
+        a.n + b.n, vcat(a.perm, a.n .+ b.perm),
+        pops -> a.emit(pops[1:a.n]) * b.emit(pops[(a.n + 1):end]), Symbol(a.name, :⊗, b.name)
+    )
 end
 otimes(a::EidosMeta, b::EidosCode) = a.n == 0 && _is_eidos_id(a) ? b : otimes(a, eidosmeta(b))
 otimes(a::EidosCode, b::EidosMeta) = b.n == 0 && _is_eidos_id(b) ? a : otimes(eidosmeta(a), b)
@@ -95,7 +97,8 @@ const EIDOS_SCOPE = Dict(
     :Zygotes => "the individuals of @POP@ carry allele vectors a0 and a1; @POP@ holds THETA, OMEGA and extinct",
     :Adults => "adults_@POP@, a0_@POP@, a1_@POP@ (concatenated, L values per individual), genotype_@POP@, env_@POP@, pheno_@POP@",
     :Survivors => "W_@POP@, survived_@POP@, sidx_@POP@ and ns_@POP@ ≥ 2 (and, when a model or step has fecundity selection, weighted_@POP@, sw_@POP@ and nw_@POP@)",
-    :Offspring => "c0_@POP@ and c1_@POP@, the offspring's chromosomes (concatenated, L values per offspring)")
+    :Offspring => "c0_@POP@ and c1_@POP@, the offspring's chromosomes (concatenated, L values per offspring)"
+)
 
 const EIDOS_ONE_TRAIT_VIABILITY_REPRODUCE = """
     // reproduce: NOFF offspring of two distinct survivors; each gamete copies a parental
@@ -131,90 +134,103 @@ eidos_viability_reproduce(::OneTraitModel) = EidosCode(:reproduce, EIDOS_ONE_TRA
 
 "The Eidos image of each step of the life cycle in `model` (by default QTSim's one trait), by name."
 eidos_images() = eidos_images(OneTraitModel())
-eidos_images(::OneTraitModel) = Dict{Symbol,Any}(
-    :develop => EidosCode(:develop, """
-    // develop: genotype the sum of allele values, phenotype genotype + e with e ~ N(0, V_E)   [Zygotes → Adults]
-    adults_@POP@ = @POP@.individuals;
-    a0_@POP@ = adults_@POP@.getValue("a0");
-    a1_@POP@ = adults_@POP@.getValue("a1");
-    genotype_@POP@ = (L == 1) ? a0_@POP@ + a1_@POP@ else colSums(matrix(a0_@POP@, nrow = L)) + colSums(matrix(a1_@POP@, nrow = L));
-    env_@POP@ = rnorm(size(adults_@POP@), 0.0, ESD);
-    pheno_@POP@ = genotype_@POP@ + env_@POP@;
-"""),
-    :select => EidosCode(:select, """
-    // select: move the optimum, Gaussian fitness with QTSim's 0.4, viability   [Adults → Survivors]
-    THETA_@POP@ = @POP@.getValue("THETA");
-    OMEGA_@POP@ = @POP@.getValue("OMEGA");
-    if (moveGen >= 0 & gen >= moveGen) {
-        if (moveType == "phenotype") THETA_@POP@ = mean(pheno_@POP@) + sqrt(VP) * moveSD;
-        else if (moveType == "fitness") THETA_@POP@ = mean(pheno_@POP@) + OMEGA_@POP@ * moveSD;
-        else THETA_@POP@ = THETA_@POP@ + moveSD;
-        @POP@.setValue("THETA", THETA_@POP@);
-    }
-    x_@POP@ = standardise ? (pheno_@POP@ - THETA_@POP@) / sd(pheno_@POP@) else pheno_@POP@ - THETA_@POP@;
-    W_@POP@ = drift ? rep(1.0, size(adults_@POP@)) else dnorm(x_@POP@, 0.0, OMEGA_@POP@) / (0.4 / OMEGA_@POP@);
-    survived_@POP@ = runif(size(adults_@POP@)) < W_@POP@;
-    sidx_@POP@ = which(survived_@POP@);
-    ns_@POP@ = size(sidx_@POP@);
-    if (ns_@POP@ < 2) { @POP@.setValue("extinct", T); adults_@POP@.fitnessScaling = 0.0; break; }
-"""),
+eidos_images(::OneTraitModel) = Dict{Symbol, Any}(
+    :develop => EidosCode(
+        :develop, """
+            // develop: genotype the sum of allele values, phenotype genotype + e with e ~ N(0, V_E)   [Zygotes → Adults]
+            adults_@POP@ = @POP@.individuals;
+            a0_@POP@ = adults_@POP@.getValue("a0");
+            a1_@POP@ = adults_@POP@.getValue("a1");
+            genotype_@POP@ = (L == 1) ? a0_@POP@ + a1_@POP@ else colSums(matrix(a0_@POP@, nrow = L)) + colSums(matrix(a1_@POP@, nrow = L));
+            env_@POP@ = rnorm(size(adults_@POP@), 0.0, ESD);
+            pheno_@POP@ = genotype_@POP@ + env_@POP@;
+        """
+    ),
+    :select => EidosCode(
+        :select, """
+            // select: move the optimum, Gaussian fitness with QTSim's 0.4, viability   [Adults → Survivors]
+            THETA_@POP@ = @POP@.getValue("THETA");
+            OMEGA_@POP@ = @POP@.getValue("OMEGA");
+            if (moveGen >= 0 & gen >= moveGen) {
+                if (moveType == "phenotype") THETA_@POP@ = mean(pheno_@POP@) + sqrt(VP) * moveSD;
+                else if (moveType == "fitness") THETA_@POP@ = mean(pheno_@POP@) + OMEGA_@POP@ * moveSD;
+                else THETA_@POP@ = THETA_@POP@ + moveSD;
+                @POP@.setValue("THETA", THETA_@POP@);
+            }
+            x_@POP@ = standardise ? (pheno_@POP@ - THETA_@POP@) / sd(pheno_@POP@) else pheno_@POP@ - THETA_@POP@;
+            W_@POP@ = drift ? rep(1.0, size(adults_@POP@)) else dnorm(x_@POP@, 0.0, OMEGA_@POP@) / (0.4 / OMEGA_@POP@);
+            survived_@POP@ = runif(size(adults_@POP@)) < W_@POP@;
+            sidx_@POP@ = which(survived_@POP@);
+            ns_@POP@ = size(sidx_@POP@);
+            if (ns_@POP@ < 2) { @POP@.setValue("extinct", T); adults_@POP@.fitnessScaling = 0.0; break; }
+        """
+    ),
     :reproduce => eidos_fecundity_reproduce(EIDOS_ONE_TRAIT_VIABILITY_REPRODUCE),
-    :record => EidosCode(:record, """
-    // record: the parent generation's statistics, every `sampleEvery` generations   [Offspring → Offspring]
-    if (gen % sampleEvery == 0)
-        catn(gen + "\\t" + mean(pheno_@POP@) + "\\t" + var(genotype_@POP@) + "\\t" + ns_@POP@ + "\\t" + @POP@.getValue("THETA") + "\\t" + @POP@.getValue("OMEGA") + ((DEMES > 1) ? "\\t" + @POP@.id else "") + ((demography != "fixed") ? "\\t" + size(adults_@POP@) else ""));
-"""),
-    :rescale => EidosCode(:rescale, """
-    // rescale: the scheduled change of the fitness width, from the next generation   [Offspring → Offspring]
-    if (gen == changeGen) @POP@.setValue("OMEGA", changeSD);
-"""),
-    :mutate => EidosCode(:mutate, """
-    // mutate: Poisson(L·rate) mutations per offspring chromosome, each adding N(0, MUTVAR)
-    // to a random locus   [Offspring → Offspring]
-    k0_@POP@ = rpois(NOFF_@POP@, L * rate);
-    k1_@POP@ = rpois(NOFF_@POP@, L * rate);
-    if (L == 1) {
-        c0_@POP@ = c0_@POP@ + rnorm(NOFF_@POP@, 0.0, sqrt(k0_@POP@ * MUTVAR));
-        c1_@POP@ = c1_@POP@ + rnorm(NOFF_@POP@, 0.0, sqrt(k1_@POP@ * MUTVAR));
-    } else {
-        at_@POP@ = repEach(0:(NOFF_@POP@ - 1), k0_@POP@) * L + rdunif(sum(k0_@POP@), 0, L - 1);
-        eff_@POP@ = rnorm(sum(k0_@POP@), 0.0, sqrt(MUTVAR));
-        for (j_@POP@ in seqAlong(at_@POP@)) c0_@POP@[at_@POP@[j_@POP@]] = c0_@POP@[at_@POP@[j_@POP@]] + eff_@POP@[j_@POP@];
-        at_@POP@ = repEach(0:(NOFF_@POP@ - 1), k1_@POP@) * L + rdunif(sum(k1_@POP@), 0, L - 1);
-        eff_@POP@ = rnorm(sum(k1_@POP@), 0.0, sqrt(MUTVAR));
-        for (j_@POP@ in seqAlong(at_@POP@)) c1_@POP@[at_@POP@[j_@POP@]] = c1_@POP@[at_@POP@[j_@POP@]] + eff_@POP@[j_@POP@];
-    }
-"""),
-    :swap => EidosCode(:swap, """
-    // swap: the offspring replace their parents   [Offspring → Zygotes]
-    kids_@POP@ = @POP@.addEmpty(count = NOFF_@POP@);
-    for (k_@POP@ in seqLen(NOFF_@POP@)) {
-        kids_@POP@[k_@POP@].setValue("a0", c0_@POP@[(k_@POP@ * L):(k_@POP@ * L + L - 1)]);
-        kids_@POP@[k_@POP@].setValue("a1", c1_@POP@[(k_@POP@ * L):(k_@POP@ * L + L - 1)]);
-    }
-    adults_@POP@.fitnessScaling = 0.0;
-"""))
+    :record => EidosCode(
+        :record, """
+            // record: the parent generation's statistics, every `sampleEvery` generations   [Offspring → Offspring]
+            if (gen % sampleEvery == 0)
+                catn(gen + "\\t" + mean(pheno_@POP@) + "\\t" + var(genotype_@POP@) + "\\t" + ns_@POP@ + "\\t" + @POP@.getValue("THETA") + "\\t" + @POP@.getValue("OMEGA") + ((DEMES > 1) ? "\\t" + @POP@.id else "") + ((demography != "fixed") ? "\\t" + size(adults_@POP@) else ""));
+        """
+    ),
+    :rescale => EidosCode(
+        :rescale, """
+            // rescale: the scheduled change of the fitness width, from the next generation   [Offspring → Offspring]
+            if (gen == changeGen) @POP@.setValue("OMEGA", changeSD);
+        """
+    ),
+    :mutate => EidosCode(
+        :mutate, """
+            // mutate: Poisson(L·rate) mutations per offspring chromosome, each adding N(0, MUTVAR)
+            // to a random locus   [Offspring → Offspring]
+            k0_@POP@ = rpois(NOFF_@POP@, L * rate);
+            k1_@POP@ = rpois(NOFF_@POP@, L * rate);
+            if (L == 1) {
+                c0_@POP@ = c0_@POP@ + rnorm(NOFF_@POP@, 0.0, sqrt(k0_@POP@ * MUTVAR));
+                c1_@POP@ = c1_@POP@ + rnorm(NOFF_@POP@, 0.0, sqrt(k1_@POP@ * MUTVAR));
+            } else {
+                at_@POP@ = repEach(0:(NOFF_@POP@ - 1), k0_@POP@) * L + rdunif(sum(k0_@POP@), 0, L - 1);
+                eff_@POP@ = rnorm(sum(k0_@POP@), 0.0, sqrt(MUTVAR));
+                for (j_@POP@ in seqAlong(at_@POP@)) c0_@POP@[at_@POP@[j_@POP@]] = c0_@POP@[at_@POP@[j_@POP@]] + eff_@POP@[j_@POP@];
+                at_@POP@ = repEach(0:(NOFF_@POP@ - 1), k1_@POP@) * L + rdunif(sum(k1_@POP@), 0, L - 1);
+                eff_@POP@ = rnorm(sum(k1_@POP@), 0.0, sqrt(MUTVAR));
+                for (j_@POP@ in seqAlong(at_@POP@)) c1_@POP@[at_@POP@[j_@POP@]] = c1_@POP@[at_@POP@[j_@POP@]] + eff_@POP@[j_@POP@];
+            }
+        """
+    ),
+    :swap => EidosCode(
+        :swap, """
+            // swap: the offspring replace their parents   [Offspring → Zygotes]
+            kids_@POP@ = @POP@.addEmpty(count = NOFF_@POP@);
+            for (k_@POP@ in seqLen(NOFF_@POP@)) {
+                kids_@POP@[k_@POP@].setValue("a0", c0_@POP@[(k_@POP@ * L):(k_@POP@ * L + L - 1)]);
+                kids_@POP@[k_@POP@].setValue("a1", c1_@POP@[(k_@POP@ * L):(k_@POP@ * L + L - 1)]);
+            }
+            adults_@POP@.fitnessScaling = 0.0;
+        """
+    )
+)
 
 "The Eidos image of migration among the `k` demes `pops`: offspring swap places between demes."
 function migration_code(pops)
     k = length(pops)
-    """
-    // migrate: each offspring swaps places, with probability migRate, with a random
-    // offspring of a random other deme, the demes in a random order   [Zygotes^$k → Zygotes^$k]
-    kids = c($(join(("kids_" * p for p in pops), ", ")));
-    sizes = c($(join(("size(kids_" * p * ")" for p in pops), ", ")));
-    starts = c(0, cumSum(sizes))[0:$(k - 1)];
-    for (d in sample(0:$(k - 1), $k)) {
-        for (i in which(runif(sizes[d]) < migRate)) {
-            e = rdunif(1, 0, $(k - 2)); if (e >= d) e = e + 1;
-            if (sizes[e] == 0) next;
-            a = kids[starts[d] + i]; b = kids[starts[e] + rdunif(1, 0, sizes[e] - 1)];
-            t0 = a.getValue("a0"); t1 = a.getValue("a1");
-            a.setValue("a0", b.getValue("a0")); a.setValue("a1", b.getValue("a1"));
-            b.setValue("a0", t0); b.setValue("a1", t1);
+    return """
+        // migrate: each offspring swaps places, with probability migRate, with a random
+        // offspring of a random other deme, the demes in a random order   [Zygotes^$k → Zygotes^$k]
+        kids = c($(join(("kids_" * p for p in pops), ", ")));
+        sizes = c($(join(("size(kids_" * p * ")" for p in pops), ", ")));
+        starts = c(0, cumSum(sizes))[0:$(k - 1)];
+        for (d in sample(0:$(k - 1), $k)) {
+            for (i in which(runif(sizes[d]) < migRate)) {
+                e = rdunif(1, 0, $(k - 2)); if (e >= d) e = e + 1;
+                if (sizes[e] == 0) next;
+                a = kids[starts[d] + i]; b = kids[starts[e] + rdunif(1, 0, sizes[e] - 1)];
+                t0 = a.getValue("a0"); t1 = a.getValue("a1");
+                a.setValue("a0", b.getValue("a0")); a.setValue("a1", b.getValue("a1"));
+                b.setValue("a0", t0); b.setValue("a1", t1);
+            }
         }
-    }
-"""
+    """
 end
 
 # The fluctuating moves (QTLSim `moveoptimum!`, MoveType :red_noise and :periodic), which
@@ -242,7 +258,7 @@ function eidos_fluctuating_select(code::AbstractString = eidos_images()[:select]
     occursin(EIDOS_FLUCTUATING_MOVE, code) && return EidosCode(:select, code)
     occursin(EIDOS_CONTINUOUS_MOVE, code) ||
         error("the Eidos image of select has changed; update EIDOS_CONTINUOUS_MOVE")
-    EidosCode(:select, replace(code, EIDOS_CONTINUOUS_MOVE => EIDOS_FLUCTUATING_MOVE * EIDOS_CONTINUOUS_MOVE))
+    return EidosCode(:select, replace(code, EIDOS_CONTINUOUS_MOVE => EIDOS_FLUCTUATING_MOVE * EIDOS_CONTINUOUS_MOVE))
 end
 
 # Fecundity selection (QTLSim `Selection = :fecundity`), which QTSim lacks. In `select`,
@@ -304,7 +320,7 @@ const EIDOS_WEIGHTED_PARENTS = """
 function eidos_splice(code::AbstractString, old::AbstractString, new::AbstractString, what)
     occursin(new, code) && return String(code)
     count(old, code) == 1 || error("the Eidos image of $what has changed; update the fecundity splice")
-    replace(code, old => new)
+    return replace(code, old => new)
 end
 
 "The Eidos images of `select` and `reproduce` (by default QTSim's) with fecundity selection added."
@@ -312,7 +328,7 @@ eidos_fecundity_select(code::AbstractString = eidos_images()[:select].code) =
     EidosCode(:select, eidos_splice(code, EIDOS_VIABILITY, EIDOS_SELECTION, "select"))
 function eidos_fecundity_reproduce(code::AbstractString = EIDOS_ONE_TRAIT_VIABILITY_REPRODUCE)
     code = eidos_splice(code, EIDOS_UNIFORM_COUNT, EIDOS_WEIGHTED_COUNT, "reproduce")
-    EidosCode(:reproduce, eidos_splice(code, EIDOS_UNIFORM_PARENTS, EIDOS_WEIGHTED_PARENTS, "reproduce"))
+    return EidosCode(:reproduce, eidos_splice(code, EIDOS_UNIFORM_PARENTS, EIDOS_WEIGHTED_PARENTS, "reproduce"))
 end
 
 # Phenotypic plasticity (QTLSim `Plasticity`, a reaction norm of fixed slope), which QTSim
@@ -334,7 +350,7 @@ const EIDOS_PLASTICITY_COST = "    if (!drift) W_@POP@ = W_@POP@ * exp(-(plastic
 "The Eidos image of `select` (by default QTSim's) with a reaction norm of fixed slope added."
 function eidos_plastic_select(code::AbstractString = eidos_images()[:select].code)
     code = eidos_splice(code, EIDOS_DEVIATION, EIDOS_PLASTICITY * EIDOS_DEVIATION, "select")
-    EidosCode(:select, eidos_splice(code, EIDOS_FITNESS, EIDOS_FITNESS * EIDOS_PLASTICITY_COST, "select"))
+    return EidosCode(:select, eidos_splice(code, EIDOS_FITNESS, EIDOS_FITNESS * EIDOS_PLASTICITY_COST, "select"))
 end
 
 "Whether a step of the life cycle `f` carries a parameter of the reaction norm."
@@ -343,7 +359,7 @@ plastic_steps(f) = any(g -> !(g isa ObExpr) && any(k -> k in QTLSim.PLASTICITY_F
 # --- steps with parameters, and demes with parameters of their own ---------
 
 "The Eidos constant of `slim_script` that holds each field of `Params` a step can override."
-const EIDOS_CONSTANT = Dict{Symbol,String}(
+const EIDOS_CONSTANT = Dict{Symbol, String}(
     :MoveType => "moveType", :MoveFitnessSD => "moveSD", :MoveFitnessSDGen => "moveGen",
     :MoveNoiseSD => "moveNoiseSD", :MoveAutocorr => "moveAutocorr", :MoveAmplitude => "moveAmplitude",
     :MovePeriod => "movePeriod", :StandardisePhenotype => "standardise", :Drift => "drift",
@@ -352,7 +368,8 @@ const EIDOS_CONSTANT = Dict{Symbol,String}(
     :MutationScalar => "m", :MutationRatePerGamete => "rate", :Selection => "selection",
     :PopSize => "N", :PhenotypeVar => "VP", :Heritability => "h2", :InitFitnessSD => "initOmega",
     :NoQTL => "L", :NoGenerations => "NGEN",
-    :Plasticity => "plasticity", :OptimumSlope => "optSlope", :CueLag => "cueLag", :PlasticityCostSD => "plastCostSD")
+    :Plasticity => "plasticity", :OptimumSlope => "optSlope", :CueLag => "cueLag", :PlasticityCostSD => "plastCostSD"
+)
 
 """
 Replace whole-word identifiers in the code of an Eidos fragment, leaving its comments
@@ -361,14 +378,14 @@ itself rewritten.
 """
 function substitute_identifiers(code::AbstractString, subs)
     isempty(subs) && return String(code)
-    d = Dict{String,String}(String(k) => String(v) for (k, v) in subs)
+    d = Dict{String, String}(String(k) => String(v) for (k, v) in subs)
     re = Regex("\\b(" * join(sort!(collect(keys(d)); by = length, rev = true), "|") * ")\\b")
     lines = map(split(code, '\n')) do line
         i = findfirst("//", line)
         body, comment = i === nothing ? (line, "") : (line[1:prevind(line, first(i))], line[first(i):end])
         replace(body, re => s -> d[s]) * comment
     end
-    join(lines, '\n')
+    return join(lines, '\n')
 end
 
 """
@@ -401,9 +418,9 @@ function eidos_with_params(::OneTraitModel, s, c::EidosCode)
     # the mutational variance per mutation, from the step's mutation scalar or rate
     (haskey(pr, :MutationScalar) || haskey(pr, :MutationRatePerGamete)) &&
         (code = substitute_identifiers(code, ["MUTVAR" => "((m / (2 * L * rate)) * VE)"]))
-    subs = Dict{String,String}(EIDOS_CONSTANT[k] => eidos_literal(v) for (k, v) in pairs(pr) if haskey(EIDOS_CONSTANT, k))
+    subs = Dict{String, String}(EIDOS_CONSTANT[k] => eidos_literal(v) for (k, v) in pairs(pr) if haskey(EIDOS_CONSTANT, k))
     haskey(pr, :θ) && (subs["moveGen"] = "-1")
-    EidosCode(Symbol(string(s)), substitute_identifiers(code, subs))
+    return EidosCode(Symbol(string(s)), substitute_identifiers(code, subs))
 end
 
 """
@@ -417,39 +434,41 @@ deme_state(code::AbstractString, names) =
 "Migration among `k` demes at the step's own `rate`, a number or a matrix, written into its Eidos."
 function eidos_migrate_at(k, rate::Real)
     lit = eidos_literal(Float64(rate))
-    EidosMeta(k, collect(1:k), pops -> replace(migration_code(pops), r"\bmigRate\b" => lit), :migrate)
+    return EidosMeta(k, collect(1:k), pops -> replace(migration_code(pops), r"\bmigRate\b" => lit), :migrate)
 end
 function eidos_migrate_at(k, M::AbstractMatrix)
     QTLSim.check_migration(M, k)
     lit = eidos_literal(vec(permutedims(Float64.(M))))
-    EidosMeta(k, collect(1:k), pops -> "    MIGstep = $lit;   // this step's migration matrix, row by row\n" *
-                                       replace(migration_graph_code(pops), r"\bMIG\b" => "MIGstep"), :migrate)
+    return EidosMeta(
+        k, collect(1:k), pops -> "    MIGstep = $lit;   // this step's migration matrix, row by row\n" *
+            replace(migration_graph_code(pops), r"\bMIG\b" => "MIGstep"), :migrate
+    )
 end
 
 eidos_migrate(k) = EidosMeta(k, collect(1:k), migration_code, :migrate)
 
 function migration_graph_code(pops)
     k = length(pops)
-    """
-    // migrate: each offspring of deme d swaps places, with probability MIG[d, e], with a
-    // random offspring of deme e (MIG row by row), the demes in a random order
-    // [Zygotes^$k → Zygotes^$k]
-    kids = c($(join(("kids_" * p for p in pops), ", ")));
-    sizes = c($(join(("size(kids_" * p * ")" for p in pops), ", ")));
-    starts = c(0, cumSum(sizes))[0:$(k - 1)];
-    for (d in sample(0:$(k - 1), $k)) {
-        cum = cumSum(MIG[(d * $k):(d * $k + $(k - 1))]);
-        u = runif(sizes[d]);
-        for (i in which(u < cum[$(k - 1)])) {
-            e = min(which(cum > u[i]));
-            if (sizes[e] == 0) next;
-            a = kids[starts[d] + i]; b = kids[starts[e] + rdunif(1, 0, sizes[e] - 1)];
-            t0 = a.getValue("a0"); t1 = a.getValue("a1");
-            a.setValue("a0", b.getValue("a0")); a.setValue("a1", b.getValue("a1"));
-            b.setValue("a0", t0); b.setValue("a1", t1);
+    return """
+        // migrate: each offspring of deme d swaps places, with probability MIG[d, e], with a
+        // random offspring of deme e (MIG row by row), the demes in a random order
+        // [Zygotes^$k → Zygotes^$k]
+        kids = c($(join(("kids_" * p for p in pops), ", ")));
+        sizes = c($(join(("size(kids_" * p * ")" for p in pops), ", ")));
+        starts = c(0, cumSum(sizes))[0:$(k - 1)];
+        for (d in sample(0:$(k - 1), $k)) {
+            cum = cumSum(MIG[(d * $k):(d * $k + $(k - 1))]);
+            u = runif(sizes[d]);
+            for (i in which(u < cum[$(k - 1)])) {
+                e = min(which(cum > u[i]));
+                if (sizes[e] == 0) next;
+                a = kids[starts[d] + i]; b = kids[starts[e] + rdunif(1, 0, sizes[e] - 1)];
+                t0 = a.getValue("a0"); t1 = a.getValue("a1");
+                a.setValue("a0", b.getValue("a0")); a.setValue("a1", b.getValue("a1"));
+                b.setValue("a0", t0); b.setValue("a1", t1);
+            }
         }
-    }
-"""
+    """
 end
 
 eidos_migrate(k, graph::Bool) = graph ? EidosMeta(k, collect(1:k), migration_graph_code, :migrate) : eidos_migrate(k)
@@ -465,34 +484,48 @@ const FLUCTUATING_MOVES = (:red_noise, :periodic)
 # The fields that must be the same in every deme of a SLiM model.
 const SHARED_FIELDS = (:Ploidy, :NoQTL, :NoGenerations, :CrossoverModel, :Demography)
 
-slim_script(f, p::Params; images = Dict{Symbol,Any}(), migration_rate::Union{Real,AbstractMatrix} = 0.0) =
+slim_script(f, p::Params; images = Dict{Symbol, Any}(), migration_rate::Union{Real, AbstractMatrix} = 0.0) =
     slim_model(f, fill(p, max(nfactors(dom(f)), 1)), images, migration_rate)
 
-function slim_script(f, ps::AbstractVector{Params}; images = Dict{Symbol,Any}(),
-                     migration_rate::Union{Real,AbstractMatrix} = 0.0)
+function slim_script(
+        f, ps::AbstractVector{Params}; images = Dict{Symbol, Any}(),
+        migration_rate::Union{Real, AbstractMatrix} = 0.0
+    )
     k = max(nfactors(dom(f)), 1)
     length(ps) == k || throw(ArgumentError("$(length(ps)) parameter sets for a life cycle on $k deme$(k == 1 ? "" : "s")"))
-    slim_model(f, collect(Params, ps), images, migration_rate)
+    return slim_model(f, collect(Params, ps), images, migration_rate)
 end
 
 function slim_model(f, ps::Vector{Params}, images, migration_rate)
     k = nfactors(dom(f))
     zk = zygotes_word(max(k, 1))
     dom(f) == zk && codom(f) == zk ||
-        throw(ArgumentError("a SLiM model iterates a life cycle on zygotes, Zygotes → Zygotes or " *
-                            "Zygotes⊗…⊗Zygotes → Zygotes⊗…⊗Zygotes; got $(dom(f)) → $(codom(f))"))
+        throw(
+        ArgumentError(
+            "a SLiM model iterates a life cycle on zygotes, Zygotes → Zygotes or " *
+                "Zygotes⊗…⊗Zygotes → Zygotes⊗…⊗Zygotes; got $(dom(f)) → $(codom(f))"
+        )
+    )
     # one tick of SLiM is one generation of each deme: a step into Zygotes from another stage
     # (swap) ends a generation, and the life cycle has one per deme
     Z = LifeCycle[:Zygotes]
     ngen = count(g -> !(g isa ObExpr) && codom(g) == Z && dom(g) != Z, stepsof(f))
     ngen == max(k, 1) ||
-        throw(ArgumentError("a SLiM model runs one generation of each deme per tick, so the life cycle has one " *
-                            "step into Zygotes (swap) per deme; it has $ngen for $(max(k, 1)) deme$(k > 1 ? "s" : "")"))
+        throw(
+        ArgumentError(
+            "a SLiM model runs one generation of each deme per tick, so the life cycle has one " *
+                "step into Zygotes (swap) per deme; it has $ngen for $(max(k, 1)) deme$(k > 1 ? "s" : "")"
+        )
+    )
     p = ps[1]
     p.Ploidy == 2 || throw(ArgumentError("the lowering to Eidos covers diploids (Ploidy = 2); got Ploidy = $(p.Ploidy)"))
     p.NoQTL == 1 || p.CrossoverModel === :qtsim ||
-        throw(ArgumentError("with more than one locus the lowering to Eidos recombines as QTSim does " *
-                            "(CrossoverModel = :qtsim); got :$(p.CrossoverModel)"))
+        throw(
+        ArgumentError(
+            "with more than one locus the lowering to Eidos recombines as QTSim does " *
+                "(CrossoverModel = :qtsim); got :$(p.CrossoverModel)"
+        )
+    )
     for fld in SHARED_FIELDS
         all(q -> getfield(q, fld) == getfield(p, fld), ps) ||
             throw(ArgumentError("in a SLiM model the demes have the same $fld; got $([getfield(q, fld) for q in ps])"))
@@ -524,7 +557,7 @@ function slim_model(f, ps::Vector{Params}, images, migration_rate)
     deme_fecund = any(q -> q.Selection === :fecundity, ps)
     step_fecund = any(g -> !(g isa ObExpr) && haskey(stepparams(g), :Selection), stepsof(f))
     fecund = deme_fecund || step_fecund
-    builtin = Dict{Any,Any}()
+    builtin = Dict{Any, Any}()
     fluctuating && (builtin[:select] = eidos_fluctuating_select(model, table[:select].code))
     deme_fecund && (builtin[:select] = eidos_fecundity_select(get(builtin, :select, table[:select]).code))
     fecund || (builtin[:reproduce] = eidos_viability_reproduce(model))
@@ -533,32 +566,48 @@ function slim_model(f, ps::Vector{Params}, images, migration_rate)
     deme_plastic = any(q -> q.Plasticity != 0, ps)
     plastic = deme_plastic || plastic_steps(f)
     deme_plastic && (builtin[:select] = eidos_plastic_select(get(builtin, :select, table[:select]).code))
-    isempty(builtin) || (images = merge(builtin, Dict{Any,Any}(images)))
+    isempty(builtin) || (images = merge(builtin, Dict{Any, Any}(images)))
     stepmoves = any(g -> !(g isa ObExpr) && get(stepparams(g), :MoveType, :none) in FLUCTUATING_MOVES, stepsof(f))
     # a constant whose value differs between demes is a vector, one value per deme, and deme state
     value(fld) = (vs = [getfield(q, fld) for q in ps]; all(==(vs[1]), vs) ? vs[1] : vs)
-    defaults = ("N" => value(:PopSize), "VP" => value(:PhenotypeVar), "h2" => value(:Heritability),
-                "m" => value(:MutationScalar), "rate" => value(:MutationRatePerGamete), "L" => p.NoQTL,
-                "RECOMB" => value(:RecombPoissonMean), "NGEN" => p.NoGenerations, "sampleEvery" => value(:Sample),
-                "moveGen" => value(:MoveFitnessSDGen), "moveSD" => value(:MoveFitnessSD), "moveType" => value(:MoveType),
-                "changeGen" => value(:ChangeFitnessGen), "changeSD" => value(:ChangeFitnessSD),
-                "initOmega" => value(:InitFitnessSD), "drift" => value(:Drift), "standardise" => value(:StandardisePhenotype),
-                "demography" => p.Demography, "growthRate" => value(:GrowthRate),
-                (migration_rate isa AbstractMatrix ? "MIG" => vec(permutedims(Float64.(migration_rate))) :
-                 "migRate" => Float64(migration_rate)))
+    defaults = (
+        "N" => value(:PopSize), "VP" => value(:PhenotypeVar), "h2" => value(:Heritability),
+        "m" => value(:MutationScalar), "rate" => value(:MutationRatePerGamete), "L" => p.NoQTL,
+        "RECOMB" => value(:RecombPoissonMean), "NGEN" => p.NoGenerations, "sampleEvery" => value(:Sample),
+        "moveGen" => value(:MoveFitnessSDGen), "moveSD" => value(:MoveFitnessSD), "moveType" => value(:MoveType),
+        "changeGen" => value(:ChangeFitnessGen), "changeSD" => value(:ChangeFitnessSD),
+        "initOmega" => value(:InitFitnessSD), "drift" => value(:Drift), "standardise" => value(:StandardisePhenotype),
+        "demography" => p.Demography, "growthRate" => value(:GrowthRate),
+        (
+            migration_rate isa AbstractMatrix ? "MIG" => vec(permutedims(Float64.(migration_rate))) :
+                "migRate" => Float64(migration_rate)
+        ),
+    )
     fecund && (defaults = (defaults..., "selection" => value(:Selection)))
-    plastic && (defaults = (defaults..., "plasticity" => value(:Plasticity), "optSlope" => value(:OptimumSlope),
-                            "cueLag" => value(:CueLag), "plastCostSD" => value(:PlasticityCostSD)))
+    plastic && (
+        defaults = (
+            defaults..., "plasticity" => value(:Plasticity), "optSlope" => value(:OptimumSlope),
+            "cueLag" => value(:CueLag), "plastCostSD" => value(:PlasticityCostSD),
+        )
+    )
     traits && (defaults = (defaults..., eidos_trait_constants(p)...))
     (fluctuating || stepmoves) &&
-        (defaults = (defaults..., "moveNoiseSD" => value(:MoveNoiseSD), "moveAutocorr" => value(:MoveAutocorr),
-                     "moveAmplitude" => value(:MoveAmplitude), "movePeriod" => value(:MovePeriod)))
+        (
+        defaults = (
+            defaults..., "moveNoiseSD" => value(:MoveNoiseSD), "moveAutocorr" => value(:MoveAutocorr),
+            "moveAmplitude" => value(:MoveAmplitude), "movePeriod" => value(:MovePeriod),
+        )
+    )
     traits && (fluctuating || stepmoves) && (defaults = (defaults..., eidos_trait_fluct_constants(p)...))
     perdeme = [key for (key, v) in defaults if v isa AbstractVector && !(key in VECTOR_CONSTANTS)]
     vary(names...) = any(in(perdeme), names)
-    derived = [n for (n, on) in ("VG" => vary("VP", "h2"), "VE" => vary("VP", "h2"), "ESD" => vary("VP", "h2"),
-                                 "MUTVAR" => vary("m", "rate", "VP", "h2"),
-                                 "OMEGA0" => vary("initOmega", "VP", "h2", "m")) if on]
+    derived = [
+        n for (n, on) in (
+                "VG" => vary("VP", "h2"), "VE" => vary("VP", "h2"), "ESD" => vary("VP", "h2"),
+                "MUTVAR" => vary("m", "rate", "VP", "h2"),
+                "OMEGA0" => vary("initOmega", "VP", "h2", "m"),
+            ) if on
+    ]
     # what the steps read from the deme's subpopulation (initOmega and OMEGA0 found the deme)
     state = filter(n -> !(n in ("initOmega", "OMEGA0")), vcat(perdeme, derived))
     img = lower(f, :eidos; images, migration_rate, deme_constants = state, model)
@@ -567,100 +616,122 @@ function slim_model(f, ps::Vector{Params}, images, migration_rate)
         body = deme_block(img.code, "p1")
     else
         img.perm == 1:k ||
-            throw(ArgumentError("a SLiM model needs a life cycle that returns every deme to its place; " *
-                                "its braidings do not cancel"))
+            throw(
+            ArgumentError(
+                "a SLiM model needs a life cycle that returns every deme to its place; " *
+                    "its braidings do not cancel"
+            )
+        )
         body = img.emit(pops)
     end
     cycle = sprint(show, MIME"text/plain"(), f)
     w = maximum(length ∘ first, defaults)
     io = IOBuffer()
-    print(io, """
-    // QTSim as a nonWF SLiM model, generated by QTLSim.jl from the life cycle
-    //
-    //     $cycle
-    //
-    // by the lowering to Eidos: each step of the life cycle is a fragment of the
-    // reproduction() callback below, in the order of the composite, for each of its
-    // $k deme$(k == 1 ? "" : "s"). Regenerate it with QTLSim's `slim_script` rather than editing it.
-    //
-    // Parameters can be overridden with  slim -d "NAME=value"  and the seed set with -s.
-    """)
-    isempty(perdeme) || print(io, """
-    // The demes have parameters of their own: $(join(perdeme, ", ")) hold one value per deme
-    // (a single value applies to all), and each deme keeps its values on its subpopulation.
-    """)
-    print(io, """
+    print(
+        io, """
+        // QTSim as a nonWF SLiM model, generated by QTLSim.jl from the life cycle
+        //
+        //     $cycle
+        //
+        // by the lowering to Eidos: each step of the life cycle is a fragment of the
+        // reproduction() callback below, in the order of the composite, for each of its
+        // $k deme$(k == 1 ? "" : "s"). Regenerate it with QTLSim's `slim_script` rather than editing it.
+        //
+        // Parameters can be overridden with  slim -d "NAME=value"  and the seed set with -s.
+        """
+    )
+    isempty(perdeme) || print(
+        io, """
+        // The demes have parameters of their own: $(join(perdeme, ", ")) hold one value per deme
+        // (a single value applies to all), and each deme keeps its values on its subpopulation.
+        """
+    )
+    print(
+        io, """
 
-    initialize() {
-        initializeSLiMModelType("nonWF");
+        initialize() {
+            initializeSLiMModelType("nonWF");
 
-    """)
+        """
+    )
     for (key, v) in defaults
-        println(io, "    if (!exists(\"", key, "\"))", " "^(w - length(key)), " defineConstant(\"", key, "\", ",
-                eidos_literal(v), ");")
+        println(
+            io, "    if (!exists(\"", key, "\"))", " "^(w - length(key)), " defineConstant(\"", key, "\", ",
+            eidos_literal(v), ");"
+        )
     end
     omega0 = "OMEGA0" in derived ? "ifelse(perDeme(initOmega) < 0, perDeme(VG / sqrt(m * VE)), perDeme(initOmega))" :
-                                 "initOmega < 0 ? VG / sqrt(m * VE) else initOmega"
-    print(io, """
-        defineConstant("DEMES", $k);                             // fixed by the life cycle
+        "initOmega < 0 ? VG / sqrt(m * VE) else initOmega"
+    print(
+        io, """
+            defineConstant("DEMES", $k);                             // fixed by the life cycle
 
-        defineConstant("VG", h2 * VP);
-        defineConstant("VE", VP - VG);
-        defineConstant("ESD", sqrt(VE));
-        defineConstant("MUTVAR", (m / (2 * L * rate)) * VE);       // m/(Ploidy·NoQTL·rate)·V_E
-        defineConstant("OMEGA0", $omega0);
-    $(traits ? eidos_mutcov(p) : "")$(traits && (fluctuating || stepmoves) ? eidos_noiseroot(p) : "")
-        // vestigial genetics: SLiM supplies only the life cycle
-        initializeMutationRate(0.0);
-        initializeMutationType("m1", 0.5, "f", 0.0);
-        initializeGenomicElementType("g1", m1, 1.0);
-        initializeGenomicElement(g1, 0, 0);
-        initializeRecombinationRate(0.0);
-    }
+            defineConstant("VG", h2 * VP);
+            defineConstant("VE", VP - VG);
+            defineConstant("ESD", sqrt(VE));
+            defineConstant("MUTVAR", (m / (2 * L * rate)) * VE);       // m/(Ploidy·NoQTL·rate)·V_E
+            defineConstant("OMEGA0", $omega0);
+        $(traits ? eidos_mutcov(p) : "")$(traits && (fluctuating || stepmoves) ? eidos_noiseroot(p) : "")
+            // vestigial genetics: SLiM supplies only the life cycle
+            initializeMutationRate(0.0);
+            initializeMutationType("m1", 0.5, "f", 0.0);
+            initializeGenomicElementType("g1", m1, 1.0);
+            initializeGenomicElement(g1, 0, 0);
+            initializeRecombinationRate(0.0);
+        }
 
-    """)
+        """
+    )
     at(n) = n in perdeme || n in derived ? "perDeme($n)[i]" : n
-    isempty(perdeme) || print(io, """
-    // a constant with one value for all demes, or one per deme, as one per deme
-    function (*)perDeme(* x) { return (size(x) == 1) ? rep(x, DEMES) else x; }
+    isempty(perdeme) || print(
+        io, """
+        // a constant with one value for all demes, or one per deme, as one per deme
+        function (*)perDeme(* x) { return (size(x) == 1) ? rep(x, DEMES) else x; }
 
-    """)
-    print(io, """
-    1 first() {
-        for (i in seqLen(DEMES)) {
-            pop = sim.addSubpop(i + 1, $(at("N")));
-            pop.individuals.setValue("a0", rep(0.0, $(traits ? "L * NT" : "L")));   // founders: allele values 0
-            pop.individuals.setValue("a1", rep(0.0, $(traits ? "L * NT" : "L")));
-            pop.setValue("THETA", $(traits ? "rep(0.0, NT)" : "0.0"));
-            pop.setValue("OMEGA", $(at("OMEGA0")));
-            pop.setValue("extinct", F);
-    """)
+        """
+    )
+    print(
+        io, """
+        1 first() {
+            for (i in seqLen(DEMES)) {
+                pop = sim.addSubpop(i + 1, $(at("N")));
+                pop.individuals.setValue("a0", rep(0.0, $(traits ? "L * NT" : "L")));   // founders: allele values 0
+                pop.individuals.setValue("a1", rep(0.0, $(traits ? "L * NT" : "L")));
+                pop.setValue("THETA", $(traits ? "rep(0.0, NT)" : "0.0"));
+                pop.setValue("OMEGA", $(at("OMEGA0")));
+                pop.setValue("extinct", F);
+        """
+    )
     for n in state
         println(io, "        pop.setValue(\"", n, "\", perDeme(", n, ")[i]);")
     end
-    print(io, """
+    print(
+        io, """
+            }
         }
-    }
 
-    // one generation per tick, done in the first call of the callback
-    reproduction() {
-        gen = sim.cycle - 1;                       // QTSim's generation index
-        if (gen == 0) catn("gen\\tphenoMean\\tgenoVar\\tnSurv\\ttheta\\tomega" + ((DEMES > 1) ? "\\tdeme" else "") +
-                       ((demography != "fixed") ? "\\tpopsize" else "")$(traits ? trait_header(p.NoTraits) : ""));
-    """)
+        // one generation per tick, done in the first call of the callback
+        reproduction() {
+            gen = sim.cycle - 1;                       // QTSim's generation index
+            if (gen == 0) catn("gen\\tphenoMean\\tgenoVar\\tnSurv\\ttheta\\tomega" + ((DEMES > 1) ? "\\tdeme" else "") +
+                           ((demography != "fixed") ? "\\tpopsize" else "")$(traits ? trait_header(p.NoTraits) : ""));
+        """
+    )
     for pop in pops
         println(io, "    kids_", pop, " = ", pop, ".individuals[integer(0)];")
     end
     print(io, body)
-    print(io, """
-        dead = 0;
-        for (pop in sim.subpopulations) dead = dead + asInteger(pop.getValue("extinct"));
-        if (dead == DEMES) { catn("Pop all died."); sim.simulationFinished(); }
-        else if (gen >= NGEN - 1) sim.simulationFinished();
-        self.active = 0;
-    }
+    print(
+        io, """
+            dead = 0;
+            for (pop in sim.subpopulations) dead = dead + asInteger(pop.getValue("extinct"));
+            if (dead == DEMES) { catn("Pop all died."); sim.simulationFinished(); }
+            else if (gen >= NGEN - 1) sim.simulationFinished();
+            self.active = 0;
+        }
 
-    1000000 late() { sim.simulationFinished(); }   // backstop
-    """)
-    String(take!(io))
+        1000000 late() { sim.simulationFinished(); }   // backstop
+        """
+    )
+    return String(take!(io))
 end

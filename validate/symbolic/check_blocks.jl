@@ -41,34 +41,38 @@ function main()
     # ===================================================================================
     say("\n(a) the lowest of K distinct points among M gaps")
     @variables M c
-    binp(a, k) = k == 0 ? 1 : prod(a - i for i in 0:k-1) / factorial(k)     # C(a, k), polynomial in a
+    binp(a, k) = k == 0 ? 1 : prod(a - i for i in 0:(k - 1)) / factorial(k)     # C(a, k), polynomial in a
     for K in 1:6
         # P(min = c | K) C(M, K) = C(M−c, K) − C(M−c−1, K) = C(M−c−1, K−1)  (Pascal)
-        check("P(min ≥ c) − P(min ≥ c+1) = C(M−c−1, K−1)/C(M, K), K = $K",
-              iszero_sym(binp(M - c, K) - binp(M - c - 1, K) - binp(M - c - 1, K - 1)))
+        check(
+            "P(min ≥ c) − P(min ≥ c+1) = C(M−c−1, K−1)/C(M, K), K = $K",
+            iszero_sym(binp(M - c, K) - binp(M - c - 1, K) - binp(M - c - 1, K - 1))
+        )
         # ratio recurrence of the code: C(M−c−2, K−1)(M−c−1) = C(M−c−1, K−1)(M−c−K)
-        check("r_{c+1}/r_c = (M−c−K)/(M−c−1), K = $K",
-              iszero_sym(binp(M - c - 2, K - 1) * (M - c - 1) - binp(M - c - 1, K - 1) * (M - c - K)))
+        check(
+            "r_{c+1}/r_c = (M−c−K)/(M−c−1), K = $K",
+            iszero_sym(binp(M - c - 2, K - 1) * (M - c - 1) - binp(M - c - 1, K - 1) * (M - c - K))
+        )
         check("r_0 = C(M−1, K−1)/C(M, K) = K/M, K = $K", iszero_sym(binp(M - 1, K - 1) * M - binp(M, K) * K))
     end
     # exact enumeration
     ok = true; okhs = true
     for Mv in 2:9, K in 1:Mv
         cnt = zeros(Int, Mv)
-        for s in 0:(1<<Mv)-1
+        for s in 0:((1 << Mv) - 1)
             count_ones(s) == K || continue
-            cnt[trailing_zeros(s)+1] += 1
+            cnt[trailing_zeros(s) + 1] += 1
         end
         tot = binomial(Mv, K)
-        for cv in 0:Mv-1
+        for cv in 0:(Mv - 1)
             f = cv <= Mv - K ? binomial(Mv - cv - 1, K - 1) : 0
-            ok &= cnt[cv+1] == f
+            ok &= cnt[cv + 1] == f
         end
-        okhs &= sum(binomial(Mv - cv - 1, K - 1) for cv in 0:Mv-K) == tot
+        okhs &= sum(binomial(Mv - cv - 1, K - 1) for cv in 0:(Mv - K)) == tot
     end
     check("enumeration of all K-subsets, M = 2..9: counts of the minimum = C(M−c−1, K−1)", ok)
     check("hockey stick Σ_c C(M−c−1, K−1) = C(M, K), M = 2..9", okhs)
-    okhs = all(sum(big(binomial(big(Mv - cv - 1), K - 1)) for cv in 0:Mv-K) == binomial(big(Mv), K) for Mv in (99, 499, 4999) for K in (1, 2, 5, 17))
+    okhs = all(sum(big(binomial(big(Mv - cv - 1), K - 1)) for cv in 0:(Mv - K)) == binomial(big(Mv), K) for Mv in (99, 499, 4999) for K in (1, 2, 5, 17))
     check("hockey stick at M = 99, 499, 4999, K = 1, 2, 5, 17", okhs)
 
     # ===================================================================================
@@ -80,16 +84,18 @@ function main()
         pn = exp(-big(u))
         for K in 1:Mv
             pk = exp(-big(u)) * big(u)^K / factorial(big(K))
-            pk < big(1e-40) && break
-            for cv in 0:Mv-K
-                ref[cv+1] += pk * binomial(big(Mv - cv - 1), K - 1) / binomial(big(Mv), K)
+            pk < big(1.0e-40) && break
+            for cv in 0:(Mv - K)
+                ref[cv + 1] += pk * binomial(big(Mv - cv - 1), K - 1) / binomial(big(Mv), K)
             end
         end
         pn += 1 - exp(-big(u)) * sum(big(u)^K / factorial(big(K)) for K in 0:min(Mv, 150))
         err = maximum(abs.(Float64.(ref) .- law.P); init = 0.0)
-        check(@sprintf("L = %4d, u = %.0f: max |P(c) − BigFloat| = %.1e, pnone %.6f vs %.6f", L, u, err, law.pnone, Float64(pn)),
-              err < 1e-13 && abs(law.pnone - pn) < 1e-13)
-        check(@sprintf("L = %4d: pnone + Σ P(c) = 1 (%.1e)", L, abs(law.pnone + sum(law.P) - 1)), abs(law.pnone + sum(law.P) - 1) < 1e-12)
+        check(
+            @sprintf("L = %4d, u = %.0f: max |P(c) − BigFloat| = %.1e, pnone %.6f vs %.6f", L, u, err, law.pnone, Float64(pn)),
+            err < 1.0e-13 && abs(law.pnone - pn) < 1.0e-13
+        )
+        check(@sprintf("L = %4d: pnone + Σ P(c) = 1 (%.1e)", L, abs(law.pnone + sum(law.P) - 1)), abs(law.pnone + sum(law.P) - 1) < 1.0e-12)
     end
     for (L, u) in ((12, 3.0), (30, 5.0))
         law = QTLSim.qtsim_switch_law(L, u)
@@ -101,10 +107,14 @@ function main()
             k = findfirst(i -> d[i] != d[1], 2:L)
             k === nothing ? (none += 1) : (cnt[k] += 1)     # switch after 0-based locus k−1
         end
-        z = [(cnt[i] - n * law.P[i]) / sqrt(n * law.P[i] * (1 - law.P[i]) + 1e-12) for i in 1:L-1]
+        z = [(cnt[i] - n * law.P[i]) / sqrt(n * law.P[i] * (1 - law.P[i]) + 1.0e-12) for i in 1:(L - 1)]
         zn = (none - n * law.pnone) / sqrt(n * law.pnone * (1 - law.pnone))
-        check(@sprintf("L = %d, u = %.0f: %d gamete! draws, max |z| over the switch points %.2f, no switch z %.2f", L, u, n,
-                       maximum(abs.(z)), zn), maximum(abs.(z)) < 4.5 && abs(zn) < 4.5)
+        check(
+            @sprintf(
+                "L = %d, u = %.0f: %d gamete! draws, max |z| over the switch points %.2f, no switch z %.2f", L, u, n,
+                maximum(abs.(z)), zn
+            ), maximum(abs.(z)) < 4.5 && abs(zn) < 4.5
+        )
     end
 
     # ===================================================================================
@@ -114,21 +124,25 @@ function main()
         law = cm === :qtsim ? QTLSim.qtsim_switch_law(L, u).P : fill(u / (L - 1), L - 1)
         for nb in (10, 40, L)
             bm = QTLSim.block_map(p, nb)
-            cm === :qtsim && check(@sprintf("L %d, B %d: pnone + Σ bmass = 1 (%.1e)", L, nb, abs(bm.pnone + sum(bm.bmass) - 1)),
-                                   abs(bm.pnone + sum(bm.bmass) - 1) < 1e-12)
+            cm === :qtsim && check(
+                @sprintf("L %d, B %d: pnone + Σ bmass = 1 (%.1e)", L, nb, abs(bm.pnone + sum(bm.bmass) - 1)),
+                abs(bm.pnone + sum(bm.bmass) - 1) < 1.0e-12
+            )
             check("L $L, B $nb: exactly min(B, L) blocks covering the loci in order", bm.nb == min(nb, L) && sum(bm.nloci) == L && issorted(bm.hi) && all(>(0), bm.nloci))
             # split probability of loci i < j: kernel Σ_{c=i-1}^{j-2} P(c) (gaps between them,
             # 0-based gap c lies after 1-based locus c+1); block: Σ of the masses of the
             # boundaries between their blocks (each boundary's mass is that of the points
             # moved to it)
             bmass = zeros(bm.nb + 1)                       # boundaries 0:nb, index +1
-            for cv in 0:L-2
-                bmass[bm.snap[cv+1]+1] += law[cv+1]
+            for cv in 0:(L - 2)
+                bmass[bm.snap[cv + 1] + 1] += law[cv + 1]
             end
             cumb = cumsum(bmass)                           # cumb[j+1] = Σ_{boundaries ≤ j}
             cumk = [0.0; cumsum(law)]
-            inner = [sum(law[cv+1] for cv in 0:L-2 if bm.blockof[cv+1] == b && (b == bm.nb || cv != bm.hi[b] - 1); init = 0.0)
-                     for b in 1:bm.nb]
+            inner = [
+                sum(law[cv + 1] for cv in 0:(L - 2) if bm.blockof[cv + 1] == b && (b == bm.nb || cv != bm.hi[b] - 1); init = 0.0)
+                    for b in 1:bm.nb
+            ]
             maxerr = 0.0
             for _ in 1:4000
                 i, j = minmax(rand(rng, 1:L), rand(rng, 1:L))
@@ -140,17 +154,23 @@ function main()
             end
             bound = 1.0000001 * (maximum(inner) + 2maximum(law))   # half of each end block, and one point of discreteness each
             if nb >= L
-                check(@sprintf("L %d, %s, one block per locus: split probabilities exact (max err %.1e)", L, cm, maxerr), maxerr < 1e-12)
+                check(@sprintf("L %d, %s, one block per locus: split probabilities exact (max err %.1e)", L, cm, maxerr), maxerr < 1.0e-12)
             else
-                check(@sprintf("L %d, %s, B %d: max |split error| %.4f ≤ largest within-block share + 2 max point %.4f", L, cm, nb, maxerr, bound),
-                      maxerr <= bound)
+                check(
+                    @sprintf("L %d, %s, B %d: max |split error| %.4f ≤ largest within-block share + 2 max point %.4f", L, cm, nb, maxerr, bound),
+                    maxerr <= bound
+                )
             end
         end
     end
     bm = QTLSim.block_map(Params(; NoQTL = 1000, RecombPoissonMean = 3.0), 40)
     inner = bm.bmass
-    check(@sprintf(":map partition, L 1000, u 3, B 40: boundary masses %.4f–%.4f (≈ (1 − pnone)/B = %.4f)", extrema(inner)...,
-                   (1 - bm.pnone) / 39), maximum(inner) / minimum(inner) < 1.5)
+    check(
+        @sprintf(
+            ":map partition, L 1000, u 3, B 40: boundary masses %.4f–%.4f (≈ (1 − pnone)/B = %.4f)", extrema(inner)...,
+            (1 - bm.pnone) / 39
+        ), maximum(inner) / minimum(inner) < 1.5
+    )
 
     # ===================================================================================
     say("\n(d) mutation")
@@ -178,14 +198,14 @@ function main()
         L = rand(rng, 20:60); nbv = rand(rng, 3:10)
         bm = QTLSim.block_map(Params(; NoQTL = L, RecombPoissonMean = 3.0), nbv)
         A = randn(rng, L); B = randn(rng, L)
-        j = rand(rng, 1:bm.nb-1)                   # switch after block j: after locus hi[j]
-        g = [A[1:bm.hi[j]]; B[bm.hi[j]+1:L]]
+        j = rand(rng, 1:(bm.nb - 1))                   # switch after block j: after locus hi[j]
+        g = [A[1:bm.hi[j]]; B[(bm.hi[j] + 1):L]]
         yA = [sum(A[bm.blockof .== b]) for b in 1:bm.nb]; yB = [sum(B[bm.blockof .== b]) for b in 1:bm.nb]
         yg = [sum(g[bm.blockof .== b]) for b in 1:bm.nb]
-        ok &= isapprox(yg, [yA[1:j]; yB[j+1:end]]; atol = 1e-12)
+        ok &= isapprox(yg, [yA[1:j]; yB[(j + 1):end]]; atol = 1.0e-12)
         # a mutation of effect x at locus l: the block sum gains x
         l = rand(rng, 1:L); x = randn(rng); A2 = copy(A); A2[l] += x
-        ok &= isapprox(sum(A2[bm.blockof .== bm.blockof[l]]), yA[bm.blockof[l]] + x; atol = 1e-12)
+        ok &= isapprox(sum(A2[bm.blockof .== bm.blockof[l]]), yA[bm.blockof[l]] + x; atol = 1.0e-12)
     end
     check("block sums of a gamete switching at a boundary, and of a mutated chromosome (200 random cases)", ok)
 
@@ -199,11 +219,13 @@ function main()
         ybar = vec(sum(Y; dims = 2)) / Mv
         G = vec(sum(Y; dims = 1)); Gb = sum(G) / Mv
         bg = 2 * sum(sum((Y[b, :] .- ybar[b]) .^ 2) / Mv for b in 1:nbv)
-        as = sum(begin
-                     d = Y[b, :] .- ybar[b]; r = G .- d
-                     sum((r .- sum(r) / Mv) .* (d .^ 2 .- sum(d .^ 2) / Mv)) / Mv
-                 end for b in 1:nbv)
-        ok &= isapprox(s.blockgenic, bg; rtol = 1e-12) && isapprox(s.assoc, as; rtol = 1e-10, atol = 1e-14)
+        as = sum(
+            begin
+                d = Y[b, :] .- ybar[b]; r = G .- d
+                sum((r .- sum(r) / Mv) .* (d .^ 2 .- sum(d .^ 2) / Mv)) / Mv
+            end for b in 1:nbv
+        )
+        ok &= isapprox(s.blockgenic, bg; rtol = 1.0e-12) && isapprox(s.assoc, as; rtol = 1.0e-10, atol = 1.0e-14)
     end
     check("block_stats: block-genic and association against their definitions (20 random populations)", ok)
 
@@ -217,8 +239,10 @@ function main()
     check("Var(L_A | y_A) + Var(R_B | y_B) = 2f(1 − f)V", iszero_sym(f * (1 - f) * V + (1 - f) * f * V - 2f * (1 - f) * V))
     # the block's variance is kept: Var(f y_A + (1−f) y_B) + 2f(1−f)V = V when Cov(y_A, y_B) = 0,
     # (random mating; with homologue covariance c the law would add 2f(1−f)c, exact recombination would not)
-    check("Var of the recombinant block = V (homologues uncorrelated)",
-          iszero_sym(f^2 * V + (1 - f)^2 * V + 2f * (1 - f) * V - V))
+    check(
+        "Var of the recombinant block = V (homologues uncorrelated)",
+        iszero_sym(f^2 * V + (1 - f)^2 * V + 2f * (1 - f) * V - V)
+    )
     # Monte Carlo against exact recombination of Gaussian halves
     n = 400_000; fv = 0.3; Vv = 2.0
     LA = sqrt(fv * Vv) .* randn(rng, n); RA = sqrt((1 - fv) * Vv) .* randn(rng, n)
@@ -227,17 +251,21 @@ function main()
     gs = fv .* yA .+ (1 - fv) .* yB .+ sqrt(2fv * (1 - fv) * Vv) .* randn(rng, n)
     cov_(a, b) = sum((a .- sum(a) / n) .* (b .- sum(b) / n)) / n
     ok = abs(cov_(gs, gs) / cov_(ex, ex) - 1) < 0.01 && abs(cov_(gs, yA) / cov_(ex, yA) - 1) < 0.02 && abs(cov_(gs, yB) / cov_(ex, yB) - 1) < 0.02
-    check(@sprintf("Monte Carlo (f = 0.3): variance and covariances with both parents match exact recombination (%.4f, %.4f, %.4f)",
-                   cov_(gs, gs) / cov_(ex, ex), cov_(gs, yA) / cov_(ex, yA), cov_(gs, yB) / cov_(ex, yB)), ok)
+    check(
+        @sprintf(
+            "Monte Carlo (f = 0.3): variance and covariances with both parents match exact recombination (%.4f, %.4f, %.4f)",
+            cov_(gs, gs) / cov_(ex, ex), cov_(gs, yA) / cov_(ex, yA), cov_(gs, yB) / cov_(ex, yB)
+        ), ok
+    )
     p = Params(; NoQTL = 300, RecombPoissonMean = 3.0)
     bm = QTLSim.block_map(p, 20; within = :gaussian)
     law = QTLSim.qtsim_switch_law(300, 3.0)
-    okf = all(c -> (bm.gf[c+1] == 1.0) == (c + 1 in bm.hi), 0:298) &&
-          all(c -> bm.gf[c+1] ≈ (c + 1 - (bm.blockof[c+1] == 1 ? 0 : bm.hi[bm.blockof[c+1]-1])) / bm.nloci[bm.blockof[c+1]], 0:298)
+    okf = all(c -> (bm.gf[c + 1] == 1.0) == (c + 1 in bm.hi), 0:298) &&
+        all(c -> bm.gf[c + 1] ≈ (c + 1 - (bm.blockof[c + 1] == 1 ? 0 : bm.hi[bm.blockof[c + 1] - 1])) / bm.nloci[bm.blockof[c + 1]], 0:298)
     check("block_map(within = :gaussian): f = loci of the block at or before the switch / block size; f = 1 exactly on boundaries", okf)
     check("block_map(within = :gaussian): the switch law is the kernel's (gcum)", bm.gcum ≈ cumsum(law.P) ./ (1 - law.pnone) && bm.pnk == law.pnone)
 
-    finish(LOG, t0)
+    return finish(LOG, t0)
 end
 
 runmain(main, @__FILE__)

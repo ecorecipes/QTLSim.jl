@@ -28,12 +28,14 @@ continuous allele values.
 """
 struct DominanceArchitecture
     dominance::Vector{Float64}
-    additive::Union{Nothing,Vector{Float64}}
+    additive::Union{Nothing, Vector{Float64}}
     mode::Symbol
     tol::Float64
-    function DominanceArchitecture(dominance::AbstractVector{<:Real};
-                                   additive::Union{Nothing,AbstractVector{<:Real}}=nothing,
-                                   mode::Symbol=:deviation, tol::Real=0.0)
+    function DominanceArchitecture(
+            dominance::AbstractVector{<:Real};
+            additive::Union{Nothing, AbstractVector{<:Real}} = nothing,
+            mode::Symbol = :deviation, tol::Real = 0.0
+        )
         isempty(dominance) &&
             throw(ArgumentError("DominanceArchitecture requires at least one locus"))
         d = Float64.(dominance)
@@ -80,8 +82,10 @@ struct EpistasisTerm
     loci::Vector{Int}
     modes::Vector{Symbol}
     coefficient::Float64
-    function EpistasisTerm(loci::AbstractVector{<:Integer}, modes::AbstractVector{Symbol},
-                           coefficient::Real)
+    function EpistasisTerm(
+            loci::AbstractVector{<:Integer}, modes::AbstractVector{Symbol},
+            coefficient::Real
+        )
         length(loci) >= 2 ||
             throw(ArgumentError("EpistasisTerm requires at least two loci, got $(length(loci))"))
         length(modes) == length(loci) ||
@@ -114,8 +118,10 @@ function EpistasisTerm(l1::Integer, l2::Integer, kind::Symbol, coefficient::Real
     return EpistasisTerm(Int[l1, l2], modes, coefficient)
 end
 
-function EpistasisTerm(loci::AbstractVector{<:Integer}, coefficient::Real;
-                       modes::AbstractVector{Symbol}=fill(:a, length(loci)))
+function EpistasisTerm(
+        loci::AbstractVector{<:Integer}, coefficient::Real;
+        modes::AbstractVector{Symbol} = fill(:a, length(loci))
+    )
     return EpistasisTerm(loci, modes, coefficient)
 end
 
@@ -127,11 +133,13 @@ on phased diploid/haploid genomes or biallelic dosage matrices.
 """
 struct EpistasisArchitecture
     terms::Vector{EpistasisTerm}
-    additive::Union{Nothing,Vector{Float64}}
+    additive::Union{Nothing, Vector{Float64}}
     tol::Float64
-    function EpistasisArchitecture(terms::AbstractVector{EpistasisTerm};
-                                   additive::Union{Nothing,AbstractVector{<:Real}}=nothing,
-                                   tol::Real=0.0)
+    function EpistasisArchitecture(
+            terms::AbstractVector{EpistasisTerm};
+            additive::Union{Nothing, AbstractVector{<:Real}} = nothing,
+            tol::Real = 0.0
+        )
         t = Float64(tol)
         (isfinite(t) && t >= 0.0) ||
             throw(ArgumentError("tol must be finite and non-negative, got $tol"))
@@ -158,20 +166,26 @@ dominance values. `epistasis` may be `nothing`, an `EpistasisArchitecture`, or a
 `Vector{EpistasisTerm}`.
 """
 struct TraitArchitecture
-    additive::Union{Nothing,Vector{Float64}}
-    dominance::Union{Nothing,DominanceArchitecture}
-    epistasis::Union{Nothing,EpistasisArchitecture}
+    additive::Union{Nothing, Vector{Float64}}
+    dominance::Union{Nothing, DominanceArchitecture}
+    epistasis::Union{Nothing, EpistasisArchitecture}
 end
 
-function TraitArchitecture(; additive::Union{Nothing,AbstractVector{<:Real}}=nothing,
-                           dominance::Union{Nothing,DominanceArchitecture,
-                                            AbstractVector{<:Real}}=nothing,
-                           epistasis::Union{Nothing,EpistasisArchitecture,
-                                            AbstractVector{EpistasisTerm}}=nothing,
-                           mode::Symbol=:deviation, tol::Real=0.0)
+function TraitArchitecture(;
+        additive::Union{Nothing, AbstractVector{<:Real}} = nothing,
+        dominance::Union{
+            Nothing, DominanceArchitecture,
+            AbstractVector{<:Real},
+        } = nothing,
+        epistasis::Union{
+            Nothing, EpistasisArchitecture,
+            AbstractVector{EpistasisTerm},
+        } = nothing,
+        mode::Symbol = :deviation, tol::Real = 0.0
+    )
     a = if additive === nothing
         dominance isa DominanceArchitecture ? dominance.additive :
-        (epistasis isa EpistasisArchitecture ? epistasis.additive : nothing)
+            (epistasis isa EpistasisArchitecture ? epistasis.additive : nothing)
     else
         av = Float64.(additive)
         all(isfinite, av) || throw(ArgumentError("additive effects must be finite"))
@@ -182,21 +196,23 @@ function TraitArchitecture(; additive::Union{Nothing,AbstractVector{<:Real}}=not
     elseif dominance isa DominanceArchitecture
         dominance
     else
-        DominanceArchitecture(dominance; additive=a, mode, tol)
+        DominanceArchitecture(dominance; additive = a, mode, tol)
     end
     epi = if epistasis === nothing
         nothing
     elseif epistasis isa EpistasisArchitecture
         epistasis
     else
-        EpistasisArchitecture(epistasis; additive=nothing, tol)
+        EpistasisArchitecture(epistasis; additive = nothing, tol)
     end
     return TraitArchitecture(a, dom, epi)
 end
 
 # Internal helpers for phased (L × P × N) arrays and biallelic dosage (L × N) matrices.
-function _additive_values_phased(G::AbstractArray{<:Real,3},
-                                 additive::Union{Nothing,Vector{Float64}})
+function _additive_values_phased(
+        G::AbstractArray{<:Real, 3},
+        additive::Union{Nothing, Vector{Float64}}
+    )
     L, P, N = size(G)
     if additive !== nothing
         length(additive) == L ||
@@ -214,8 +230,10 @@ function _additive_values_phased(G::AbstractArray{<:Real,3},
     return out
 end
 
-function _additive_values_dosage(M::AbstractMatrix{<:Real},
-                                 additive::Union{Nothing,Vector{Float64}})
+function _additive_values_dosage(
+        M::AbstractMatrix{<:Real},
+        additive::Union{Nothing, Vector{Float64}}
+    )
     L, N = size(M)
     if additive !== nothing
         length(additive) == L ||
@@ -243,7 +261,7 @@ Compute the per-individual sum of locus dominance deviations under `arch` for a 
 (entries in `{0, 1, 2}`), or the living population of a [`World`](@ref). Returns zeros for
 haploid populations.
 """
-function dominance_deviation(G::AbstractArray{<:Real,3}, arch::DominanceArchitecture)
+function dominance_deviation(G::AbstractArray{<:Real, 3}, arch::DominanceArchitecture)
     L, P, N = size(G)
     length(arch.dominance) == L ||
         throw(ArgumentError("dominance length ($(length(arch.dominance))) must match NoQTL ($L)"))
@@ -301,7 +319,10 @@ end
 function dominance_deviation(w::World, arch::DominanceArchitecture)
     w.p.NoTraits == 1 ||
         throw(ArgumentError("dominance_deviation on World currently supports NoTraits == 1"))
-    return dominance_deviation(genomes(w), arch)
+    G = genomes(w)
+    G isa Array{Float64, 3} ||
+        throw(ArgumentError("dominance_deviation on World currently supports NoTraits == 1"))
+    return dominance_deviation(G, arch)
 end
 
 """
@@ -313,7 +334,7 @@ Compute per-individual epistatic genotypic deviations across all [`EpistasisTerm
 in `arch` for a phased `(NoQTL, Ploidy, N)` genome array `G`, a biallelic `(NoQTL, N)`
 dosage matrix `M`, or a [`World`](@ref).
 """
-function epistasis_deviation(G::AbstractArray{<:Real,3}, arch::EpistasisArchitecture)
+function epistasis_deviation(G::AbstractArray{<:Real, 3}, arch::EpistasisArchitecture)
     L, P, N = size(G)
     for term in arch.terms
         all(l -> 1 <= l <= L, term.loci) ||
@@ -335,7 +356,7 @@ function epistasis_deviation(G::AbstractArray{<:Real,3}, arch::EpistasisArchitec
                     prod_val *= (a === nothing ? s : a[l] * s)
                 else
                     het = (P == 2 && abs(Float64(G[l, 1, i]) - Float64(G[l, 2, i])) > tol) ?
-                          1.0 : 0.0
+                        1.0 : 0.0
                     prod_val *= het
                 end
                 prod_val == 0.0 && break
@@ -380,7 +401,10 @@ end
 function epistasis_deviation(w::World, arch::EpistasisArchitecture)
     w.p.NoTraits == 1 ||
         throw(ArgumentError("epistasis_deviation on World currently supports NoTraits == 1"))
-    return epistasis_deviation(genomes(w), arch)
+    G = genomes(w)
+    G isa Array{Float64, 3} ||
+        throw(ArgumentError("epistasis_deviation on World currently supports NoTraits == 1"))
+    return epistasis_deviation(G, arch)
 end
 
 _as_trait_arch(a::TraitArchitecture) = a
@@ -395,40 +419,55 @@ Decompose per-individual genotypic values of `pop` (a [`World`](@ref), phased ge
 ([`DominanceArchitecture`](@ref), [`EpistasisArchitecture`](@ref), or
 [`TraitArchitecture`](@ref)) into raw additive, dominance, epistatic, and total components.
 """
-function decompose_genetic_values(G::AbstractArray{<:Real,3},
-                                  arch::Union{DominanceArchitecture,EpistasisArchitecture,
-                                              TraitArchitecture})
+function decompose_genetic_values(
+        G::AbstractArray{<:Real, 3},
+        arch::Union{
+            DominanceArchitecture, EpistasisArchitecture,
+            TraitArchitecture,
+        }
+    )
     ta = _as_trait_arch(arch)
     N = size(G, 3)
     add = _additive_values_phased(G, ta.additive)
     dom = ta.dominance === nothing ? zeros(Float64, N) :
-          dominance_deviation(G, ta.dominance)
+        dominance_deviation(G, ta.dominance)
     epi = ta.epistasis === nothing ? zeros(Float64, N) :
-          epistasis_deviation(G, ta.epistasis)
+        epistasis_deviation(G, ta.epistasis)
     tot = add .+ dom .+ epi
-    return (; total=tot, additive=add, dominance=dom, epistasis=epi)
+    return (; total = tot, additive = add, dominance = dom, epistasis = epi)
 end
 
-function decompose_genetic_values(M::AbstractMatrix{<:Real},
-                                  arch::Union{DominanceArchitecture,EpistasisArchitecture,
-                                              TraitArchitecture})
+function decompose_genetic_values(
+        M::AbstractMatrix{<:Real},
+        arch::Union{
+            DominanceArchitecture, EpistasisArchitecture,
+            TraitArchitecture,
+        }
+    )
     ta = _as_trait_arch(arch)
     N = size(M, 2)
     add = _additive_values_dosage(M, ta.additive)
     dom = ta.dominance === nothing ? zeros(Float64, N) :
-          dominance_deviation(M, ta.dominance)
+        dominance_deviation(M, ta.dominance)
     epi = ta.epistasis === nothing ? zeros(Float64, N) :
-          epistasis_deviation(M, ta.epistasis)
+        epistasis_deviation(M, ta.epistasis)
     tot = add .+ dom .+ epi
-    return (; total=tot, additive=add, dominance=dom, epistasis=epi)
+    return (; total = tot, additive = add, dominance = dom, epistasis = epi)
 end
 
-function decompose_genetic_values(w::World,
-                                  arch::Union{DominanceArchitecture,EpistasisArchitecture,
-                                              TraitArchitecture})
+function decompose_genetic_values(
+        w::World,
+        arch::Union{
+            DominanceArchitecture, EpistasisArchitecture,
+            TraitArchitecture,
+        }
+    )
     w.p.NoTraits == 1 ||
         throw(ArgumentError("decompose_genetic_values on World currently supports NoTraits == 1"))
-    return decompose_genetic_values(genomes(w), arch)
+    G = genomes(w)
+    G isa Array{Float64, 3} ||
+        throw(ArgumentError("decompose_genetic_values on World currently supports NoTraits == 1"))
+    return decompose_genetic_values(G, arch)
 end
 
 """
@@ -438,9 +477,13 @@ Total genotypic values ``g_i = g_{A,i} + g_{D,i} + g_{I,i}`` for each individual
 under non-additive architecture `arch` ([`DominanceArchitecture`](@ref),
 [`EpistasisArchitecture`](@ref), or [`TraitArchitecture`](@ref)).
 """
-function genetic_values(pop,
-                        arch::Union{DominanceArchitecture,EpistasisArchitecture,
-                                    TraitArchitecture})
+function genetic_values(
+        pop,
+        arch::Union{
+            DominanceArchitecture, EpistasisArchitecture,
+            TraitArchitecture,
+        }
+    )
     return decompose_genetic_values(pop, arch).total
 end
 
@@ -456,16 +499,20 @@ interaction variance ``V_I``.
 Hardy–Weinberg formulas ``V_A = 2pq[a + d(q - p)]^2``, ``V_D = (2pqd)^2``); set
 `corrected = true` for sample variance divisor ``N - 1``.
 """
-function genetic_variance_components(pop,
-                                     arch::Union{DominanceArchitecture,
-                                                 EpistasisArchitecture,TraitArchitecture};
-                                     corrected::Bool=false)
+function genetic_variance_components(
+        pop,
+        arch::Union{
+            DominanceArchitecture,
+            EpistasisArchitecture, TraitArchitecture,
+        };
+        corrected::Bool = false
+    )
     g = genetic_values(pop, arch)
     N = length(g)
-    N <= 1 && return (; VG=0.0, VA=0.0, VD=0.0, VI=0.0)
+    N <= 1 && return (; VG = 0.0, VA = 0.0, VD = 0.0, VI = 0.0)
     ta = _as_trait_arch(arch)
     tol = ta.dominance !== nothing ? ta.dominance.tol :
-          (ta.epistasis !== nothing ? ta.epistasis.tol : 0.0)
+        (ta.epistasis !== nothing ? ta.epistasis.tol : 0.0)
 
     # Build locus additive design X_A (N × L) and dominance indicator design X_D (N × L)
     if pop isa World
@@ -477,16 +524,18 @@ function genetic_variance_components(pop,
             X_A[i, l] = P == 2 ? (G[l, 1, i] + G[l, 2, i]) : G[l, 1, i]
             X_D[i, l] = (P == 2 && abs(G[l, 1, i] - G[l, 2, i]) > tol) ? 1.0 : 0.0
         end
-    elseif pop isa AbstractArray{<:Real,3}
+    elseif pop isa AbstractArray{<:Real, 3}
         L, P, _ = size(pop)
         X_A = Matrix{Float64}(undef, N, L)
         X_D = Matrix{Float64}(undef, N, L)
         @inbounds for i in 1:N, l in 1:L
             X_A[i, l] = P == 2 ? (Float64(pop[l, 1, i]) + Float64(pop[l, 2, i])) :
-                        Float64(pop[l, 1, i])
-            X_D[i, l] = (P == 2 &&
-                         abs(Float64(pop[l, 1, i]) - Float64(pop[l, 2, i])) > tol) ? 1.0 :
-                        0.0
+                Float64(pop[l, 1, i])
+            X_D[i, l] = (
+                    P == 2 &&
+                    abs(Float64(pop[l, 1, i]) - Float64(pop[l, 2, i])) > tol
+                ) ? 1.0 :
+                0.0
         end
     elseif pop isa AbstractMatrix{<:Real}
         L = size(pop, 1)
@@ -537,9 +586,13 @@ Compute non-additive genotypes (additive + dominance + epistasis) and phenotypes
 `w.phenotype[i] = w.genotype[i] + w.env[i]` for individuals `1:w.N` of `w` under `arch`.
 The 1-argument additive `develop!(w)` is completely unchanged.
 """
-function develop!(w::World,
-                  arch::Union{DominanceArchitecture,EpistasisArchitecture,
-                              TraitArchitecture})
+function develop!(
+        w::World,
+        arch::Union{
+            DominanceArchitecture, EpistasisArchitecture,
+            TraitArchitecture,
+        }
+    )
     w.p.NoTraits == 1 ||
         throw(ArgumentError("non-additive develop! currently supports NoTraits == 1"))
     g = genetic_values(w, arch)

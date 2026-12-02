@@ -148,7 +148,7 @@ lr(a, b) = abs(log(a / b))
 const AFTER = SMOKE ? 300 : 2000
 const CAP = AFTER + 1
 const WINDOWS = SMOKE ? [("pre", -100, 0), ("+100", 80, 120), ("+250", 230, 270)] :
-                [("pre", -200, 0), ("+100", 80, 120), ("+250", 230, 270), ("+500", 480, 520), ("+1000", 980, 1020), ("+2000", 1960, 2000)]
+    [("pre", -200, 0), ("+100", 80, 120), ("+250", 230, 270), ("+500", 480, 520), ("+1000", 980, 1020), ("+2000", 1960, 2000)]
 const CMPW = SMOKE ? ("+100", "+250") : ("+500", "+1000")
 const LASTW = WINDOWS[end][1]
 wmean(gen, x, move, lo, hi) = (ix = findall(g -> move + lo <= g < move + hi, gen); isempty(ix) ? NaN : mean(x[ix]))
@@ -158,25 +158,27 @@ function kernel_cell(p::Params, move::Int, rates, seed::Int)
     w, rng = World(Params(p; Sample = 10)), MersenneTwister(seed)
     init_env!(w, rng)
     rec = QTLSim.records()
-    for it in 0:move-1
+    for it in 0:(move - 1)
         w.gen = it
         generation!(w, rng; rec)
         w.extinct && error("a replicate died before the move (seed $seed)")
     end
-    map(rates) do d
+    return map(rates) do d
         w2, rng2 = deepcopy(w), deepcopy(rng)
         w2.p = Params(w.p; MoveFitnessSD = d, MoveFitnessSDGen = move, MoveType = :continuous)
         r2 = QTLSim.records()
         T = -1
-        for it in move:move+AFTER-1
+        for it in move:(move + AFTER - 1)
             w2.gen = it
             generation!(w2, rng2; rec = r2)
             w2.extinct && (T = it - move; break)
         end
         gen = vcat(rec.gen, r2.gen); vg = vcat(rec.geno_var, r2.geno_var); lag = vcat(rec.theta .- rec.pheno_mean, r2.theta .- r2.pheno_mean)
         alive(hi) = T < 0 || T >= hi
-        (T = T, vg = [alive(hi) ? wmean(gen, vg, move, lo, hi) : NaN for (_, lo, hi) in WINDOWS],
-         lag = [alive(hi) ? wmean(gen, lag, move, lo, hi) : NaN for (_, lo, hi) in WINDOWS])
+        (
+            T = T, vg = [alive(hi) ? wmean(gen, vg, move, lo, hi) : NaN for (_, lo, hi) in WINDOWS],
+            lag = [alive(hi) ? wmean(gen, lag, move, lo, hi) : NaN for (_, lo, hi) in WINDOWS],
+        )
     end
 end
 
@@ -185,7 +187,7 @@ function kernel_runs(p, move, rates, R, seed0)
     Threads.@threads :greedy for r in 1:R
         out[r] = kernel_cell(p, move, rates, SEED0 + seed0 + r)
     end
-    [[out[r][i] for r in 1:R] for i in eachindex(rates)]      # by rate, then replicate
+    return [[out[r][i] for r in 1:R] for i in eachindex(rates)]      # by rate, then replicate
 end
 
 # --- predictions ----------------------------------------------------------------------
@@ -194,10 +196,12 @@ function predict(p::Params, move::Int, d; loci, spectrum = (;))
     m = loci === :spectrum ? run_moments(q; loci, spectrum) : run_moments(q; loci, erosion = true)
     e = extinction_distribution(q, m; from = move)
     lag = m.theta .- m.pheno_mean
-    (T = ismissing(e.median) ? CAP : min(e.median - move, CAP), psurv = e.psurvive, med = e.median,
-     det = m.extinct ? m.extinct_gen - move : -1,
-     vg = [wmean(m.gen, m.geno_var, move, lo, hi) for (_, lo, hi) in WINDOWS],
-     lag = [wmean(m.gen, lag, move, lo, hi) for (_, lo, hi) in WINDOWS])
+    return (
+        T = ismissing(e.median) ? CAP : min(e.median - move, CAP), psurv = e.psurvive, med = e.median,
+        det = m.extinct ? m.extinct_gen - move : -1,
+        vg = [wmean(m.gen, m.geno_var, move, lo, hi) for (_, lo, hi) in WINDOWS],
+        lag = [wmean(m.gen, lag, move, lo, hi) for (_, lo, hi) in WINDOWS],
+    )
 end
 
 # λ_die: N c ω_e/√S exp(−λ²/2S) = 2, and k_die = λ_die V/S
@@ -205,7 +209,7 @@ function kdie(p::Params, V)
     c = 1 / (0.4 * sqrt(2π))
     S = initFitSD(p)^2 + envVar(p) + V
     λ = sqrt(2S * log(p.PopSize * c * initFitSD(p) / sqrt(S) / 2))
-    λ * V / S
+    return λ * V / S
 end
 
 # one cell's kernel summary
@@ -215,9 +219,11 @@ function ksummary(rs)
     med = Ts[cld(length(Ts), 2)]
     vgs = [filter(!isnan, [r.vg[k] for r in rs]) for k in 1:nw]
     lags = [filter(!isnan, [r.lag[k] for r in rs]) for k in 1:nw]
-    (alive = count(r -> r.T < 0, rs) / length(rs), med = med == typemax(Int) ? missing : med,
-     nalive = [length(v) for v in vgs], vg = mn.(vgs), vgse = se.(vgs),
-     lag = [isempty(l) ? NaN : mean(l) for l in lags], lagse = se.(lags))
+    return (
+        alive = count(r -> r.T < 0, rs) / length(rs), med = med == typemax(Int) ? missing : med,
+        nalive = [length(v) for v in vgs], vg = mn.(vgs), vgse = se.(vgs),
+        lag = [isempty(l) ? NaN : mean(l) for l in lags], lagse = se.(lags),
+    )
 end
 mn(v) = isempty(v) ? NaN : mean(v)
 
@@ -226,39 +232,59 @@ say("QTLSim validate/vg_move.jl: V_G, lag and extinction under a moving optimum 
 say("Julia threads: ", Threads.nthreads(), "; SEED_OFFSET = $SEED_OFFSET; ", SMOKE ? "SMOKE" : "full")
 say()
 
-base = Params(Ploidy = 2, PhenotypeVar = 1.0, Heritability = 0.5, MutationScalar = 0.01, RecombPoissonMean = 2.0,
-              NoQTL = 100, PopSize = 1000)
+base = Params(
+    Ploidy = 2, PhenotypeVar = 1.0, Heritability = 0.5, MutationScalar = 0.01, RecombPoissonMean = 2.0,
+    NoQTL = 100, PopSize = 1000
+)
 const MOVEA = SMOKE ? 600 : 10_000
 RA = SMOKE ? 3 : 20
-regimesA = [("H", Params(base; MutationRatePerGamete = 1e-4)), ("G", Params(base; MutationRatePerGamete = 0.0025)),
-            ("H2", Params(base; MutationRatePerGamete = 1e-4, Demography = :beverton_holt, GrowthRate = 2.0))]
+regimesA = [
+    ("H", Params(base; MutationRatePerGamete = 1.0e-4)), ("G", Params(base; MutationRatePerGamete = 0.0025)),
+    ("H2", Params(base; MutationRatePerGamete = 1.0e-4, Demography = :beverton_holt, GrowthRate = 2.0)),
+]
 for (ri, (name, p)) in enumerate(regimesA)
     q0 = Params(p; NoGenerations = MOVEA, Sample = 1)
     V = run_moments(q0; loci = :spectrum).geno_var[end]
     rates = vcat(0.01, [f * kdie(p, V) for f in (0.075, 0.15, 0.3, 0.6, 1.2)])
     t = @elapsed ks = kernel_runs(Params(p; NoGenerations = MOVEA + AFTER), MOVEA, rates, RA, 100_000 * ri)
-    say(@sprintf("A/%s: 4Nμ = %g, V_s = %.1f, spectrum V_G at the move %.4f, k_die %.4f; %d replicates (%.0f s)",
-                 name, 4 * p.PopSize * p.MutationRatePerGamete, selection_variance(p), V, kdie(p, V), RA, t))
+    say(
+        @sprintf(
+            "A/%s: 4Nμ = %g, V_s = %.1f, spectrum V_G at the move %.4f, k_die %.4f; %d replicates (%.0f s)",
+            name, 4 * p.PopSize * p.MutationRatePerGamete, selection_variance(p), V, kdie(p, V), RA, t
+        )
+    )
     for (i, d) in enumerate(rates)
-        push!(rows, (; regime = name, demog = p.Demography === :fixed ? "fixed" : "R = $(p.GrowthRate)", rate = d, k = ksummary(ks[i]),
-                     s = predict(p, MOVEA, d; loci = :spectrum), r = predict(p, MOVEA, d; loci = :rare_alleles), p, move = MOVEA))
+        push!(
+            rows, (;
+                regime = name, demog = p.Demography === :fixed ? "fixed" : "R = $(p.GrowthRate)", rate = d, k = ksummary(ks[i]),
+                s = predict(p, MOVEA, d; loci = :spectrum), r = predict(p, MOVEA, d; loci = :rare_alleles), p, move = MOVEA,
+            )
+        )
     end
 end
 
-pB = Params(PopSize = 1000, Ploidy = 2, NoQTL = 100, PhenotypeVar = 0.022, Heritability = 0.32, MutationScalar = 0.004,
-            MutationRatePerGamete = 1e-4, RecombPoissonMean = 3.0, InitFitnessSD = 5.0)
+pB = Params(
+    PopSize = 1000, Ploidy = 2, NoQTL = 100, PhenotypeVar = 0.022, Heritability = 0.32, MutationScalar = 0.004,
+    MutationRatePerGamete = 1.0e-4, RecombPoissonMean = 3.0, InitFitnessSD = 5.0
+)
 const MOVEB = SMOKE ? 600 : 5000
 RB = SMOKE ? 3 : 40
 ratesB = [0.005, 0.01, 0.015, 0.02, 0.03, 0.05, 0.1]
-demogB = [("fixed", (Demography = :fixed,)), ("R = 5", (Demography = :beverton_holt, GrowthRate = 5.0)),
-          ("R = 2", (Demography = :beverton_holt, GrowthRate = 2.0)), ("R = 1.5", (Demography = :beverton_holt, GrowthRate = 1.5))]
+demogB = [
+    ("fixed", (Demography = :fixed,)), ("R = 5", (Demography = :beverton_holt, GrowthRate = 5.0)),
+    ("R = 2", (Demography = :beverton_holt, GrowthRate = 2.0)), ("R = 1.5", (Demography = :beverton_holt, GrowthRate = 1.5)),
+]
 for (di, (dname, kw)) in enumerate(demogB)
     p = Params(pB; kw...)
     t = @elapsed ks = kernel_runs(Params(p; NoGenerations = MOVEB + AFTER), MOVEB, ratesB, RB, 1_000_000 + 100_000 * di)
     say(@sprintf("B/%s: vignette 10's population, %d replicates (%.0f s)", dname, RB, t))
     for (i, d) in enumerate(ratesB)
-        push!(rows, (; regime = "D", demog = dname, rate = d, k = ksummary(ks[i]),
-                     s = predict(p, MOVEB, d; loci = :spectrum), r = predict(p, MOVEB, d; loci = :rare_alleles), p, move = MOVEB))
+        push!(
+            rows, (;
+                regime = "D", demog = dname, rate = d, k = ksummary(ks[i]),
+                s = predict(p, MOVEB, d; loci = :spectrum), r = predict(p, MOVEB, d; loci = :rare_alleles), p, move = MOVEB,
+            )
+        )
     end
 end
 say()
@@ -274,15 +300,23 @@ end
 say()
 say("Lag θ − z̄ by window: kernel / spectrum / rare")
 for r in rows
-    say(@sprintf("%-3s %-8s rate %.4f  kernel %s | spectrum %s | rare %s", r.regime, r.demog, r.rate,
-                 join([@sprintf("%.3g", x) for x in r.k.lag], " "), join([@sprintf("%.3g", x) for x in r.s.lag], " "),
-                 join([@sprintf("%.3g", x) for x in r.r.lag], " ")))
+    say(
+        @sprintf(
+            "%-3s %-8s rate %.4f  kernel %s | spectrum %s | rare %s", r.regime, r.demog, r.rate,
+            join([@sprintf("%.3g", x) for x in r.k.lag], " "), join([@sprintf("%.3g", x) for x in r.s.lag], " "),
+            join([@sprintf("%.3g", x) for x in r.r.lag], " ")
+        )
+    )
 end
 say()
 say("Extinction: kernel alive at +$AFTER and median time after the move; predictions: median (P survive), deterministic death")
 for r in rows
-    say(@sprintf("%-3s %-8s rate %.4f  kernel %3.0f%% alive, median %5s | spectrum %5s (%.2f) det %5d | rare %5s (%.2f) det %5d",
-                 r.regime, r.demog, r.rate, 100r.k.alive, fmtT(r.k.med), fmtT(r.s.T), r.s.psurv, r.s.det, fmtT(r.r.T), r.r.psurv, r.r.det))
+    say(
+        @sprintf(
+            "%-3s %-8s rate %.4f  kernel %3.0f%% alive, median %5s | spectrum %5s (%.2f) det %5d | rare %5s (%.2f) det %5d",
+            r.regime, r.demog, r.rate, 100r.k.alive, fmtT(r.k.med), fmtT(r.s.T), r.s.psurv, r.s.det, fmtT(r.r.T), r.r.psurv, r.r.det
+        )
+    )
 end
 say()
 
@@ -291,17 +325,23 @@ say("Criteria, regimes and demography")
 crit = [r for r in rows if r.regime != "G"]
 cellname(r) = @sprintf("%s %s rate %.4f", r.regime, r.demog, r.rate)
 for r in unique(r -> (r.regime, r.demog), crit)
-    check(!outside(r.k.vg[1], r.k.vgse[1], r.s.vg[1], 0.15),
-          @sprintf("V1: %s %s pre-move V_G: kernel %.4g within 15%% of spectrum %.4g (ratio %.3f)", r.regime, r.demog, r.k.vg[1], r.s.vg[1], r.k.vg[1] / r.s.vg[1]))
+    check(
+        !outside(r.k.vg[1], r.k.vgse[1], r.s.vg[1], 0.15),
+        @sprintf("V1: %s %s pre-move V_G: kernel %.4g within 15%% of spectrum %.4g (ratio %.3f)", r.regime, r.demog, r.k.vg[1], r.s.vg[1], r.k.vg[1] / r.s.vg[1])
+    )
 end
 v2 = []; l1 = []
 for r in crit, wname in CMPW
     j = findfirst(w -> w[1] == wname, WINDOWS)
     (r.k.nalive[j] >= 1 && r.k.nalive[j] >= 0.5 * (r.regime == "D" ? RB : RA) && !isnan(r.s.vg[j])) || continue
     push!(v2, (r, j))
-    check(!outside(r.k.vg[j], r.k.vgse[j], r.s.vg[j], 0.25),
-          @sprintf("V2: %s at %s: kernel V_G %.4g within 25%% of spectrum %.4g (ratio %.3f; rare %.3f)", cellname(r), wname,
-                   r.k.vg[j], r.s.vg[j], r.k.vg[j] / r.s.vg[j], r.k.vg[j] / r.r.vg[j]))
+    check(
+        !outside(r.k.vg[j], r.k.vgse[j], r.s.vg[j], 0.25),
+        @sprintf(
+            "V2: %s at %s: kernel V_G %.4g within 25%% of spectrum %.4g (ratio %.3f; rare %.3f)", cellname(r), wname,
+            r.k.vg[j], r.s.vg[j], r.k.vg[j] / r.s.vg[j], r.k.vg[j] / r.r.vg[j]
+        )
+    )
 end
 if !isempty(v2)
     ms = median([lr(r.k.vg[j], r.s.vg[j]) for (r, j) in v2]); mr = median([lr(r.k.vg[j], r.r.vg[j]) for (r, j) in v2 if !isnan(r.r.vg[j])])
@@ -309,12 +349,18 @@ if !isempty(v2)
 end
 rH = only([r for r in rows if r.regime == "H" && r.rate == 0.01])
 kr, sr = rH.k.vg[end] / rH.k.vg[1], rH.s.vg[end] / rH.s.vg[1]
-check(kr > 1.1 && abs(sr / kr - 1) <= 0.15,
-      @sprintf("V4: the rise in H at 0.01: kernel V_G %s/pre %.3f (> 1.1), spectrum %.3f (within 15%%: ratio %.3f); rare %.3f", LASTW, kr, sr, sr / kr, rH.r.vg[end] / rH.r.vg[1]))
+check(
+    kr > 1.1 && abs(sr / kr - 1) <= 0.15,
+    @sprintf("V4: the rise in H at 0.01: kernel V_G %s/pre %.3f (> 1.1), spectrum %.3f (within 15%%: ratio %.3f); rare %.3f", LASTW, kr, sr, sr / kr, rH.r.vg[end] / rH.r.vg[1])
+)
 for (r, j) in v2
-    check(!outside(r.k.lag[j], r.k.lagse[j], r.s.lag[j], 0.20),
-          @sprintf("L1: %s at %s: kernel lag %.4g within 20%% of spectrum %.4g (ratio %.3f; rare %.3f)", cellname(r), WINDOWS[j][1],
-                   r.k.lag[j], r.s.lag[j], r.k.lag[j] / r.s.lag[j], r.k.lag[j] / r.r.lag[j]))
+    check(
+        !outside(r.k.lag[j], r.k.lagse[j], r.s.lag[j], 0.2),
+        @sprintf(
+            "L1: %s at %s: kernel lag %.4g within 20%% of spectrum %.4g (ratio %.3f; rare %.3f)", cellname(r), WINDOWS[j][1],
+            r.k.lag[j], r.s.lag[j], r.k.lag[j] / r.s.lag[j], r.k.lag[j] / r.r.lag[j]
+        )
+    )
 end
 if !isempty(v2)
     ok = [(r, j) for (r, j) in v2 if r.k.lag[j] > 0 && r.s.lag[j] > 0 && r.r.lag[j] > 0]
@@ -323,8 +369,10 @@ if !isempty(v2)
 end
 e1 = [r for r in crit if !ismissing(r.k.med)]
 for r in e1
-    check(r.s.T < CAP && abs(r.k.med - r.s.T) <= 0.20 * r.s.T,
-          @sprintf("E1: %s: kernel median %d within 20%% of spectrum %s (rare %s)", cellname(r), r.k.med, fmtT(r.s.T), fmtT(r.r.T)))
+    check(
+        r.s.T < CAP && abs(r.k.med - r.s.T) <= 0.2 * r.s.T,
+        @sprintf("E1: %s: kernel median %d within 20%% of spectrum %s (rare %s)", cellname(r), r.k.med, fmtT(r.s.T), fmtT(r.r.T))
+    )
 end
 for r in crit
     r.k.alive >= 0.9 && check(r.s.psurv >= 0.5, @sprintf("E2: %s: kernel %.0f%% alive, spectrum P(survive) %.2f ≥ 0.5", cellname(r), 100r.k.alive, r.s.psurv))
@@ -334,13 +382,17 @@ if !isempty(e1)
     ms = median([lr(r.k.med, r.s.T) for r in e1]); mr = median([lr(r.k.med, r.r.T) for r in e1])
     check(ms < mr, @sprintf("E3: median |log(T_kernel/T_pred)|: spectrum %.3f < rare %.3f (%d cells)", ms, mr, length(e1)))
 end
-say("  expectations (not criteria), G: pre-move kernel/spectrum V_G " *
-    @sprintf("%.3f", [r for r in rows if r.regime == "G"][1].k.vg[1] / [r for r in rows if r.regime == "G"][1].s.vg[1]) *
-    "; G extinction medians kernel/spectrum/rare: " *
-    join([@sprintf("%s/%s/%s", fmtT(r.k.med), fmtT(r.s.T), fmtT(r.r.T)) for r in rows if r.regime == "G"], ", "))
+say(
+    "  expectations (not criteria), G: pre-move kernel/spectrum V_G " *
+        @sprintf("%.3f", [r for r in rows if r.regime == "G"][1].k.vg[1] / [r for r in rows if r.regime == "G"][1].s.vg[1]) *
+        "; G extinction medians kernel/spectrum/rare: " *
+        join([@sprintf("%s/%s/%s", fmtT(r.k.med), fmtT(r.s.T), fmtT(r.r.T)) for r in rows if r.regime == "G"], ", ")
+)
 mixed = [r for r in crit if 0.1 < r.k.alive < 0.9]
-say("  expectations (not criteria), mixed cells (10–90% alive): " *
-    join([@sprintf("%s: kernel %.0f%%, spectrum P %.2f", cellname(r), 100r.k.alive, r.s.psurv) for r in mixed], "; "))
+say(
+    "  expectations (not criteria), mixed cells (10–90% alive): " *
+        join([@sprintf("%s: kernel %.0f%%, spectrum P %.2f", cellname(r), 100r.k.alive, r.s.psurv) for r in mixed], "; ")
+)
 
 # N1: numerics
 for r in [rows[findfirst(r -> r.regime == "H", rows) + 2], rows[findfirst(r -> r.regime == "G", rows) + 2], rows[findfirst(r -> r.regime == "D", rows) + 3]]
@@ -359,18 +411,24 @@ if isdir(SIMDIR) && isfile(MASTER)
     lab = string.(dt.column_labels)
     col(name) = dt.data[findfirst(==(name), lab)]
     num(x) = x isa AbstractString ? parse(Float64, x) : Float64(x)
-    tab = (L = round.(Int, num.(col("No. Loci"))), u = round.(Int, num.(col("recombination u=3,5"))),
-           H = num.(col("Heritability")), PV = num.(col("PhenotypeVar")), MS = num.(col("MutationScalar Vm/Ve")),
-           d = num.(col("d_env")), T = round.(Int, num.(col("Generations to extinction"))))
+    tab = (
+        L = round.(Int, num.(col("No. Loci"))), u = round.(Int, num.(col("recombination u=3,5"))),
+        H = num.(col("Heritability")), PV = num.(col("PhenotypeVar")), MS = num.(col("MutationScalar Vm/Ve")),
+        d = num.(col("d_env")), T = round.(Int, num.(col("Generations to extinction"))),
+    )
     function match_row(L, u, q)
-        hits = findall(i -> tab.L[i] == L && tab.u[i] == u && abs(tab.H[i] - q.Heritability) < 1e-9 &&
-                            abs(tab.PV[i] - q.PhenotypeVar) < 1e-9 && abs(tab.d[i] - q.MoveFitnessSD) <= 5e-3 * q.MoveFitnessSD &&
-                            abs(tab.MS[i] - q.MutationScalar) <= 5e-3 * q.MutationScalar, eachindex(tab.L))
-        length(hits) == 1 ? hits[1] : 0
+        hits = findall(
+            i -> tab.L[i] == L && tab.u[i] == u && abs(tab.H[i] - q.Heritability) < 1.0e-9 &&
+                abs(tab.PV[i] - q.PhenotypeVar) < 1.0e-9 && abs(tab.d[i] - q.MoveFitnessSD) <= 5.0e-3 * q.MoveFitnessSD &&
+                abs(tab.MS[i] - q.MutationScalar) <= 5.0e-3 * q.MutationScalar, eachindex(tab.L)
+        )
+        return length(hits) == 1 ? hits[1] : 0
     end
-    strata = [("QT0100-Possion3.0", 100, 3), ("QT0100-Possion5.0", 100, 5), ("QT0500-Possion3.0", 500, 3),
-              ("QT0500-Possion5.0", 500, 5), ("QT1000-Possion3.0", 1000, 3), ("QT1000-Possion5.0", 1000, 5),
-              ("QT5000-Possion3.0", 5000, 3), ("QT5000-Possion5.0", 5000, 5)]
+    strata = [
+        ("QT0100-Possion3.0", 100, 3), ("QT0100-Possion5.0", 100, 5), ("QT0500-Possion3.0", 500, 3),
+        ("QT0500-Possion5.0", 500, 5), ("QT1000-Possion3.0", 1000, 3), ("QT1000-Possion5.0", 1000, 5),
+        ("QT5000-Possion3.0", 5000, 3), ("QT5000-Possion5.0", 5000, 5),
+    ]
     NPER = SMOKE ? 1 : 30
     rng = MersenneTwister(20261108 + SEED_OFFSET)
     jobs = []
@@ -399,9 +457,13 @@ if isdir(SIMDIR) && isfile(MASTER)
     for (dir, L, u) in vcat(strata, [("all", 0, 0)])
         rs = dir == "all" ? prow : [r for r in prow if r.dir == dir]
         isempty(rs) && continue
-        say(@sprintf("  %-18s %3d  %10d %10d %10d %22.3f %16.3f %11.3f %10.3f", dir, length(rs), count(r -> r.obs < CAP, rs),
-                     count(r -> r.s < CAP, rs), count(r -> r.r < CAP, rs), median([log(r.obs / r.s) for r in rs]),
-                     median([log(r.obs / r.r) for r in rs]), median([lr(r.obs, r.s) for r in rs]), median([lr(r.obs, r.r) for r in rs])))
+        say(
+            @sprintf(
+                "  %-18s %3d  %10d %10d %10d %22.3f %16.3f %11.3f %10.3f", dir, length(rs), count(r -> r.obs < CAP, rs),
+                count(r -> r.s < CAP, rs), count(r -> r.r < CAP, rs), median([log(r.obs / r.s) for r in rs]),
+                median([log(r.obs / r.r) for r in rs]), median([lr(r.obs, r.s) for r in rs]), median([lr(r.obs, r.r) for r in rs])
+            )
+        )
     end
     m1 = median([log(r.obs / r.s) for r in prow])
     check(abs(m1) <= log(1.15), @sprintf("P1: median log(T_table/T_spectrum) %.3f within ±log 1.15 (ratio %.3f)", m1, exp(m1)))

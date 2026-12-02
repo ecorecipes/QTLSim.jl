@@ -203,15 +203,17 @@ end
 "Gauss–Hermite nodes and weights for the standard normal (Golub–Welsch)."
 function gauss_hermite_normal(K::Integer)
     A = zeros(K, K)
-    for i in 1:K-1
-        A[i, i+1] = A[i+1, i] = sqrt(i)          # probabilists' Hermite recurrence
+    for i in 1:(K - 1)
+        A[i, i + 1] = A[i + 1, i] = sqrt(i)          # probabilists' Hermite recurrence
     end
     E = eigen(Symmetric(A))
-    E.values, E.vectors[1, :] .^ 2
+    return E.values, E.vectors[1, :] .^ 2
 end
 
-function AlleleSpectrum(p::Params; grid::Integer = 240, classes::Integer = 20, linkage::Symbol = :barton, ldratio::Real = 1.0,
-                        ld::Symbol = :none, turnover::Bool = true, ldbins::Integer = 20, solver::Symbol = :grid)
+function AlleleSpectrum(
+        p::Params; grid::Integer = 240, classes::Integer = 20, linkage::Symbol = :barton, ldratio::Real = 1.0,
+        ld::Symbol = :none, turnover::Bool = true, ldbins::Integer = 20, solver::Symbol = :grid
+    )
     ld in (:none, :dynamic) || throw(ArgumentError("ld is :none or :dynamic; got :$ld"))
     solver in (:grid, :beta) || throw(ArgumentError("solver is :grid or :beta; got :$solver"))
     solver === :beta && ldratio != 1 && throw(ArgumentError("solver = :beta does not implement the prototype ldratio"))
@@ -223,32 +225,34 @@ function AlleleSpectrum(p::Params; grid::Integer = 240, classes::Integer = 20, l
     iseven(classes) || throw(ArgumentError("classes must be even (no neutral node)"))
     α2 = mutation_effect_variance(p)
     M = grid
-    x = [(1 - cos(π * i / (M + 1))) / 2 for i in 0:M+1]
+    x = [(1 - cos(π * i / (M + 1))) / 2 for i in 0:(M + 1)]
     x[1], x[end] = 0.0, 1.0
     h = zeros(M + 2)
-    for i in 2:M+1
-        h[i] = (x[i+1] - x[i-1]) / 2
+    for i in 2:(M + 1)
+        h[i] = (x[i + 1] - x[i - 1]) / 2
     end
     z, w = gauss_hermite_normal(classes)
     ω, ρ = pair_classes(p)
     ldbins >= 1 || throw(ArgumentError("ldbins must be at least 1, got $ldbins"))
     ldc = ld === :dynamic ? ld_classes(p; bins = ldbins) : LDClasses(Int[], Int[], Float64[], Float64[], Float64[])
-    AlleleSpectrum(x, h, sqrt(α2) .* z, w, zeros(classes, M + 2), p.NoQTL, p.MutationRatePerGamete, α2,
-                   0.0, Inf, ω, ρ, linkage, 0.0, float(ldratio), ld, ldc, zeros(length(ldc.ρ)), ones(length(ldc.m)), 0.0, 0.0, turnover,
-                   solver, solver, zeros(classes, 3), zeros(classes, 3), 0, -1, zeros(M + 2), zeros(M + 2), zeros(M + 2), zeros(M + 2), zeros(M + 2))
+    return AlleleSpectrum(
+        x, h, sqrt(α2) .* z, w, zeros(classes, M + 2), p.NoQTL, p.MutationRatePerGamete, α2,
+        0.0, Inf, ω, ρ, linkage, 0.0, float(ldratio), ld, ldc, zeros(length(ldc.ρ)), ones(length(ldc.m)), 0.0, 0.0, turnover,
+        solver, solver, zeros(classes, 3), zeros(classes, 3), 0, -1, zeros(M + 2), zeros(M + 2), zeros(M + 2), zeros(M + 2), zeros(M + 2)
+    )
 end
 
 "The within-population genetic variance `Σ 2a² p(1 − p)` of the spectrum (`Σ 2a² P₀` with `solver = :beta`)."
 function spectrum_vg(sp::AlleleSpectrum)
     sp.solver === :beta && return _beta_vg(sp)
     v = 0.0
-    for i in 2:length(sp.p)-1
+    for i in 2:(length(sp.p) - 1)
         pq = sp.p[i] * (1 - sp.p[i])
         for j in eachindex(sp.a)
             v += 2sp.a[j]^2 * pq * sp.n[j, i]
         end
     end
-    v
+    return v
 end
 
 # the expected change of a frequency per generation divided by pq, for effect a: the
@@ -274,32 +278,34 @@ function ld_classes(p::Params; bins::Integer = 20)
     hit === nothing || return hit
     c = _ld_classes(L, p.RecombPoissonMean, p.CrossoverModel, B)
     lock(() -> (_LD_CLASSES[key] = c), _PAIR_CLASSES_LOCK)
-    c
+    return c
 end
 
-const _LD_CLASSES = Dict{Tuple{Int,Float64,Symbol,Int},LDClasses}()
+const _LD_CLASSES = Dict{Tuple{Int, Float64, Symbol, Int}, LDClasses}()
 
 function _ld_classes(L::Integer, mean::Real, model::Symbol, B::Integer)
     binof(i) = min(B, fld(i * B, L) + 1)                  # 0-based locus i
     m = zeros(B)
-    for i in 0:L-1
+    for i in 0:(L - 1)
         m[binof(i)] += 1 / L
     end
     L <= 1 && return LDClasses(Int[], Int[], Float64[], Float64[], m)
     ρp, _ = pair_splits(L, mean, model)                   # :qtsim every pair i < j in order; :all by distance
     rkey(r) = r <= 0 ? typemin(Int) : floor(Int, log(r) / log(1.02))
-    acc = Dict{Tuple{Int,Int,Int},Tuple{Float64,Float64}}()
+    acc = Dict{Tuple{Int, Int, Int}, Tuple{Float64, Float64}}()
     k = 0
-    for i in 0:L-2, j in i+1:L-1
+    for i in 0:(L - 2), j in (i + 1):(L - 1)
         k += 1
-        r = model === :qtsim ? ρp[k] : ρp[j-i]
+        r = model === :qtsim ? ρp[k] : ρp[j - i]
         kk = (binof(i), binof(j), rkey(r))
         a = get(acc, kk, (0.0, 0.0))
         acc[kk] = (a[1] + 1, a[2] + r)
     end
     ks = sort(collect(keys(acc)))
-    LDClasses([x[1] for x in ks], [x[2] for x in ks], [acc[x][2] / acc[x][1] for x in ks],
-              [2acc[x][1] / L^2 for x in ks], m)
+    return LDClasses(
+        [x[1] for x in ks], [x[2] for x in ks], [acc[x][2] / acc[x][1] for x in ks],
+        [2acc[x][1] / L^2 for x in ks], m
+    )
 end
 
 # each bin's regression of the genotype on its loci, β_b = V_b/g_b: V_b the bin's share of
@@ -321,7 +327,7 @@ function _ld_betas!(β::AbstractVector, ldc::LDClasses, d::AbstractVector, g::Re
     @inbounds for b in 1:B
         β[b] = g > 0 && ldc.m[b] > 0 ? max(β[b], 0.0) / (g * ldc.m[b]) : 1.0
     end
-    β
+    return β
 end
 
 """
@@ -333,7 +339,7 @@ times the genic variance (the genic variance itself by default).
 """
 function spectrum_vtotal(sp::AlleleSpectrum)
     g = spectrum_vg(sp)
-    sp.ld === :dynamic ? max(g + sum(sp.d), 0.0) : sp.ldratio * g
+    return sp.ld === :dynamic ? max(g + sum(sp.d), 0.0) : sp.ldratio * g
 end
 
 # the factors of the directional and the stabilising terms of selection on a site: with
@@ -347,7 +353,7 @@ function _ld_factors(sp::AlleleSpectrum, g)
     for b in eachindex(sp.β)
         r1 += sp.ldc.m[b] * sp.β[b]; r2 += sp.ldc.m[b] * sp.β[b]^2
     end
-    (r1, r2)
+    return (r1, r2)
 end
 
 """
@@ -366,7 +372,7 @@ function spectrum_select(sp::AlleleSpectrum, λ::Real, S::Real)
     dz = 0.0
     dg = 0.0
     sp.solver === :beta && ((dz, dg) = _beta_select(sp, λ, S, c, r1, r2))
-    for i in (sp.solver === :beta ? (2:1) : (2:length(sp.p)-1))
+    for i in (sp.solver === :beta ? (2:1) : (2:(length(sp.p) - 1)))
         pi = sp.p[i]; pq = pi * (1 - pi)
         for j in eachindex(sp.a)
             e = spectrum_seff(sp.a[j], pi, λ, S, c, r1, r2)
@@ -378,10 +384,10 @@ function spectrum_select(sp::AlleleSpectrum, λ::Real, S::Real)
         sp.γ = g > 0 ? dg / g : 0.0
         sp.gsel = g
     end
-    dz
+    return dz
 end
 
-@inline _bern(x) = abs(x) < 1e-8 ? 1 - x / 2 : x / expm1(x)       # x/(eˣ − 1)
+@inline _bern(x) = abs(x) < 1.0e-8 ? 1 - x / 2 : x / expm1(x)       # x/(eˣ − 1)
 
 """
     QTLSim.spectrum_linked(sp, n) -> c
@@ -408,7 +414,7 @@ function spectrum_linked(sp::AlleleSpectrum, n::Real)
     for k in 2:length(sp.ω)
         acc += sp.ω[k] / (2 * (sp.ρ[k] + δ)^2)
     end
-    b2V * acc / (2n)
+    return b2V * acc / (2n)
 end
 
 """
@@ -437,46 +443,48 @@ function spectrum_step!(sp::AlleleSpectrum, npar::Real)
         a = sp.a[j]
         # unknowns n_i (i = 2:M+1); u_i = D_i n_i/h_i, D = pq/(4n); flux F_{i+½} = (B(−cΔ)u_i − B(cΔ)u_{i+1})/Δ
         fill!(lo, 0.0); fill!(di, 0.0); fill!(up, 0.0)
-        for k in 1:M+1                          # interface between nodes k and k+1
-            Δ = x[k+1] - x[k]
-            pm = (x[k] + x[k+1]) / 2
+        for k in 1:(M + 1)                          # interface between nodes k and k+1
+            Δ = x[k + 1] - x[k]
+            pm = (x[k] + x[k + 1]) / 2
             q = spectrum_seff(a, pm, sp.λ, sp.S, c, r1, r2) * Δ / d4
             Bm, Bp = _bern(-q) / Δ, _bern(q) / Δ
             # contribution of u_k (left) and u_{k+1} (right) to the flux F = Bm u_k − Bp u_{k+1}
             # node k loses F, node k+1 gains F (dn/dt)
             rk = k >= 2 ? x[k] * (1 - x[k]) * d4 / h[k] : 0.0
-            rk1 = k + 1 <= M + 1 ? x[k+1] * (1 - x[k+1]) * d4 / h[k+1] : 0.0
+            rk1 = k + 1 <= M + 1 ? x[k + 1] * (1 - x[k + 1]) * d4 / h[k + 1] : 0.0
             if k >= 2                           # node k: dn_k/dt −= Bm r_k n_k − Bp r_{k+1} n_{k+1}
                 di[k] += Bm * rk
                 k + 1 <= M + 1 && (up[k] -= Bp * rk1)
             end
             if k + 1 <= M + 1                   # node k+1: dn/dt += Bm r_k n_k − Bp r_{k+1} n_{k+1}
-                di[k+1] += Bp * rk1
-                k >= 2 && (lo[k+1] -= Bm * rk)
+                di[k + 1] += Bp * rk1
+                k >= 2 && (lo[k + 1] -= Bm * rk)
             end
         end
         # (I + A) n_new = n_old, A = [lo di up] (dt = 1 generation)
-        for i in 2:M+1
+        for i in 2:(M + 1)
             rhs[i] = sp.n[j, i]
             di[i] += 1.0
         end
         # Thomas algorithm on i = 2:M+1
         cp[2] = up[2] / di[2]; rhs[2] /= di[2]
-        for i in 3:M+1
-            m = di[i] - lo[i] * cp[i-1]
+        for i in 3:(M + 1)
+            m = di[i] - lo[i] * cp[i - 1]
             cp[i] = up[i] / m
-            rhs[i] = (rhs[i] - lo[i] * rhs[i-1]) / m
+            rhs[i] = (rhs[i] - lo[i] * rhs[i - 1]) / m
         end
         for i in M:-1:2
-            rhs[i] -= cp[i] * rhs[i+1]
+            rhs[i] -= cp[i] * rhs[i + 1]
         end
-        for i in 2:M+1
+        for i in 2:(M + 1)
             sp.n[j, i] = max(rhs[i], 0.0)
         end
     end
-    sp.ld === :dynamic && spectrum_ld_step!(sp.d, sp.ldc, sp.β, isinf(sp.S) ? 0.0 : sp.gsel, sp.S, nn,
-                                            sp.turnover && !isinf(sp.S) ? sp.γ : 0.0)
-    sp
+    sp.ld === :dynamic && spectrum_ld_step!(
+        sp.d, sp.ldc, sp.β, isinf(sp.S) ? 0.0 : sp.gsel, sp.S, nn,
+        sp.turnover && !isinf(sp.S) ? sp.γ : 0.0
+    )
+    return sp
 end
 
 """
@@ -504,7 +512,7 @@ function spectrum_ld_step!(d::AbstractVector, ldc::LDClasses, β::AbstractVector
     @inbounds for c in eachindex(d)
         d[c] = dr * ((1 - ldc.ρ[c]) * G * d[c] - ldc.ω[c] * β[ldc.a[c]] * β[ldc.b[c]] * gen)
     end
-    d
+    return d
 end
 
 """
@@ -525,13 +533,13 @@ function spectrum_mutate!(sp::AlleleSpectrum, N::Real)
     if x[k] > p0                                # below the first interior node: put it there
         wl, wr = 1.0, 0.0
     else
-        wr = (p0 - x[k]) / (x[k+1] - x[k]); wl = 1 - wr
+        wr = (p0 - x[k]) / (x[k + 1] - x[k]); wl = 1 - wr
     end
     for j in eachindex(sp.a)
         sp.n[j, k] += total * sp.g[j] * wl
-        sp.n[j, k+1] += total * sp.g[j] * wr
+        sp.n[j, k + 1] += total * sp.g[j] * wr
     end
-    sp
+    return sp
 end
 
 # --- the beta closure (solver = :beta; off by default) ------------------------------------
@@ -582,13 +590,13 @@ end
 # regime the grid is for).
 
 "Classes carrying less than this share of `V_G` are not checked by the beta closure's domain test."
-const BETA_SHARE = 1e-3
+const BETA_SHARE = 1.0e-3
 "The relative move of `(μ₁, μ₂)` by the Hausdorff projection beyond which the beta closure falls back to the grid."
-const BETA_HTOL = 1e-6
+const BETA_HTOL = 1.0e-6
 "The population-scaled directional selection `4n|a λ|/S` of a class beyond which the beta closure falls back to the grid."
 const BETA_GMAX = 100.0
 "Classes whose beta law is nearly an atom (`α + β` above this; new mutations) are not checked."
-const BETA_NUMAX = 1e6
+const BETA_NUMAX = 1.0e6
 
 """
     QTLSim.beta_closure(μ1, μ2) -> (μ3, μ4, α, β)
@@ -602,7 +610,7 @@ The third and fourth raw moments of the beta law with mean `μ1` and raw second 
     ν = μ1 * (1 - μ1) / (μ2 - μ1^2) - 1
     α = μ1 * ν
     μ3 = μ2 * (α + 2) / (ν + 2)
-    (μ3, μ3 * (α + 3) / (ν + 3), α, (1 - μ1) * ν)
+    return (μ3, μ3 * (α + 3) / (ν + 3), α, (1 - μ1) * ν)
 end
 
 # project (μ₁, μ₂) of row j of Q onto 0 < μ₁ < 1, μ₁² < μ₂ < μ₁; returns the relative move
@@ -614,14 +622,18 @@ function _beta_project!(Q::AbstractMatrix, j::Integer)
         return (P0 < 0 ? Inf : 0.0), false
     end
     m1, m2 = Q[j, 2] / P0, Q[j, 3] / P0
-    μ1 = clamp(m1, 1e-12, 1 - 1e-12)
-    μ2 = clamp(m2, μ1^2 * (1 + 1e-9), μ1 * (1 - 1e-9))
+    μ1 = clamp(m1, 1.0e-12, 1 - 1.0e-12)
+    μ2 = clamp(m2, μ1^2 * (1 + 1.0e-9), μ1 * (1 - 1.0e-9))
     Q[j, 2], Q[j, 3] = μ1 * P0, μ2 * P0
     _, _, α, β = beta_closure(μ1, μ2)
-    max(abs(μ1 - m1), abs(μ2 - m2)) / (μ1 * (1 - μ1)), α < 1 && β < 1
+    return max(abs(μ1 - m1), abs(μ2 - m2)) / (μ1 * (1 - μ1)), α < 1 && β < 1
 end
 
-_beta_vg(sp::AlleleSpectrum) = (v = 0.0; for j in eachindex(sp.a); v += 2sp.a[j]^2 * sp.P[j, 1]; end; v)
+_beta_vg(sp::AlleleSpectrum) = (
+    v = 0.0; for j in eachindex(sp.a)
+        v += 2sp.a[j]^2 * sp.P[j, 1]
+    end; v
+)
 
 # Δz̄ = Σ 2a ∫ s ψ and Σ 2a² ∫ (1 − 2p) s ψ with s = e₀ + e₁p (spectrum_seff)
 function _beta_select(sp::AlleleSpectrum, λ, S, c, r1, r2)
@@ -634,7 +646,7 @@ function _beta_select(sp::AlleleSpectrum, λ, S, c, r1, r2)
         dz += 2a * (e0 * P0 + e1 * P1)
         dg += 2a^2 * (e0 * (P0 - 2P1) + e1 * (P1 - 2P2))
     end
-    dz, dg
+    return dz, dg
 end
 
 """
@@ -667,8 +679,8 @@ function _beta_step!(sp::AlleleSpectrum, npar::Real)
             Q[j, 1] = Q[j, 2] = Q[j, 3] = 0.0
             continue
         end
-        μ1 = clamp(P[j, 2] / P0, 1e-12, 1 - 1e-12)              # (an atom, as the first mutations, is a limit of beta laws)
-        μ2 = clamp(P[j, 3] / P0, μ1^2 * (1 + 1e-9), μ1 * (1 - 1e-9))
+        μ1 = clamp(P[j, 2] / P0, 1.0e-12, 1 - 1.0e-12)              # (an atom, as the first mutations, is a limit of beta laws)
+        μ2 = clamp(P[j, 3] / P0, μ1^2 * (1 + 1.0e-9), μ1 * (1 - 1.0e-9))
         μ3, μ4, α, β = beta_closure(μ1, μ2)
         P1, P2, P3, P4 = μ1 * P0, μ2 * P0, μ3 * P0, μ4 * P0
         if neutral
@@ -689,9 +701,11 @@ function _beta_step!(sp::AlleleSpectrum, npar::Real)
     ok || return false
     sp.cd = cd
     P .= Q
-    sp.ld === :dynamic && spectrum_ld_step!(sp.d, sp.ldc, sp.β, neutral ? 0.0 : sp.gsel, sp.S, nn,
-                                            sp.turnover && !neutral ? sp.γ : 0.0)
-    true
+    sp.ld === :dynamic && spectrum_ld_step!(
+        sp.d, sp.ldc, sp.β, neutral ? 0.0 : sp.gsel, sp.S, nn,
+        sp.turnover && !neutral ? sp.γ : 0.0
+    )
+    return true
 end
 
 function _beta_mutate!(sp::AlleleSpectrum, N::Real)
@@ -701,7 +715,7 @@ function _beta_mutate!(sp::AlleleSpectrum, N::Real)
         f = total * sp.g[j] * p0 * (1 - p0)
         sp.P[j, 1] += f; sp.P[j, 2] += f * p0; sp.P[j, 3] += f * p0^2
     end
-    sp
+    return sp
 end
 
 # hand the state to the grid: each class's beta law ψ/P₀ integrated over the cells of the grid's
@@ -714,19 +728,19 @@ function _beta_to_grid!(sp::AlleleSpectrum)
     for j in eachindex(sp.a)
         P0 = sp.P[j, 1]
         P0 > 0 || continue
-        μ1 = clamp(sp.P[j, 2] / P0, 1e-12, 1 - 1e-12)
-        _, _, α, β = beta_closure(μ1, clamp(sp.P[j, 3] / P0, μ1^2 * (1 + 1e-9), μ1 * (1 - 1e-9)))
+        μ1 = clamp(sp.P[j, 2] / P0, 1.0e-12, 1 - 1.0e-12)
+        _, _, α, β = beta_closure(μ1, clamp(sp.P[j, 3] / P0, μ1^2 * (1 + 1.0e-9), μ1 * (1 - 1.0e-9)))
         D = Beta(α, β)
         Fl = 0.0
-        for i in 2:M+1
-            Fu = i == M + 1 ? 1.0 : cdf(D, (x[i] + x[i+1]) / 2)
+        for i in 2:(M + 1)
+            Fu = i == M + 1 ? 1.0 : cdf(D, (x[i] + x[i + 1]) / 2)
             sp.n[j, i] = P0 * (Fu - Fl) / (x[i] * (1 - x[i]))
             Fl = Fu
         end
     end
     sp.solver = :grid
     sp.fallback = sp.nsteps
-    sp
+    return sp
 end
 
 """
@@ -748,7 +762,7 @@ function spectrum_scale!(sp::AlleleSpectrum, V::Real)
     end
     v = spectrum_vg(sp)
     v > 0 && (sp.n .*= V / v; sp.P .*= V / v)
-    sp
+    return sp
 end
 
 """
@@ -766,9 +780,11 @@ close to [`house_of_gauss_vg`](@ref). With `ld = :dynamic` (and `ldbins`, `turno
 closure's (milliseconds instead of seconds), the grid's if the closure falls back (the
 spectrum's `fallback ≥ 0`); see [`QTLSim.AlleleSpectrum`](@ref).
 """
-function spectrum_equilibrium(p::Params; tol::Real = 1e-9, maxgen::Integer = 40 * p.PopSize + 20_000,
-                              grid::Integer = 240, classes::Integer = 20, linkage::Symbol = :barton, ldratio::Real = 1.0,
-                              ld::Symbol = :none, turnover::Bool = true, ldbins::Integer = 20, solver::Symbol = :grid)
+function spectrum_equilibrium(
+        p::Params; tol::Real = 1.0e-9, maxgen::Integer = 40 * p.PopSize + 20_000,
+        grid::Integer = 240, classes::Integer = 20, linkage::Symbol = :barton, ldratio::Real = 1.0,
+        ld::Symbol = :none, turnover::Bool = true, ldbins::Integer = 20, solver::Symbol = :grid
+    )
     sp = AlleleSpectrum(p; grid, classes, linkage, ldratio, ld, turnover, ldbins, solver)
     dyn = ld === :dynamic
     VE = envVar(p)
@@ -796,9 +812,11 @@ function spectrum_equilibrium(p::Params; tol::Real = 1e-9, maxgen::Integer = 40 
             last = VG
         end
     end
-    dyn && return (; VG = VG * N / (N - 1), genic = spectrum_vg(sp) * N / (N - 1), ld = spectrum_ld(sp) * N / (N - 1),
-                   N, nparents = npar, spectrum = sp)
-    (; VG = VG * N / (N - 1), N, nparents = npar, spectrum = sp)
+    dyn && return (;
+        VG = VG * N / (N - 1), genic = spectrum_vg(sp) * N / (N - 1), ld = spectrum_ld(sp) * N / (N - 1),
+        N, nparents = npar, spectrum = sp,
+    )
+    return (; VG = VG * N / (N - 1), N, nparents = npar, spectrum = sp)
 end
 
 """

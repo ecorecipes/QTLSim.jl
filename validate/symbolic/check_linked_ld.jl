@@ -44,15 +44,15 @@ cov_(a, b) = mean_((a .- mean_(a)) .* (b .- mean_(b)))
 
 # all perfect matchings of 1:2n
 function matchings(v::Vector{Int})
-    isempty(v) && return [Tuple{Int,Int}[]]
-    a = v[1]; out = Vector{Vector{Tuple{Int,Int}}}()
+    isempty(v) && return [Tuple{Int, Int}[]]
+    a = v[1]; out = Vector{Vector{Tuple{Int, Int}}}()
     for j in 2:length(v)
         rest = [v[k] for k in 2:length(v) if k != j]
         for m in matchings(rest)
             push!(out, [(a, v[j]); m])
         end
     end
-    out
+    return out
 end
 
 # Minimal stand-ins so that the measurement code of linked_ld.jl can be checked without a World:
@@ -60,11 +60,11 @@ end
 function load_measurement_code()
     src = read(joinpath(@__DIR__, "..", "linked_ld.jl"), String)
     # take the definitions of STBuf, moments, rsum!, gamete_pool, class_seg, class_sums!
-    pick(name_start, name_end) = (i = findfirst(name_start, src); j = findnext(name_end, src, last(i)); src[first(i):first(j)-1])
+    pick(name_start, name_end) = (i = findfirst(name_start, src); j = findnext(name_end, src, last(i)); src[first(i):(first(j) - 1)])
     code = pick("mutable struct STBuf", "function load_pool!") *
-           pick("\"\"\"\nPer-locus moments", "\"\"\"\nThe recursion's class-averaged") *
-           pick("struct CSeg", "mutable struct CSBuf")
-    include_string(@__MODULE__, code)
+        pick("\"\"\"\nPer-locus moments", "\"\"\"\nThe recursion's class-averaged") *
+        pick("struct CSeg", "mutable struct CSBuf")
+    return include_string(@__MODULE__, code)
 end
 
 load_measurement_code()
@@ -83,13 +83,13 @@ function main()
         wts ./= sum(wts)
         p0 = wts[1]; pc = wts[2:end]
         # ρ_kl = P(switch point between k and l)
-        ρ(k, l) = k == l ? 0 // 1 : sum(pc[min(k, l):max(k, l)-1])
+        ρ(k, l) = k == l ? 0 // 1 : sum(pc[min(k, l):(max(k, l) - 1)])
         # enumerate the pool: each individual, start strand, switch point
-        pool = Tuple{Rational{BigInt},Vector{Rational{BigInt}}}[]
+        pool = Tuple{Rational{BigInt}, Vector{Rational{BigInt}}}[]
         for i in 1:n, st in 1:2
             o = 3 - st
             push!(pool, (p0 / (2n), chrom[i][st]))
-            for c in 1:L-1
+            for c in 1:(L - 1)
                 push!(pool, (pc[c] / (2n), [k <= c ? chrom[i][st][k] : chrom[i][o][k] for k in 1:L]))
             end
         end
@@ -137,7 +137,7 @@ function main()
             pm = randperm(r, 2n)
             z = 0.0
             for i in 1:n
-                a, b = pm[2i-1], pm[2i]
+                a, b = pm[2i - 1], pm[2i]
                 z += x[a] * R[b] + x[b] * R[a]
             end
             z /= 2n
@@ -146,8 +146,10 @@ function main()
         varZ = acc2 / K - (acc / K)^2
         push!(errs, abs(2n * varZ / (v * VR + CRx^2) - 1))
     end
-    check(@sprintf("2n Var(Z)/(v Var R + Cov²) → 1 (|error| %.3f, %.3f, %.3f at n = 50, 200, 800; Monte Carlo)", errs...),
-          errs[end] < 0.05 && errs[end] < errs[1] + 0.02)
+    check(
+        @sprintf("2n Var(Z)/(v Var R + Cov²) → 1 (|error| %.3f, %.3f, %.3f at n = 50, 200, 800; Monte Carlo)", errs...),
+        errs[end] < 0.05 && errs[end] < errs[1] + 0.02
+    )
 
     # ===================================================================================
     say("\n(c) selection on individuals: between- and within-chromosome changes")
@@ -192,14 +194,18 @@ function main()
         c_b = Symbolics.substitute(coeffj(e, b, 1), Dict(q => 0))
         c_q = Symbolics.substitute(coeffj(e, q, 1), Dict(b => 0))
         c_bb = Symbolics.substitute(coeffj(e, b, 2), Dict(q => 0))
-        check("trial $trial: tilt 1 + bu + q(u² − V): ∂_b = κ(B,x,G), ∂_q = κ(B,x,G,G) + 2c_B c_x, ∂²_b/2 = −c_B c_x (exact)",
-              iszero_sym(c_b - k3) && iszero_sym(c_q - (k4 + 2cB * cx)) && iszero_sym(c_bb + cB * cx))
+        check(
+            "trial $trial: tilt 1 + bu + q(u² − V): ∂_b = κ(B,x,G), ∂_q = κ(B,x,G,G) + 2c_B c_x, ∂²_b/2 = −c_B c_x (exact)",
+            iszero_sym(c_b - k3) && iszero_sym(c_q - (k4 + 2cB * cx)) && iszero_sym(c_bb + cB * cx)
+        )
     end
     # with q = (b² − 1/S)/2 (the Gaussian tilt e^{bu − u²/2S} to second order) the b² terms cancel
     @variables κ3 κ4 cc
     ΔY = b * κ3 + q * (κ4 + 2cc) - b^2 * cc
-    check("q = (b² − 1/S)/2: ΔY = −c_B c_x/S + b κ3 + (b² − 1/S) κ4/2",
-          iszero_sym(Symbolics.substitute(ΔY, Dict(q => (b^2 - 1 / S) / 2)) - (-cc / S + b * κ3 + (b^2 - 1 / S) * κ4 / 2)))
+    check(
+        "q = (b² − 1/S)/2: ΔY = −c_B c_x/S + b κ3 + (b² − 1/S) κ4/2",
+        iszero_sym(Symbolics.substitute(ΔY, Dict(q => (b^2 - 1 / S) / 2)) - (-cc / S + b * κ3 + (b^2 - 1 / S) * κ4 / 2))
+    )
 
     # ===================================================================================
     say("\n(d) mutation")
@@ -216,8 +222,10 @@ function main()
         end
         EΔ2 = tot / cnt
         mB = sB^2; ml = sl^2; VB = mean_(eB .^ 2); v = mean_(dx .^ 2)
-        check("trial $trial: E[(ΔŶ)²] = (Var(B) m_l + v m_B)/M + (M − 1) m_B m_l/M² (exact enumeration)",
-              EΔ2 == (VB * ml + v * mB) / M + (M - 1) * mB * ml / M^2)
+        check(
+            "trial $trial: E[(ΔŶ)²] = (Var(B) m_l + v m_B)/M + (M − 1) m_B m_l/M² (exact enumeration)",
+            EΔ2 == (VB * ml + v * mB) / M + (M - 1) * mB * ml / M^2
+        )
     end
 
     # ===================================================================================
@@ -234,11 +242,13 @@ function main()
     @variables v1 v2 v3 a11 a12 a21 a22 b1 b2 μ1 μ2 p11 p12 p22 q11 q12 q22 w11 w12 w22
     A2 = [a11 a12; a21 a22]; bb = [b1, b2]
     # the stationary mean of y_l ← A y_l + b v_l is (I − A)⁻¹ b v_l: proportional to v_l (exact rational A, b)
-    Aq = Rational{BigInt}[9/10 -1/20; 1/30 4/5]; bq = Rational{BigInt}[-1/7, -2/9]
+    Aq = Rational{BigInt}[9 / 10 -1 / 20; 1 / 30 4 / 5]; bq = Rational{BigInt}[-1 / 7, -2 / 9]
     ml(v) = inv(Matrix{Rational{BigInt}}(I, 2, 2) .- Aq) * (bq .* v)
     ms = [ml(v) for v in (v1, v2, v3)]
-    check("stationary mean E[y_l] = (I − A)⁻¹ b v_l ∝ v_l, so Σ_l E[y_l] v_l = (Σv²/Σv) Σ_l E[y_l]",
-          iszero_sym(sum(ms[i] .* [v1, v2, v3][i] for i in 1:3) .- ((v1^2 + v2^2 + v3^2) / (v1 + v2 + v3)) .* sum(ms)))
+    check(
+        "stationary mean E[y_l] = (I − A)⁻¹ b v_l ∝ v_l, so Σ_l E[y_l] v_l = (Σv²/Σv) Σ_l E[y_l]",
+        iszero_sym(sum(ms[i] .* [v1, v2, v3][i] for i in 1:3) .- ((v1^2 + v2^2 + v3^2) / (v1 + v2 + v3)) .* sum(ms))
+    )
     # one step of the summed moments with E[y_l] = v_l μ and arbitrary per-locus second moments P_l
     μv = [μ1, μ2]
     Pl = [[p11 p12; p12 p22], [q11 q12; q12 q22], [w11 w12; w12 w22]]
@@ -247,12 +257,18 @@ function main()
     P = sum(Pl); m = sum(vs[i] .* μv for i in 1:3)
     V = v1 + v2 + v3; V2s = v1^2 + v2^2 + v3^2
     withw(w) = A2 * P * A2' .+ (A2 * m) * (w .* bb)' .+ (w .* bb) * (A2 * m)' .+ (bb * bb') .* V2s
-    check("Σ_l E[(A y_l + b v_l)(A y_l + b v_l)ᵀ] = A P Aᵀ + (Am)(w b)ᵀ + (w b)(Am)ᵀ + b bᵀ Σv² with w = Σv²/Σv (exact)",
-          iszero_sym(exact .- withw(V2s / V)))
-    check("  … and not with the old w = v̄ = Σv/n unless the v_l are equal (difference ∝ Σv² − (Σv)²/n)",
-          !iszero_sym(exact .- withw(V / 3)) && iszero_sym(Symbolics.substitute.(exact .- withw(V / 3), Ref(Dict(v2 => v1, v3 => v1)))))
-    check("  n Σv²/(Σv)² = 1 + CV² ≥ 1 (Cauchy–Schwarz form: n Σv² − (Σv)² = Σ_{i<j}(v_i − v_j)²)",
-          iszero_sym(3V2s - V^2 - ((v1 - v2)^2 + (v1 - v3)^2 + (v2 - v3)^2)))
+    check(
+        "Σ_l E[(A y_l + b v_l)(A y_l + b v_l)ᵀ] = A P Aᵀ + (Am)(w b)ᵀ + (w b)(Am)ᵀ + b bᵀ Σv² with w = Σv²/Σv (exact)",
+        iszero_sym(exact .- withw(V2s / V))
+    )
+    check(
+        "  … and not with the old w = v̄ = Σv/n unless the v_l are equal (difference ∝ Σv² − (Σv)²/n)",
+        !iszero_sym(exact .- withw(V / 3)) && iszero_sym(Symbolics.substitute.(exact .- withw(V / 3), Ref(Dict(v2 => v1, v3 => v1))))
+    )
+    check(
+        "  n Σv²/(Σv)² = 1 + CV² ≥ 1 (Cauchy–Schwarz form: n Σv² − (Σv)² = Σ_{i<j}(v_i − v_j)²)",
+        iszero_sym(3V2s - V^2 - ((v1 - v2)^2 + (v1 - v3)^2 + (v2 - v3)^2))
+    )
 
     # ===================================================================================
     say("\n(f) spot checks of the code")
@@ -260,15 +276,15 @@ function main()
         S = qtsim_survival(L, u)
         x = randn(rng, L); R = zeros(L)
         rsum!(R, x, S)
-        check("rsum!: R_l = Σ_k |S_k − S_l| x_k (prefix sums)", maximum(abs.(R .- [sum(abs(S[k] - S[l]) * x[k] for k in 1:L) for l in 1:L])) < 1e-12)
+        check("rsum!: R_l = Σ_k |S_k − S_l| x_k (prefix sums)", maximum(abs.(R .- [sum(abs(S[k] - S[l]) * x[k] for k in 1:L) for l in 1:L])) < 1.0e-12)
         cs = class_seg(L, u)
         Bv = zeros(length(cs.cls)); Rv = zeros(length(cs.cls)); P0 = zeros(L + 1); P1 = zeros(L + 1)
         class_sums!(Bv, Rv, x, cs, S, P0, P1)
         G = ld_groups(L, u)
         ok = true
-        for l in 1:L, (q, s) in enumerate(cs.cls[cs.coff[l]:cs.coff[l+1]-1])
+        for l in 1:L, (q, s) in enumerate(cs.cls[cs.coff[l]:(cs.coff[l + 1] - 1)])
             ks = [k for k in 1:L if k != l && (ld_rclass(abs(S[k] - S[l])) - 1) * LD_NB + ld_bin(k - 1, L) == s]
-            ok &= abs(Bv[cs.coff[l]+q-1] - sum(x[ks])) < 1e-12 && abs(Rv[cs.coff[l]+q-1] - sum(abs(S[k] - S[l]) * x[k] for k in ks)) < 1e-12
+            ok &= abs(Bv[cs.coff[l] + q - 1] - sum(x[ks])) < 1.0e-12 && abs(Rv[cs.coff[l] + q - 1] - sum(abs(S[k] - S[l]) * x[k] for k in ks)) < 1.0e-12
         end
         check("class_seg/class_sums!: class sums and ρ-weighted class sums of every locus", ok)
         # gamete_pool against an explicit enumeration of the pool (QTSim's switch law)
@@ -280,12 +296,12 @@ function main()
         end
         ms = moments(Bf, 1:n, ones(n))
         gp = gamete_pool(Bf, 1:n, ms)
-        pc = [S[c] - S[c+1] for c in 1:L-1]; p0 = 1 - S[1]
-        pool = Tuple{Float64,Vector{Float64}}[]
+        pc = [S[c] - S[c + 1] for c in 1:(L - 1)]; p0 = 1 - S[1]
+        pool = Tuple{Float64, Vector{Float64}}[]
         for i in 1:n, st in 1:2
-            a = Bf.X[:, 2(i-1)+st]; o = Bf.X[:, 2(i-1)+3-st]
+            a = Bf.X[:, 2(i - 1) + st]; o = Bf.X[:, 2(i - 1) + 3 - st]
             push!(pool, (p0 / (2n), a))
-            for c in 1:L-1
+            for c in 1:(L - 1)
                 push!(pool, (pc[c] / (2n), [k <= c ? a[k] : o[k] for k in 1:L]))
             end
         end
@@ -293,7 +309,7 @@ function main()
         xm = [sum(w * x[k] for (w, x) in pool) / Wp for k in 1:L]
         Gm = sum(w * sum(x) for (w, x) in pool) / Wp
         Yp = [sum(w * (sum(x) - x[l] - (Gm - xm[l])) * (x[l] - xm[l]) for (w, x) in pool) / Wp for l in 1:L]
-        check("gamete_pool: Y^Gp = Y^S − Cov(R,x) + Z equals the enumerated pool's Cov(B_l, x_l)", maximum(abs.(gp.Ygp .- Yp)) < 1e-10)
+        check("gamete_pool: Y^Gp = Y^S − Cov(R,x) + Z equals the enumerated pool's Cov(B_l, x_l)", maximum(abs.(gp.Ygp .- Yp)) < 1.0e-10)
     end
     let ns = 9
         P = randn(rng, ns, ns); P = P * P'; m = randn(rng, ns); c = abs.(randn(rng, ns)); vbar = 0.3; V2 = 0.7; Sx = 4.0
@@ -302,15 +318,17 @@ function main()
         β = -c ./ Sx
         dense = Ad * P * Dd' .+ (Ad * m) * (vbar .* β') .+ (vbar .* β) * (Dd * m)' .+ (β * β') .* V2
         r1 = crossmom((αA, -c ./ Sx), (-vbar / Sx, -c ./ Sx), β, β, m, P, vbar, V2)
-        check("crossmom (rank-one maps) equals the dense Σ_l (A y + β v)(D y + β v)ᵀ", maximum(abs.(r1 .- dense)) < 1e-12)
+        check("crossmom (rank-one maps) equals the dense Σ_l (A y + β v)(D y + β v)ᵀ", maximum(abs.(r1 .- dense)) < 1.0e-12)
     end
     let L = 120, u = 3.0
         G = ld_groups(L, u); ρ2 = class_rho2(L, u)
         ns = size(G.n, 2)
         r = Xoshiro(11)
         Cbb = randn(r, LD_NB, LD_NB); Cbb = 0.01 .* (Cbb * Cbb') .+ Diagonal(fill(0.05, LD_NB))
-        d = LDDrivers(β = 0.01, Sc = 3.0, dS = 0.05, n = 800.0, N = 1000.0, Vm = 1e-3, V = fill(0.02, LD_NB), V2 = fill(1e-4, LD_NB),
-                      k3 = zeros(LD_NB), g = fill(0.02, LD_NB), c = fill(0.03, LD_NB), Cbb = Cbb)
+        d = LDDrivers(
+            β = 0.01, Sc = 3.0, dS = 0.05, n = 800.0, N = 1000.0, Vm = 1.0e-3, V = fill(0.02, LD_NB), V2 = fill(1.0e-4, LD_NB),
+            k3 = zeros(LD_NB), g = fill(0.02, LD_NB), c = fill(0.03, LD_NB), Cbb = Cbb
+        )
         st1 = LDState(G); y_stationary!(st1, G, d; maxit = 300)
         st2 = LSState(G)
         for a in 1:LD_NB
@@ -322,27 +340,29 @@ function main()
             y_step!(st1, G, d, a); yfix_step!(st2, G, d, a; ρ2)
             yH_step!(st3, G, d, a; hsel = :bulmer); yfix_step!(st4, G, d, a; ρ2, couple = true, hsel = :bulmer)
         end
-        e1 = maximum(maximum(abs.(st1.P[a] .- st2.y.P[a])) / max(maximum(abs.(st1.P[a])), 1e-300) for a in 1:LD_NB if G.nb[a] > 0)
-        e2 = maximum(maximum(abs.(st3.y.P[a] .- st4.y.P[a])) / max(maximum(abs.(st3.y.P[a])), 1e-300) for a in 1:LD_NB if G.nb[a] > 0)
-        e3 = maximum(maximum(abs.(st3.H[a] .- st4.H[a])) / max(maximum(abs.(st3.H[a])), 1e-300) for a in 1:LD_NB if G.nb[a] > 0)
-        check(@sprintf("yfix_step! with no correction = y_step! (rel. %.1e)", e1), e1 < 1e-12)
-        stA = LDState(G); y_stationary!(stA, G, d; tol = 1e-12)
-        stB = LSState(G); yfix_stationary!(stB, G, d; ρ2, tol = 1e-12)
-        e4 = maximum(maximum(abs.(stA.P[a] .- stB.y.P[a])) / max(maximum(abs.(stA.P[a])), 1e-300) for a in 1:LD_NB if G.nb[a] > 0)
-        check(@sprintf("yfix_stationary! (active classes only) = y_stationary! (full) for level B (rel. %.1e)", e4), e4 < 1e-6)
-        check(@sprintf("yfix_step!(couple, hsel = :bulmer) with no correction = yH_step! (P %.1e, H %.1e)", e2, e3), e2 < 1e-12 && e3 < 1e-12)
+        e1 = maximum(maximum(abs.(st1.P[a] .- st2.y.P[a])) / max(maximum(abs.(st1.P[a])), 1.0e-300) for a in 1:LD_NB if G.nb[a] > 0)
+        e2 = maximum(maximum(abs.(st3.y.P[a] .- st4.y.P[a])) / max(maximum(abs.(st3.y.P[a])), 1.0e-300) for a in 1:LD_NB if G.nb[a] > 0)
+        e3 = maximum(maximum(abs.(st3.H[a] .- st4.H[a])) / max(maximum(abs.(st3.H[a])), 1.0e-300) for a in 1:LD_NB if G.nb[a] > 0)
+        check(@sprintf("yfix_step! with no correction = y_step! (rel. %.1e)", e1), e1 < 1.0e-12)
+        stA = LDState(G); y_stationary!(stA, G, d; tol = 1.0e-12)
+        stB = LSState(G); yfix_stationary!(stB, G, d; ρ2, tol = 1.0e-12)
+        e4 = maximum(maximum(abs.(stA.P[a] .- stB.y.P[a])) / max(maximum(abs.(stA.P[a])), 1.0e-300) for a in 1:LD_NB if G.nb[a] > 0)
+        check(@sprintf("yfix_stationary! (active classes only) = y_stationary! (full) for level B (rel. %.1e)", e4), e4 < 1.0e-6)
+        check(@sprintf("yfix_step!(couple, hsel = :bulmer) with no correction = yH_step! (P %.1e, H %.1e)", e2, e3), e2 < 1.0e-12 && e3 < 1.0e-12)
         a = 8
         Σ = class_cov(G, d, a); CR = class_covR(G, d, a, ρ2, Σ)
         ρ = G.ρ[a, :]
-        check("class_covR: off-diagonal ρ_s ρ_t Σ_B[s,t]", all(isapprox(CR[s, t], ρ[s] * ρ[t] * Σ[s, t]; atol = 1e-15) for s in 1:ns, t in 1:ns if s != t))
-        okd = all(begin
-            bb = G.bofs[s]; fs = G.n[a, s] / max(G.nb[bb], 1)
-            isapprox(CR[s, s], ρ[s]^2 * Σ[s, s] + (ρ2[a, s] - ρ[s]^2) * fs * d.g[bb]; atol = 1e-15)
-        end for s in 1:ns)
-        check("class_covR: diagonal adds the within-class spread (ρ2 − ρ̄²) f_s g_b ≥ 0", okd && all(ρ2[a, s] >= ρ[s]^2 - 1e-15 for s in 1:ns))
+        check("class_covR: off-diagonal ρ_s ρ_t Σ_B[s,t]", all(isapprox(CR[s, t], ρ[s] * ρ[t] * Σ[s, t]; atol = 1.0e-15) for s in 1:ns, t in 1:ns if s != t))
+        okd = all(
+            begin
+                bb = G.bofs[s]; fs = G.n[a, s] / max(G.nb[bb], 1)
+                isapprox(CR[s, s], ρ[s]^2 * Σ[s, s] + (ρ2[a, s] - ρ[s]^2) * fs * d.g[bb]; atol = 1.0e-15)
+            end for s in 1:ns
+        )
+        check("class_covR: diagonal adds the within-class spread (ρ2 − ρ̄²) f_s g_b ≥ 0", okd && all(ρ2[a, s] >= ρ[s]^2 - 1.0e-15 for s in 1:ns))
     end
 
-    finish(LOG, t0)
+    return finish(LOG, t0)
 end
 
 runmain(main, @__FILE__)

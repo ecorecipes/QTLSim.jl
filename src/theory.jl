@@ -44,7 +44,7 @@ locus (or haploid clones): it is not the general Gaussian prediction. For a dipl
 """
 function gaussian_vg_exact(p::Params)
     Vm, Vs = muteVar(p), selection_variance(p)
-    (Vm + sqrt(Vm^2 + 4Vm * Vs)) / 2
+    return (Vm + sqrt(Vm^2 + 4Vm * Vs)) / 2
 end
 
 """
@@ -92,7 +92,7 @@ function effective_size(N::Real, nsurv::Real; scheme::Symbol = :breeders)
     scheme === :breeders && return nsurv
     scheme === :falconer || throw(ArgumentError("scheme must be :breeders or :falconer, got :$scheme"))
     Vk = 2N * (nsurv - 1) / nsurv^2
-    4N / (Vk + 2)
+    return 4N / (Vk + 2)
 end
 
 """
@@ -113,7 +113,7 @@ function house_of_cards_vg(p::Params; nsurv::Real = p.PopSize, ne::Symbol = :bre
     Vs = selection_variance(p)
     α2 = muteVar(p) / (2n * μ)
     Ne = effective_size(p.PopSize, nsurv; scheme = ne)
-    4n * μ * Vs / (1 + Vs / (Ne * α2))
+    return 4n * μ * Vs / (1 + Vs / (Ne * α2))
 end
 
 """
@@ -162,8 +162,10 @@ is that without plasticity divided by `|1 − b/B|`. This is the discrete-genera
 Chevin, Lande and Mace's (2010) critical rate, derived here from the steady lag
 ([`steady_lag`](@ref)); see also [`sustainable_rate`](@ref).
 """
-function critical_rate(; n::Real, VG::Real, ω::Real, VE::Real, sd50::Real, N::Real,
-                       b::Real = 0, B::Real = 1, ωb::Real = Inf)
+function critical_rate(;
+        n::Real, VG::Real, ω::Real, VE::Real, sd50::Real, N::Real,
+        b::Real = 0, B::Real = 1, ωb::Real = Inf
+    )
     n >= 3 || return NaN
     No = N * (2n - 3) / (2n * (n - 2))          # offspring per surviving parent
     Vk = 2No * (1 - 2No / N)                    # variance in offspring number
@@ -173,7 +175,7 @@ function critical_rate(; n::Real, VG::Real, ω::Real, VE::Real, sd50::Real, N::R
     B0 = No * ω / sqrt(Vλ)
     B0 > 1 || return NaN
     lnB = log(B0) - b^2 / (2ωb^2)
-    lnB > 0 ? VG / (VG + Vs) * sqrt(2Vλ * lnB) / sd50 / abs(1 - b / B) : NaN
+    return lnB > 0 ? VG / (VG + Vs) * sqrt(2Vλ * lnB) / sd50 / abs(1 - b / B) : NaN
 end
 
 """
@@ -186,7 +188,7 @@ fit to all 119,984 mutation scalars, shape 1.201 and scale 0.004635), relative t
 """
 function mutation_adjusted(rate::AbstractVector, m::AbstractVector, dist; w = ones(length(m)))
     d = pdf.(Ref(dist), m)
-    rate .* d ./ (sum(w .* d) / sum(w))
+    return rate .* d ./ (sum(w .* d) / sum(w))
 end
 
 # --- fluctuating optima ----------------------------------------------------
@@ -218,7 +220,7 @@ function periodic_response(P::Real; VG::Real, Vs::Real)
     ν = 2π / P
     D = sqrt(1 - 2(1 - β) * cos(ν) + (1 - β)^2)
     phase = atan(sin(ν), cos(ν) - (1 - β))
-    (gain = β / D, phase = phase, delay = phase / ν, lag_amplitude = 2sin(ν / 2) / D)
+    return (gain = β / D, phase = phase, delay = phase / ν, lag_amplitude = 2sin(ν / 2) / D)
 end
 
 """
@@ -245,7 +247,7 @@ function red_noise_lag_var(σ::Real, ρ::Real; VG::Real, Vs::Real, b::Real = 0, 
     Γ0 = 2σ^2 * (1 - ρ) / ((2 - β) * (1 - ρ * (1 - β)))
     b == 0 && return Γ0
     φ = b / B
-    (1 + φ^2) * Γ0 - 2φ * red_noise_lag_autocov(σ, ρ, τ; VG, Vs)
+    return (1 + φ^2) * Γ0 - 2φ * red_noise_lag_autocov(σ, ρ, τ; VG, Vs)
 end
 
 """
@@ -267,7 +269,7 @@ function red_noise_lag_autocov(σ::Real, ρ::Real, h::Integer; VG::Real, Vs::Rea
     h == 0 && return Γ0
     c0 = σ^2 * (1 - ρ) / (1 - a * ρ)
     geo = a == ρ ? h * a^(h - 1) : (a^h - ρ^h) / (a - ρ)
-    a^h * Γ0 - (1 - ρ) * c0 * geo
+    return a^h * Γ0 - (1 - ρ) * c0 * geo
 end
 
 """
@@ -299,7 +301,7 @@ function expected_lag2(p::Params; VG::Real)
         φ = b / B
         return trend + (b == 0 ? cyc : cyc * (1 + φ^2 - 2φ * cos(2π * τ / p.MovePeriod)))
     end
-    trend
+    return trend
 end
 
 """
@@ -313,7 +315,7 @@ lag is the plastic population's, and the cost of plasticity adds `b²/(2ω_b²)`
 """
 function lag_load(p::Params; VG::Real)
     l = expected_lag2(p; VG) / (2 * (initFitSD(p)^2 + VG + envVar(p)))
-    p.Plasticity == 0 ? l : l + p.Plasticity^2 / (2 * p.PlasticityCostSD^2)
+    return p.Plasticity == 0 ? l : l + p.Plasticity^2 / (2 * p.PlasticityCostSD^2)
 end
 
 # --- demographic stochasticity along a deterministic trajectory --------------------------
@@ -329,25 +331,25 @@ _too_few(N::Integer, w::Real, nmin::Integer) =
 # Add c·pmf(k) of Binomial(N, w) to acc[k+1] for every k where the pmf is not negligible,
 # by the ratio recurrence outward from the mode.
 function _add_binomial!(acc, c, N::Integer, w::Real)
-    w >= 1 && (acc[N+1] += c; return acc)
+    w >= 1 && (acc[N + 1] += c; return acc)
     w <= 0 && (acc[1] += c; return acc)
     mode = min(N, floor(Int, (N + 1) * w))
     p0 = exp(logpdf(Binomial(N, w), mode))
     ρ = w / (1 - w)
     pk = p0
     for k in mode:N
-        acc[k+1] += c * pk
+        acc[k + 1] += c * pk
         k < N || break
         pk *= (N - k) / (k + 1) * ρ
-        pk < 1e-17 * p0 && break
+        pk < 1.0e-17 * p0 && break
     end
     pk = p0
     for k in mode:-1:1
         pk *= k / ((N - k + 1) * ρ)
-        pk < 1e-17 * p0 && break
+        pk < 1.0e-17 * p0 && break
         acc[k] += c * pk
     end
-    acc
+    return acc
 end
 
 # Add c·P(min(K, Poisson(μ)) = k) to acc[k+1], k ≥ 1; return the mass at k = 0.
@@ -357,66 +359,66 @@ function _add_capped_poisson!(acc, c, μ::Real, K::Integer)
     p0 = exp(logpdf(Poisson(μ), mode))
     below = 0.0                                   # the mass placed at 1:K-1
     pk = p0
-    for k in mode:K-1
-        k >= 1 && (acc[k+1] += c * pk; below += pk)
+    for k in mode:(K - 1)
+        k >= 1 && (acc[k + 1] += c * pk; below += pk)
         pk *= μ / (k + 1)
-        pk < 1e-17 * p0 && break
+        pk < 1.0e-17 * p0 && break
     end
     pk = p0
-    for k in mode-1:-1:1
+    for k in (mode - 1):-1:1
         pk *= (k + 1) / μ
-        pk < 1e-17 * p0 && break
-        k <= K - 1 && (acc[k+1] += c * pk; below += pk)
+        pk < 1.0e-17 * p0 && break
+        k <= K - 1 && (acc[k + 1] += c * pk; below += pk)
     end
     p0zero = exp(-μ)
-    acc[K+1] += c * max(0.0, 1 - below - p0zero)  # the cap: at least K offspring become K
-    c * p0zero
+    acc[K + 1] += c * max(0.0, 1 - below - p0zero)  # the cap: at least K offspring become K
+    return c * p0zero
 end
 
 # QTSim's fixed size: an independent trial each generation
 function _fixed_pext(Wbar, gens, K, nmin)
     alive, out = 1.0, Float64[]
     for t in gens
-        alive *= 1 - _too_few(K, Wbar[t+1], nmin)
+        alive *= 1 - _too_few(K, Wbar[t + 1], nmin)
         push!(out, 1 - alive)
     end
-    out
+    return out
 end
 
 # the Galton–Watson process in a varying environment, by backward iteration of the
 # per-adult generating functions φ_t(s) = 1 − W̄_t + W̄_t exp(r_t (s − 1))
 function _branching_pext(Wbar, N, gens, K, R)
     from = first(gens)
-    φ(t, s) = (w = Wbar[t+1]; r = R / (1 + (R - 1) * N[t+1] * w / K); 1 - w + w * exp(r * (s - 1)))
-    map(gens) do T
+    φ(t, s) = (w = Wbar[t + 1]; r = R / (1 + (R - 1) * N[t + 1] * w / K); 1 - w + w * exp(r * (s - 1)))
+    return map(gens) do T
         u = 0.0
         for t in T:-1:from
             u = φ(t, u)
         end
-        u^N[from+1]
+        u^N[from + 1]
     end
 end
 
 # the exact chain on sizes 0:K: binomial survival, then min(K, Poisson) offspring
 function _chain_pext(Wbar, N, gens, K, R, nmin)
-    prob = zeros(K + 1); prob[clamp(round(Int, N[first(gens)+1]), 0, K)+1] = 1.0
+    prob = zeros(K + 1); prob[clamp(round(Int, N[first(gens) + 1]), 0, K) + 1] = 1.0
     surv = zeros(K + 1); out = Float64[]; lost = 0.0
     for t in gens
         fill!(surv, 0.0)
         for n in 0:K
-            c = prob[n+1]
-            c > 1e-18 && _add_binomial!(surv, c, n, Wbar[t+1])
+            c = prob[n + 1]
+            c > 1.0e-18 && _add_binomial!(surv, c, n, Wbar[t + 1])
         end
         fill!(prob, 0.0)
         lost += sum(@view surv[1:nmin])
         for n in nmin:K
-            c = surv[n+1]
-            c > 1e-18 || continue
+            c = surv[n + 1]
+            c > 1.0e-18 || continue
             lost += _add_capped_poisson!(prob, c, R * n / (1 + (R - 1) * n / K), K)
         end
         push!(out, min(lost, 1.0))
     end
-    out
+    return out
 end
 
 """
@@ -457,8 +459,10 @@ stays below one half), and the probability of surviving the whole trajectory. A
 trajectory `m` that `run_moments` ends with a deterministic extinction in generation
 `m.extinct_gen` is certain to be extinct by then (the last `gen`, with `pext = 1`).
 """
-function extinction_distribution(p::Params, Wbar::AbstractVector{<:Real}; N0::Real = p.PopSize,
-                                 from::Integer = 0, method::Symbol = :chain)
+function extinction_distribution(
+        p::Params, Wbar::AbstractVector{<:Real}; N0::Real = p.PopSize,
+        from::Integer = 0, method::Symbol = :chain
+    )
     T = length(Wbar)
     0 <= from < T || throw(ArgumentError("from must be in 0:$(T - 1), got $from"))
     method in (:branching, :chain) ||
@@ -468,27 +472,31 @@ function extinction_distribution(p::Params, Wbar::AbstractVector{<:Real}; N0::Re
     K, nmin = p.PopSize, p.Ploidy == 2 ? 2 : 1
     N = Vector{Float64}(undef, T)                 # the deterministic sizes, as run_moments
     N[1] = N0
-    for t in 1:T-1
-        N[t+1] = expected_offspring(p, N[t] * Wbar[t])
+    for t in 1:(T - 1)
+        N[t + 1] = expected_offspring(p, N[t] * Wbar[t])
     end
-    gens = from:T-1
+    gens = from:(T - 1)
     pext = p.Demography === :fixed ? _fixed_pext(Wbar, gens, K, nmin) :
-           method === :branching ? _branching_pext(Wbar, N, gens, K, p.GrowthRate) :
-           _chain_pext(Wbar, N, gens, K, p.GrowthRate, nmin)
+        method === :branching ? _branching_pext(Wbar, N, gens, K, p.GrowthRate) :
+        _chain_pext(Wbar, N, gens, K, p.GrowthRate, nmin)
     med = findfirst(>=(0.5), pext)
-    (gen = collect(gens), pext, median = med === nothing ? missing : gens[med],
-     psurvive = 1 - pext[end])
+    return (
+        gen = collect(gens), pext, median = med === nothing ? missing : gens[med],
+        psurvive = 1 - pext[end],
+    )
 end
 
-function extinction_distribution(p::Params, m::NamedTuple; from::Integer = 0,
-                                 method::Symbol = :chain)
-    m.gen == 0:length(m.gen)-1 ||
+function extinction_distribution(
+        p::Params, m::NamedTuple; from::Integer = 0,
+        method::Symbol = :chain
+    )
+    m.gen == 0:(length(m.gen) - 1) ||
         throw(ArgumentError("the trajectory must record every generation from 0 (Sample = 1)"))
     d = extinction_distribution(p, m.mean_fitness; from, method)
     m.extinct || return d
     # the trajectory stops at its deterministic extinction, which is taken as certain
     gen, pext = [d.gen; m.extinct_gen], [d.pext; 1.0]
-    (gen, pext, median = gen[findfirst(>=(0.5), pext)], psurvive = 0.0)
+    return (gen, pext, median = gen[findfirst(>=(0.5), pext)], psurvive = 0.0)
 end
 
 """
@@ -510,28 +518,30 @@ deterministic size `N_{t+1} = R W̄_t N_t` and the generation it is reached (Gom
 and Holt's criterion compares `Nmin` with a critical size). `rescue = 0` when the
 limiting growth `R W̄_∞ ≤ 1`.
 """
-function rescue_probability(; N0::Real, R::Real, d0::Real, VG::Real, VE::Real, ω::Real,
-                            Wmax::Real = 1.0, T::Integer = 10_000)
+function rescue_probability(;
+        N0::Real, R::Real, d0::Real, VG::Real, VE::Real, ω::Real,
+        Wmax::Real = 1.0, T::Integer = 10_000
+    )
     s = ω^2 + VG + VE
     Wt(t) = Wmax * ω / sqrt(s) * exp(-(d0 * (1 - VG / s)^t)^2 / (2s))
     φ(w, u) = 1 - w + w * exp(R * (u - 1))
     W∞ = Wmax * ω / sqrt(s)
     R * W∞ <= 1 && return (rescue = 0.0, Nmin = 0.0, tmin = -1)
     q = 0.0                                       # the limiting extinction probability
-    for _ in 1:10^7
+    for _ in 1:(10^7)
         q′ = φ(W∞, q)
-        abs(q′ - q) < 1e-15 && (q = q′; break)
+        abs(q′ - q) < 1.0e-15 && (q = q′; break)
         q = q′
     end
-    for t in T-1:-1:0
+    for t in (T - 1):-1:0
         q = φ(Wt(t), q)
     end
     N, Nmin, tmin = float(N0), float(N0), 0
-    for t in 0:T-1
+    for t in 0:(T - 1)
         N *= R * Wt(t)
         N < Nmin && ((Nmin, tmin) = (N, t + 1))
     end
-    (rescue = 1 - q^N0, Nmin, tmin)
+    return (rescue = 1 - q^N0, Nmin, tmin)
 end
 
 # --- neutral differentiation among demes -------------------------------------
@@ -576,7 +586,7 @@ function backward_migration(M::AbstractMatrix, N)
         m = 1 - sum(P1[a, a] for a in 1:k) / k
         return [a == c ? 1 - m : m / (k - 1) for a in 1:k, c in 1:k]
     end
-    migration_mixing(M, Nv, alive)
+    return migration_mixing(M, Nv, alive)
 end
 backward_migration(k::Integer, rate::Real, N) = backward_migration(island_migration(k, rate), N)
 
@@ -592,10 +602,10 @@ backward_migration(k::Integer, rate::Real, N) = backward_migration(island_migrat
 function _coalescence_step(x::AbstractVector, P::AbstractMatrix, J::AbstractMatrix, Nv::AbstractVector)
     k = length(Nv)
     W = view(x, 1:k)
-    S = reshape(view(x, k+1:k+k^2), k, k)
+    S = reshape(view(x, (k + 1):(k + k^2)), k, k)
     Ow = [1 + S[c, c] for c in 1:k]
     O = [c == d ? 1 + W[c] / (2Nv[c]) + (1 - 1 / Nv[c]) * S[c, c] : 1 + S[c, d] for c in 1:k, d in 1:k]
-    vcat(P * Ow, J * vec(O))
+    return vcat(P * Ow, J * vec(O))
 end
 
 """
@@ -623,7 +633,7 @@ function exchange_origins(P::AbstractMatrix, N)
         J[ix(a, b), ix(a, b)] += δ
         J[ix(a, b), ix(b, a)] += δ
     end
-    J
+    return J
 end
 
 """
@@ -657,20 +667,22 @@ variance from `2NkV_m` to `2NV_m (kN − 1)/(N − 1)` for small `m` (in the isl
 to a relative `O(m/N)`; validate/symbolic/check_fst.jl) and Q_ST by a fraction of a
 percent, at N = 50. `validate/fst.jl` estimates the law from `migrate!` itself and passes it here.
 """
-function deme_coalescence(P::AbstractMatrix, N; t::Union{Nothing,Integer,AbstractVector{<:Integer}} = nothing,
-                          origins::Union{Symbol,AbstractMatrix} = :pool)
+function deme_coalescence(
+        P::AbstractMatrix, N; t::Union{Nothing, Integer, AbstractVector{<:Integer}} = nothing,
+        origins::Union{Symbol, AbstractMatrix} = :pool
+    )
     k = size(P, 1)
     size(P) == (k, k) || throw(ArgumentError("P must be square; got $(size(P))"))
-    all(r -> isapprox(sum(r), 1; atol = 1e-9), eachrow(P)) || throw(ArgumentError("rows of a backward migration matrix sum to one"))
+    all(r -> isapprox(sum(r), 1; atol = 1.0e-9), eachrow(P)) || throw(ArgumentError("rows of a backward migration matrix sum to one"))
     Nv = N isa Real ? fill(float(N), k) : float.(collect(N))
     length(Nv) == k || throw(ArgumentError("$(length(Nv)) deme sizes for $k demes"))
     all(>=(2), Nv) || throw(ArgumentError("diploid demes need at least two individuals"))
     origins = origins === :pool ? kron(P, P) : origins === :exchange ? exchange_origins(P, Nv) :
-              origins isa Symbol ? throw(ArgumentError("origins is :pool, :exchange or a matrix; got :$origins")) : origins
+        origins isa Symbol ? throw(ArgumentError("origins is :pool, :exchange or a matrix; got :$origins")) : origins
     size(origins) == (k^2, k^2) || throw(ArgumentError("origins must be $(k^2) × $(k^2); got $(size(origins))"))
-    all(r -> isapprox(sum(r), 1; atol = 1e-6), eachrow(origins)) || throw(ArgumentError("rows of `origins` sum to one"))
+    all(r -> isapprox(sum(r), 1; atol = 1.0e-6), eachrow(origins)) || throw(ArgumentError("rows of `origins` sum to one"))
     n = k + k^2
-    unpack(x) = (W = x[1:k], S = reshape(x[k+1:end], k, k))
+    unpack(x) = (W = x[1:k], S = reshape(x[(k + 1):end], k, k))
     if t === nothing
         b = _coalescence_step(zeros(n), P, origins, Nv)
         A = Matrix{Float64}(undef, n, n)
@@ -693,7 +705,7 @@ function deme_coalescence(P::AbstractMatrix, N; t::Union{Nothing,Integer,Abstrac
         end
         out[j] = unpack(x)
     end
-    t isa Integer ? out[1] : out
+    return t isa Integer ? out[1] : out
 end
 
 """
@@ -722,12 +734,14 @@ same `t`; for a vector of generations, a vector of these):
   of demes (an ANOVA's variance component);
 - `W`, `S`: the coalescence times.
 """
-function neutral_deme_variances(P::AbstractMatrix, N, Vm::Real; t::Union{Nothing,Integer,AbstractVector{<:Integer}} = nothing,
-                                origins::Union{Symbol,AbstractMatrix} = :pool)
+function neutral_deme_variances(
+        P::AbstractMatrix, N, Vm::Real; t::Union{Nothing, Integer, AbstractVector{<:Integer}} = nothing,
+        origins::Union{Symbol, AbstractMatrix} = :pool
+    )
     k = size(P, 1)
     Nv = N isa Real ? fill(float(N), k) : float.(collect(N))
     c = deme_coalescence(P, Nv; t, origins)
-    c isa AbstractVector ? [_deme_variances(x.W, x.S, Nv, Vm) for x in c] : _deme_variances(c.W, c.S, Nv, Vm)
+    return c isa AbstractVector ? [_deme_variances(x.W, x.S, Nv, Vm) for x in c] : _deme_variances(c.W, c.S, Nv, Vm)
 end
 
 function _deme_variances(W, S, Nv, Vm)
@@ -739,7 +753,7 @@ function _deme_variances(W, S, Nv, Vm)
     between = among - sum(within ./ Nv) / k
     VW = sum(within) / k
     σ2 = (k - 1) / k * between
-    (; within, pairs, among, between, qst = σ2 / (σ2 + 2VW), qst_demes = between / (between + 2VW), W, S)
+    return (; within, pairs, among, between, qst = σ2 / (σ2 + 2VW), qst_demes = between / (between + 2VW), W, S)
 end
 
 """
@@ -773,7 +787,7 @@ function qst_island(N::Real, m::Real; k::Real = Inf, among::Symbol = :total)
     λ == 1 && return 1.0
     R = λ / (2N * (1 - λ))
     among === :total && !isinf(k) && (R *= (k - 1) / k)
-    R / (R + 1)
+    return R / (R + 1)
 end
 
 """
@@ -793,7 +807,7 @@ function island_variances(Vm::Real, N::Real, m::Real, k::Integer)
     λ = (1 - m * k / (k - 1))^2
     within = 2N * k * Vm
     between = λ == 1 ? Inf : 2k * Vm * λ / (1 - λ)
-    (; within, between, total_among = (k - 1) / k * between, qst = qst_island(N, m; k))
+    return (; within, between, total_among = (k - 1) / k * between, qst = qst_island(N, m; k))
 end
 
 """
@@ -810,7 +824,7 @@ convention) over `σ² + 2V_W`.
 function fst_stepping_stone(N::Real, m::Real, k::Integer, i::Integer)
     0 <= i <= k || throw(ArgumentError("distance i must be in 0:$k; got $i"))
     (i == 0 || i == k) && return 0.0
-    1 / (1 + 8N * m * k / ((k - i) * i))
+    return 1 / (1 + 8N * m * k / ((k - i) * i))
 end
 
 """
@@ -839,10 +853,10 @@ function pair_recombination(L::Integer, mean::Real; model::Symbol = :qtsim)
     v === nothing || return v
     v = _pair_recombination(L, mean; model)
     lock(() -> (_PAIR_RECOMBINATION[key] = v), _PAIR_CLASSES_LOCK)
-    v
+    return v
 end
 
-const _PAIR_RECOMBINATION = Dict{Tuple{Int,Float64,Symbol},Float64}()
+const _PAIR_RECOMBINATION = Dict{Tuple{Int, Float64, Symbol}, Float64}()
 
 function _pair_recombination(L::Integer, mean::Real; model::Symbol = :qtsim)
     model in (:qtsim, :all) || throw(ArgumentError("model is :qtsim or :all; got :$model"))
@@ -850,24 +864,28 @@ function _pair_recombination(L::Integer, mean::Real; model::Symbol = :qtsim)
     npairs = L * (L - 1) / 2
     pois = Poisson(mean)
     ρ = 0.0
-    for K in 1:L-1
+    for K in 1:(L - 1)
         w = pdf(pois, K)
-        (w < 1e-17 && K > mean) && break
+        (w < 1.0e-17 && K > mean) && break
         w == 0 && continue
         split = 0.0
         if model === :qtsim
             # P(min ≥ c) = Π_{i<K} (L−1−c−i)/(L−1−i)
-            surv(c) = (s = 1.0; for i in 0:K-1; s *= max(L - 1 - c - i, 0) / (L - 1 - i); end; s)
-            for c in 0:L-2
+            surv(c) = (
+                s = 1.0; for i in 0:(K - 1)
+                    s *= max(L - 1 - c - i, 0) / (L - 1 - i)
+                end; s
+            )
+            for c in 0:(L - 2)
                 split += (surv(c) - surv(c + 1)) * (c + 1) * (L - 1 - c)      # P(min = c)·pairs split
             end
         else
-            for d in 1:L-1
+            for d in 1:(L - 1)
                 h = Hypergeometric(d, L - 1 - d, K)
                 split += (L - d) * sum(pdf(h, x) for x in 1:2:min(d, K); init = 0.0)
             end
         end
         ρ += w * split / npairs
     end
-    ρ
+    return ρ
 end

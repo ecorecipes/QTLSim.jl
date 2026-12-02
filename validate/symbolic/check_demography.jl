@@ -43,8 +43,10 @@ function main()
         for _ in 1:20_000
             Nn = QTLSim.expected_offspring(p, Nn * W0)
         end
-        check(@sprintf("expected_offspring iterated, R=%.2f W̄=%.2f K=%d: → K(RW̄ − 1)/((R − 1)W̄)", R0, W0, K0),
-              isapprox(Nn, K0 * (R0 * W0 - 1) / ((R0 - 1) * W0); rtol = 1e-9))
+        check(
+            @sprintf("expected_offspring iterated, R=%.2f W̄=%.2f K=%d: → K(RW̄ − 1)/((R − 1)W̄)", R0, W0, K0),
+            isapprox(Nn, K0 * (R0 * W0 - 1) / ((R0 - 1) * W0); rtol = 1.0e-9)
+        )
     end
 
     # ===================================================================================
@@ -58,7 +60,7 @@ function main()
     okφ = all(1:5) do _
         r0, w0 = runif(0.5, 5.0), runif(0.1, 1.0)
         ev(e) = Symbolics.build_function(e, s, r, w; expression = Val(false))(1.0, r0, w0)
-        isapprox(ev(φ), 1; rtol = 1e-14) && isapprox(ev(d1), r0 * w0; rtol = 1e-14) && isapprox(ev(d2), r0^2 * w0; rtol = 1e-14)
+        isapprox(ev(φ), 1; rtol = 1.0e-14) && isapprox(ev(d1), r0 * w0; rtol = 1.0e-14) && isapprox(ev(d2), r0^2 * w0; rtol = 1.0e-14)
     end
     check("φ(1) = 1, φ′(1) = rW (the mean), φ″(1) = r²W (variance rW(1 + r − rW))", okφ)
     for trial in 1:3
@@ -71,21 +73,25 @@ function main()
             check("rescue_probability = 0 when RW̄ ≤ 1 (subcritical)", res.rescue == 0)
             continue
         end
-        lo, hi = 0.0, 1 - 1e-12                         # f(0) > 0, f(1⁻) < 0 for RW̄ > 1
+        lo, hi = 0.0, 1 - 1.0e-12                         # f(0) > 0, f(1⁻) < 0 for RW̄ > 1
         for _ in 1:200
             mid = (lo + hi) / 2
             f(mid) > 0 ? (lo = mid) : (hi = mid)
         end
-        check(@sprintf("rescue_probability, no shift (RW̄=%.2f): 1 − q^N₀, q the least root of φ(q) = q", R0 * Winf),
-              isapprox(res.rescue, 1 - lo^N0; rtol = 1e-9, atol = 1e-12))
+        check(
+            @sprintf("rescue_probability, no shift (RW̄=%.2f): 1 − q^N₀, q the least root of φ(q) = q", R0 * Winf),
+            isapprox(res.rescue, 1 - lo^N0; rtol = 1.0e-9, atol = 1.0e-12)
+        )
         # extinction_distribution(:branching) with a constant W̄ and K so large that r_t = R: q^N₀ in the limit
         p = Params(PopSize = 10^12, Demography = :beverton_holt, GrowthRate = R0)
         d = extinction_distribution(p, fill(Winf, 60); N0 = N0, method = :branching)
-        check("extinction_distribution(:branching), constant W̄, K → ∞: P(extinct) → q^N₀",
-              isapprox(d.pext[end], lo^N0; rtol = 1e-6, atol = 1e-10))
+        check(
+            "extinction_distribution(:branching), constant W̄, K → ∞: P(extinct) → q^N₀",
+            isapprox(d.pext[end], lo^N0; rtol = 1.0e-6, atol = 1.0e-10)
+        )
     end
 
-    finish(LOG, t0)
+    return finish(LOG, t0)
 end
 
 runmain(main, @__FILE__)

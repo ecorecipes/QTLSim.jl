@@ -27,7 +27,7 @@
 using LinearAlgebra
 
 const LD_NB = 16                                     # position bins (partner bins b and locus groups a)
-const LD_REDGES = [1e-3, 3e-3, 1e-2, 3e-2, 0.1, 0.3] # split-probability classes r (upper edges; last class open)
+const LD_REDGES = [1.0e-3, 3.0e-3, 1.0e-2, 3.0e-2, 0.1, 0.3] # split-probability classes r (upper edges; last class open)
 const LD_NR = length(LD_REDGES) + 1
 
 ld_bin(i0, L; nb = LD_NB) = min(nb, fld(i0 * nb, L) + 1)       # 0-based locus i0
@@ -42,19 +42,19 @@ i..j−1, so ρ_ij = S[i+1] − S[j+1]. As `QTLSim.pair_splits` (checked).
 """
 function qtsim_survival(L::Integer, u::Real)
     pois = QTLSim.Poisson(u)
-    Ks = [K for K in 1:L-1 if QTLSim.pdf(pois, K) > 1e-17 || K <= u]
+    Ks = [K for K in 1:(L - 1) if QTLSim.pdf(pois, K) > 1.0e-17 || K <= u]
     S = zeros(L)
     for K in Ks
         w = QTLSim.pdf(pois, K)
-        for c in 0:L-1
+        for c in 0:(L - 1)
             s = 1.0
-            for i in 0:K-1
+            for i in 0:(K - 1)
                 s *= max(L - 1 - c - i, 0) / (L - 1 - i)
             end
-            S[c+1] += w * s
+            S[c + 1] += w * s
         end
     end
-    S
+    return S
 end
 
 """
@@ -75,12 +75,12 @@ function ld_groups(L::Integer, u::Real; nb = LD_NB)
     ns = nb * LD_NR
     cnt = zeros(nb, ns); rsum = zeros(nb, ns)
     na = zeros(Int, nb)
-    for i in 0:L-1
+    for i in 0:(L - 1)
         a = ld_bin(i, L; nb)
         na[a] += 1
-        for j in 0:L-1
+        for j in 0:(L - 1)
             j == i && continue
-            r = i < j ? S[i+1] - S[j+1] : S[j+1] - S[i+1]
+            r = i < j ? S[i + 1] - S[j + 1] : S[j + 1] - S[i + 1]
             s = (ld_rclass(r) - 1) * nb + ld_bin(j, L; nb)
             cnt[a, s] += 1; rsum[a, s] += r
         end
@@ -88,7 +88,7 @@ function ld_groups(L::Integer, u::Real; nb = LD_NB)
     ρ = [cnt[a, s] > 0 ? rsum[a, s] / cnt[a, s] : 0.0 for a in 1:nb, s in 1:ns]
     n = cnt ./ max.(na, 1)
     bofs = [(s - 1) % nb + 1 for s in 1:ns]
-    LDGroups(L, n, ρ, na, bofs)
+    return LDGroups(L, n, ρ, na, bofs)
 end
 
 """
@@ -106,7 +106,7 @@ end
 
 # per-locus-in-a class vectors: c_s and the background covariance Σ_B (s × s)
 function class_c(G::LDGroups, d::LDDrivers, a)
-    [d.c[G.bofs[s]] * G.n[a, s] / max(G.nb[G.bofs[s]], 1) for s in axes(G.n, 2)]
+    return [d.c[G.bofs[s]] * G.n[a, s] / max(G.nb[G.bofs[s]], 1) for s in axes(G.n, 2)]
 end
 function class_cov(G::LDGroups, d::LDDrivers, a)
     ns = size(G.n, 2)
@@ -116,7 +116,7 @@ function class_cov(G::LDGroups, d::LDDrivers, a)
         fs = G.n[a, s] / max(G.nb[b], 1); ft = G.n[a, t] / max(G.nb[e], 1)
         Σ[s, t] = fs * ft * (d.Cbb[b, e] - (b == e ? d.g[b] : 0.0)) + (s == t ? fs * d.g[b] : 0.0)
     end
-    Σ
+    return Σ
 end
 
 drift_f1(n, N) = (1 - 1 / (2n) + 1 / (2N)) * (1 - 1 / (2N))
@@ -131,8 +131,10 @@ mutable struct LDState
     P::Vector{Matrix{Float64}}
     T::Vector{Vector{Float64}}
 end
-LDState(G::LDGroups) = (nb = size(G.n, 1); ns = size(G.n, 2);
-    LDState([zeros(ns) for _ in 1:nb], [zeros(ns, ns) for _ in 1:nb], [zeros(ns) for _ in 1:nb]))
+LDState(G::LDGroups) = (
+    nb = size(G.n, 1); ns = size(G.n, 2);
+    LDState([zeros(ns) for _ in 1:nb], [zeros(ns, ns) for _ in 1:nb], [zeros(ns) for _ in 1:nb])
+)
 
 """
 One generation of the y (allele–background LD) moments for group a, in place. Selection
@@ -166,7 +168,7 @@ function y_step!(st::LDState, G::LDGroups, d::LDDrivers, a; select = true)
     P .= (fO^2) .* (R .* P .* R')
     P .+= Σ .* (d.V[a] / (2d.N))
     P .+= Σ .* ((d.Vm / 2) * na / G.L / (2d.N))     # mutation: Σ_{l∈a} m_l = (V_m/2)(n_a/L)
-    st
+    return st
 end
 
 """
@@ -192,22 +194,22 @@ function T_step!(T::Vector{Float64}, G::LDGroups, d::LDDrivers, a, K; mode = :de
     else
         error("mode $mode")
     end
-    T
+    return T
 end
 
 """
 Stationary y moments for fixed drivers (β irrelevant: the y recursion has no β term at this
 order): iterate `y_step!` until the change is below `tol` relative.
 """
-function y_stationary!(st::LDState, G::LDGroups, d::LDDrivers; maxit = 20000, tol = 1e-10)
+function y_stationary!(st::LDState, G::LDGroups, d::LDDrivers; maxit = 20000, tol = 1.0e-10)
     for a in axes(G.n, 1)
         for it in 1:maxit
             P0 = copy(st.P[a])
             y_step!(st, G, d, a)
-            maximum(abs, st.P[a] .- P0) <= tol * max(maximum(abs, st.P[a]), 1e-300) && break
+            maximum(abs, st.P[a] .- P0) <= tol * max(maximum(abs, st.P[a]), 1.0e-300) && break
         end
     end
-    st
+    return st
 end
 
 """
@@ -221,5 +223,5 @@ function split_weights(G::LDGroups, a, n)
     for s in 1:ns
         tot[G.bofs[s]] += w[s]
     end
-    [tot[G.bofs[s]] > 0 ? w[s] / tot[G.bofs[s]] : 0.0 for s in 1:ns]
+    return [tot[G.bofs[s]] > 0 ? w[s] / tot[G.bofs[s]] : 0.0 for s in 1:ns]
 end

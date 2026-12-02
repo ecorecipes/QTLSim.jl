@@ -71,20 +71,22 @@ those of two demes. As moments.jl's `DemeCov`, with matrices.
 mutable struct TraitCov
     T::Matrix{Matrix{Float64}}
     R::Matrix{Matrix{Float64}}
-    Q::Array{Matrix{Float64},3}
+    Q::Array{Matrix{Float64}, 3}
     ploidy::Int
     drift::Bool
     ω::Vector{Float64}      # QTLSim.pair_classes(p)
     ρ::Vector{Float64}
     origins::Any            # :exchange, :pool or a k² × k² matrix
-    cache::Dict{Any,Any}    # (M, N, alive) => (P, J)
+    cache::Dict{Any, Any}    # (M, N, alive) => (P, J)
     α2::Vector{Any}         # per deme: loci = :rare_alleles, the per-mutation effect covariance C; 0.0: Gaussian
     clonal::Bool            # QTLSim.hap_clonal: the genome is inherited whole (haploid clones)
     gain::Any               # loci = :rare_local: per deme, the gain matrix Λ (src/local_alleles.jl); nothing otherwise
 end
 
-function TraitCov(p::Params, N::AbstractVector, G::AbstractVector; drift::Bool, origins = :exchange, α2 = 0.0,
-                  localal::Bool = false)
+function TraitCov(
+        p::Params, N::AbstractVector, G::AbstractVector; drift::Bool, origins = :exchange, α2 = 0.0,
+        localal::Bool = false
+    )
     k, n = length(N), p.NoTraits
     ω, ρ = QTLSim.pair_classes(p)
     nc = length(ω)
@@ -97,8 +99,10 @@ function TraitCov(p::Params, N::AbstractVector, G::AbstractVector; drift::Bool, 
     end
     α2s = α2 isa AbstractVector ? Any[a for a in α2] : Any[α2 for _ in 1:k]
     length(α2s) == k || throw(ArgumentError("α2 gives $(length(α2s)) values for $k demes"))
-    TraitCov(T, R, Q, p.Ploidy, drift, ω, ρ, origins, Dict{Any,Any}(), α2s, QTLSim.hap_clonal(p.Ploidy, ρ),
-             localal ? [zeros(n, n) for _ in 1:k] : nothing)
+    return TraitCov(
+        T, R, Q, p.Ploidy, drift, ω, ρ, origins, Dict{Any, Any}(), α2s, QTLSim.hap_clonal(p.Ploidy, ρ),
+        localal ? [zeros(n, n) for _ in 1:k] : nothing
+    )
 end
 
 _nd(c::TraitCov, N) = c.drift ? max(N, 2.0) : Inf
@@ -107,20 +111,28 @@ _setstate!(c::TraitCov, a, st) = (c.T[a, :] = st[1]; c.R[a, :] = st[2]; c.Q[a, a
 _vpop(c::TraitCov, a, N) = sym(QTLSim.hap_vpop(_state(c, a), _nd(c, N), c.ploidy))
 _cmean(c::TraitCov, a, N) = QTLSim.hap_cmean(sum(c.T[a, :]), sum(c.R[a, :]), sum(c.Q[a, a, :]), _nd(c, N), c.ploidy)
 
-function TraitMoments(p::Params; zbar = zeros(p.NoTraits), G = zeros(p.NoTraits, p.NoTraits), erosion = false,
-                      loci::Symbol = :multilocus, cov = :new, idx = 1)
+function TraitMoments(
+        p::Params; zbar = zeros(p.NoTraits), G = zeros(p.NoTraits, p.NoTraits), erosion = false,
+        loci::Symbol = :multilocus, cov = :new, idx = 1
+    )
     n, VE = p.NoTraits, QTLSim.envVar(p)
     Id = Matrix{Float64}(I, n, n)
     loci === :auto && (loci = QTLSim.moments_loci(p))
-    cov === :new && (cov = loci in (:multilocus, :rare_alleles, :rare_local) ?
-                     TraitCov(p, [float(p.PopSize)], [G]; drift = erosion, localal = loci === :rare_local,
-                              α2 = loci in (:rare_alleles, :rare_local) ? QTLSim.mutation_effect_covariance(p) : 0.0) : nothing)
-    TraitMoments(p, 0, collect(Float64, zbar), Matrix{Float64}(G), G + VE * Id, zeros(n), QTLSim.initFitSD(p),
-                 p.PopSize, 1.0, zeros(n), collect(Float64, zbar), Matrix{Float64}(G), collect(Float64, zbar),
-                 Matrix{Float64}(G), false, p.PopSize, p.PopSize, erosion, VE, false, 1.0,
-                 QTLSim.mutational_covariance(p), QTLSim.selection_shape(p), QTLSim.move_direction(p),
-                 cov, zeros(n, n), zeros(n), QTLSim.move_noise_covariance(p), QTLSim.fluct_direction(p), idx,
-                 Float64[], -1, 0.0)
+    cov === :new && (
+        cov = loci in (:multilocus, :rare_alleles, :rare_local) ?
+            TraitCov(
+                p, [float(p.PopSize)], [G]; drift = erosion, localal = loci === :rare_local,
+                α2 = loci in (:rare_alleles, :rare_local) ? QTLSim.mutation_effect_covariance(p) : 0.0
+            ) : nothing
+    )
+    return TraitMoments(
+        p, 0, collect(Float64, zbar), Matrix{Float64}(G), G + VE * Id, zeros(n), QTLSim.initFitSD(p),
+        p.PopSize, 1.0, zeros(n), collect(Float64, zbar), Matrix{Float64}(G), collect(Float64, zbar),
+        Matrix{Float64}(G), false, p.PopSize, p.PopSize, erosion, VE, false, 1.0,
+        QTLSim.mutational_covariance(p), QTLSim.selection_shape(p), QTLSim.move_direction(p),
+        cov, zeros(n, n), zeros(n), QTLSim.move_noise_covariance(p), QTLSim.fluct_direction(p), idx,
+        Float64[], -1, 0.0
+    )
 end
 
 isextinct(m::TraitMoments) = m.extinct
@@ -143,10 +155,10 @@ function trait_moments_optimum!(m::TraitMoments, θ)
             m.θ = m.θ0 .+ (d * t) .* m.u .+ c .* m.f
         else
             m.θ = p.MoveType === :continuous ? m.θ .+ d .* m.u :
-                  m.zbar .+ (p.MoveType === :phenotype ? sqrt(p.PhenotypeVar) : m.ω) * d .* m.u
+                m.zbar .+ (p.MoveType === :phenotype ? sqrt(p.PhenotypeVar) : m.ω) * d .* m.u
         end
     end
-    m
+    return m
 end
 
 function trait_moments_select!(m::TraitMoments; θ = nothing)
@@ -171,7 +183,7 @@ function trait_moments_select!(m::TraitMoments; θ = nothing)
         m.W2bar = FITNESS_PEAK^2 * sqrt(det(Ω) / det(s2)) * exp(-dot(λ, s2 \ λ))
         m.sinv = sym(inv(s))
     end
-    trait_moments_survive!(m)
+    return trait_moments_survive!(m)
 end
 
 # the end of select in the moments of several heritable values, whatever the fitness function:
@@ -184,8 +196,10 @@ function trait_moments_survive!(m::TraitMoments)
     c = m.cov
     if c !== nothing && !p.Drift
         a = m.idx
-        st, B = QTLSim.hap_select(_state(c, a), m.sinv, _nd(c, m.N), c.ω, c.ploidy; α2 = c.α2[a], clonal = c.clonal,
-                                  gain = c.gain === nothing ? nothing : c.gain[a])
+        st, B = QTLSim.hap_select(
+            _state(c, a), m.sinv, _nd(c, m.N), c.ω, c.ploidy; α2 = c.α2[a], clonal = c.clonal,
+            gain = c.gain === nothing ? nothing : c.gain[a]
+        )
         # the deviation of this deme's mean shrinks by I − B, and with it its cross-moments
         for b in axes(c.Q, 1)
             b == a && continue
@@ -197,7 +211,7 @@ function trait_moments_survive!(m::TraitMoments)
         end
         _setstate!(c, a, st)
     end
-    m
+    return m
 end
 
 # as moments_reproduce!: offspring inherit the parents' mean; their G comes from the
@@ -216,7 +230,7 @@ function trait_moments_reproduce!(m::TraitMoments)
     nw = m.weighted ? m.N * m.Wbar : m.nsurv
     m.Noff = p.Demography === :fixed ? K : min(K, R * nw / (1 + (R - 1) * nw / K))
     m.Noff < 1 && (m.extinct = true)
-    m
+    return m
 end
 
 function trait_moments_record!(rec, m::TraitMoments)
@@ -228,7 +242,7 @@ function trait_moments_record!(rec, m::TraitMoments)
     push!(rec.mean_fitness, m.Wbar); push!(rec.sel_diff, m.S[1]); push!(rec.popsize, round(Int, m.N))
     push!(rec.trait_mean, copy(m.zbar)); push!(rec.gmatrix, copy(Gr)); push!(rec.pmatrix, copy(m.P))
     push!(rec.trait_lag, m.θ - m.zbar); push!(rec.trait_sel_diff, copy(m.S))
-    m
+    return m
 end
 
 """
@@ -239,27 +253,28 @@ name: the multivariate Gaussian recursion, `Δz̄ = G (Ω + P)⁻¹ (θ − z̄)
 haplotype moments of the multilocus model (src/multilocus.jl), or with `loci = :aggregate`
 `G' = G − G (Ω + P)⁻¹ G + M`. A second table for the same generators as `moment_images`.
 """
-trait_moment_images(rec = nothing) = Dict{Symbol,Any}(
+trait_moment_images(rec = nothing) = Dict{Symbol, Any}(
     :develop => Operator(:develop, (m, rng) -> (m.P = m.G + m.VE * Matrix{Float64}(I, size(m.G)...); m)),
     :select => Operator(:select, (m, rng) -> trait_moments_select!(m)),
     :reproduce => Operator(:reproduce, (m, rng) -> m.extinct ? m : trait_moments_reproduce!(m)),
     :record => Operator(:record, (m, rng) -> trait_moments_record!(rec, m)),
     :rescale => Operator(:rescale, (m, rng) -> (m.gen == m.p.ChangeFitnessGen && (m.ω = m.p.ChangeFitnessSD); m)),
     :mutate => Operator(:mutate, (m, rng) -> trait_moments_mutate!(m)),
-    :swap => Operator(:swap, (m, rng) -> trait_moments_swap!(m)))
+    :swap => Operator(:swap, (m, rng) -> trait_moments_swap!(m))
+)
 
 function trait_moments_mutate!(m::TraitMoments)
     m.Goff = m.Goff + m.M
     c = m.cov
     c === nothing || _setstate!(c, m.idx, QTLSim.hap_mutate(_state(c, m.idx), m.M, c.ploidy))
-    m
+    return m
 end
 
 function trait_moments_swap!(m::TraitMoments)
     m.zbar = m.zoff; m.G = m.Goff; m.N = m.Noff; m.VE = QTLSim.envVar(m.p); m.gen += 1
     c = m.cov
     c === nothing || m.extinct || (m.G = _vpop(c, m.idx, m.N))
-    m
+    return m
 end
 
 moment_images(::TraitModel, rec = nothing) = trait_moment_images(rec)
@@ -271,8 +286,10 @@ trait_slots(m::TraitMoments) = (m.θ, m.shape, m.M, m.u, m.noise, m.f)
 set_trait_slots!(m::TraitMoments, (θ, shape, M, u, noise, f)) =
     ((m.θ, m.shape, m.M, m.u, m.noise, m.f) = (θ, shape, M, u, noise, f); m)
 derived_slots(::TraitMoments, q::Params, Ω) =
-    (Ω === nothing ? QTLSim.selection_shape(q) : Matrix{Float64}(Ω), QTLSim.mutational_covariance(q),
-     QTLSim.move_direction(q), QTLSim.move_noise_covariance(q), QTLSim.fluct_direction(q))
+    (
+    Ω === nothing ? QTLSim.selection_shape(q) : Matrix{Float64}(Ω), QTLSim.mutational_covariance(q),
+    QTLSim.move_direction(q), QTLSim.move_noise_covariance(q), QTLSim.fluct_direction(q),
+)
 
 # --- several demes ------------------------------------------------------------
 
@@ -322,8 +339,10 @@ function moments_migrate!(s::TraitDemeMoments, demes, rate)
                 c.T[ix[a], j] = sum(P[a, cc] .* T[cc] for cc in 1:k) + κ .* ET[a]
                 c.R[ix[a], j] = sum(P[a, cc] .* R[cc] for cc in 1:k) + κ .* ET[a]
             end
-            Q2 = [alive[a] && alive[b] ? reshape(QJ[:, a + (b - 1) * k], n, n) + κ .* EQ[a, b] : c.Q[ix[a], ix[b], j]
-                  for a in 1:k, b in 1:k]
+            Q2 = [
+                alive[a] && alive[b] ? reshape(QJ[:, a + (b - 1) * k], n, n) + κ .* EQ[a, b] : c.Q[ix[a], ix[b], j]
+                    for a in 1:k, b in 1:k
+            ]
             for a in 1:k, b in 1:k
                 c.Q[ix[a], ix[b], j] = (Q2[a, b] + Q2[b, a]') ./ 2
             end
@@ -336,13 +355,13 @@ function moments_migrate!(s::TraitDemeMoments, demes, rate)
         c === nothing || (ms[a].G = _vpop(c, ms[a].idx, max(ms[a].N, 2.0)))
     end
     c === nothing || c.gain === nothing || set_gain!(c, [m.idx for m in ms], P, alive, [m.sinv * (m.θ - m.zbar) for m in ms])
-    s
+    return s
 end
 
 # the backward matrix and the law of the origins of pairs, as cov_mixing (moments.jl)
 function trait_mixing(c, M, Nv, alive)
     (c === nothing || !c.drift) && (P = migration_mixing(M, Nv, alive); return (P, kron(P, P)))
-    get!(c.cache, (M, Nv, alive)) do
+    return get!(c.cache, (M, Nv, alive)) do
         P = all(alive) ? QTLSim.backward_migration(M, Nv) : migration_mixing(M, Nv, alive)
         J = c.origins === :exchange ? QTLSim.exchange_origins(P, Nv) : c.origins === :pool ? kron(P, P) : c.origins
         size(J) == (length(Nv)^2, length(Nv)^2) ||
@@ -362,28 +381,34 @@ function trait_cov_summary(ms::AbstractVector{TraitMoments})
     within = [_vpop(c, m.idx, N) .* (N / (N - 1)) for (m, N) in zip(ms, Nv)]
     C = [_cmean(c, m.idx, N) for (m, N) in zip(ms, Nv)]
     h = c.ploidy
-    pairs = [a == b ? zero(within[1]) :
-             sym((ms[a].zbar - ms[b].zbar) * (ms[a].zbar - ms[b].zbar)' ./ 2 +
-                 h^2 / 2 .* (C[a] + C[b] - sum(c.Q[ms[a].idx, ms[b].idx, :]) - sum(c.Q[ms[a].idx, ms[b].idx, :])'))
-             for a in 1:k, b in 1:k]
+    pairs = [
+        a == b ? zero(within[1]) :
+            sym(
+                (ms[a].zbar - ms[b].zbar) * (ms[a].zbar - ms[b].zbar)' ./ 2 +
+                h^2 / 2 .* (C[a] + C[b] - sum(c.Q[ms[a].idx, ms[b].idx, :]) - sum(c.Q[ms[a].idx, ms[b].idx, :])')
+            )
+            for a in 1:k, b in 1:k
+    ]
     VW = sum(within) ./ k
     n = size(VW, 1)
     k == 1 && return (; within, pairs, VW, among = zero(VW), between = zero(VW), qst = zeros(n))
     among = sum(pairs) ./ (k * (k - 1))
     between = among - sum(within[a] ./ Nv[a] for a in 1:k) ./ k
     σ2 = (k - 1) / k .* between
-    (; within, pairs, VW, among, between, qst = [σ2[i, i] / (σ2[i, i] + 2VW[i, i]) for i in 1:n])
+    return (; within, pairs, VW, among, between, qst = [σ2[i, i] / (σ2[i, i] + 2VW[i, i]) for i in 1:n])
 end
 
-trait_metapop_records() = (gen = Int[], within = Matrix{Float64}[], var_among = Matrix{Float64}[],
-                           between = Matrix{Float64}[], qst = Vector{Float64}[], pairs = Matrix{Matrix{Float64}}[])
+trait_metapop_records() = (
+    gen = Int[], within = Matrix{Float64}[], var_among = Matrix{Float64}[],
+    between = Matrix{Float64}[], qst = Vector{Float64}[], pairs = Matrix{Matrix{Float64}}[],
+)
 
 function record_trait_metapop!(mp, gen, ms)
     x = trait_cov_summary(ms)
     x === nothing && return mp
     push!(mp.gen, gen); push!(mp.within, x.VW); push!(mp.var_among, x.among); push!(mp.between, x.between)
     push!(mp.qst, x.qst); push!(mp.pairs, x.pairs)
-    mp
+    return mp
 end
 
 # `loci` resolved for the demes `ps` of several traits and the life cycle `cycle`, with the
@@ -394,18 +419,26 @@ end
 function resolve_trait_loci(ps::AbstractVector{Params}, cycle, loci::Symbol; between::Bool = false)
     loci in (:multilocus, :aggregate) && return loci, Any[0.0 for _ in ps]
     fields = (:MutationScalar, :MutationRatePerGamete, :MutCorr, :MutCov)
-    fs = unique([NamedTuple(k => v for (k, v) in pairs(stepparams(g)) if k in fields)
-                 for g in stepsof(cycle) if !(g isa ObExpr) && stepname(g) === :mutate])
+    fs = unique(
+        [
+            NamedTuple(k => v for (k, v) in pairs(stepparams(g)) if k in fields)
+                for g in stepsof(cycle) if !(g isa ObExpr) && stepname(g) === :mutate
+        ]
+    )
     if loci === :auto       # read from the declared closures (src/closures.jl)
         loci = QTLSim.auto_closure(QTLSim.closure_context(ps[1]; ndemes = length(ps), uniform_mutation = length(fs) <= 1, between))
         loci in (:multilocus, :aggregate) && return loci, Any[0.0 for _ in ps]
     end
     if length(fs) > 1
-        throw(ArgumentError("loci = :rare_alleles needs one law of mutation effects per deme; the mutate steps of the " *
-                            "life cycle carry different mutation fields"))
+        throw(
+            ArgumentError(
+                "loci = :rare_alleles needs one law of mutation effects per deme; the mutate steps of the " *
+                    "life cycle carry different mutation fields"
+            )
+        )
     end
     qs = isempty(fs) ? ps : [Params(q; only(fs)...) for q in ps]
-    loci, Any[QTLSim.mutation_effect_covariance(q) for q in qs]
+    return loci, Any[QTLSim.mutation_effect_covariance(q) for q in qs]
 end
 
 """
@@ -439,13 +472,15 @@ the deme mean genotypes (`var_among`), its part beyond sampling (`between`), `Q_
 """
 function run_trait_moments(p::Params; cycle = lifecycle().generation, kw...)
     k = nfactors(dom(cycle))
-    run_trait_moments(fill(p, max(k, 1)); cycle, kw...)
+    return run_trait_moments(fill(p, max(k, 1)); cycle, kw...)
 end
 
-function run_trait_moments(ps::AbstractVector{Params}; cycle = lifecycle().generation, images = Dict{Symbol,Any}(),
-                           zbar = zeros(ps[1].NoTraits), G = zeros(ps[1].NoTraits, ps[1].NoTraits), erosion = false,
-                           optimum = nothing, loci::Symbol = :auto, migration_rate::Union{Real,AbstractMatrix} = 0.0,
-                           between = false, origins::Union{Symbol,AbstractMatrix} = :exchange)
+function run_trait_moments(
+        ps::AbstractVector{Params}; cycle = lifecycle().generation, images = Dict{Symbol, Any}(),
+        zbar = zeros(ps[1].NoTraits), G = zeros(ps[1].NoTraits, ps[1].NoTraits), erosion = false,
+        optimum = nothing, loci::Symbol = :auto, migration_rate::Union{Real, AbstractMatrix} = 0.0,
+        between = false, origins::Union{Symbol, AbstractMatrix} = :exchange
+    )
     k = length(ps)
     foreach(QTLSim.checkparams, ps)
     check_loci(loci, between)
@@ -464,42 +499,64 @@ function run_trait_moments(ps::AbstractVector{Params}; cycle = lifecycle().gener
     all(q -> q.NoTraits == n, ps) || throw(ArgumentError("the demes of a metapopulation have the same number of traits"))
     all(q -> q.NoGenerations == p.NoGenerations, ps) ||
         throw(ArgumentError("the demes of a metapopulation run for the same number of generations"))
-    loci !== :aggregate && any(q -> (q.Ploidy, q.NoQTL, q.RecombPoissonMean, q.CrossoverModel) !=
-                                     (p.Ploidy, p.NoQTL, p.RecombPoissonMean, p.CrossoverModel), ps) &&
+    loci !== :aggregate && any(
+        q -> (q.Ploidy, q.NoQTL, q.RecombPoissonMean, q.CrossoverModel) !=
+            (p.Ploidy, p.NoQTL, p.RecombPoissonMean, p.CrossoverModel), ps
+    ) &&
         throw(ArgumentError("the demes of a metapopulation share Ploidy, NoQTL, RecombPoissonMean and CrossoverModel"))
     zk = zygotes_word(k)
     dom(cycle) == zk && codom(cycle) == zk ||
-        throw(ArgumentError("the moments of $k deme$(k == 1 ? "" : "s") of several traits iterate a life cycle on $k zygote " *
-                            "stage$(k == 1 ? "" : "s"); got $(dom(cycle)) → $(codom(cycle))"))
+        throw(
+        ArgumentError(
+            "the moments of $k deme$(k == 1 ? "" : "s") of several traits iterate a life cycle on $k zygote " *
+                "stage$(k == 1 ? "" : "s"); got $(dom(cycle)) → $(codom(cycle))"
+        )
+    )
     if optimum !== nothing          # a given optimum per generation, optimum[t + 1], replaces the move
         k == 1 || throw(ArgumentError("a given optimum sequence is for one deme"))
         length(optimum) >= p.NoGenerations ||
             throw(ArgumentError("optimum gives $(length(optimum)) generations; NoGenerations is $(p.NoGenerations)"))
         if p.ReactionNorm        # the optimum of the one phenotype, a number per generation
             all(θ -> θ isa Real, optimum) || throw(ArgumentError("with ReactionNorm each optimum is a number, that of the phenotype"))
-            images = merge(Dict{Any,Any}(:select => Operator(:select, (m, rng) -> norm_moments_select!(m; θ = optimum[m.gen + 1]))),
-                           Dict{Any,Any}(images))
+            images = merge(
+                Dict{Any, Any}(:select => Operator(:select, (m, rng) -> norm_moments_select!(m; θ = optimum[m.gen + 1]))),
+                Dict{Any, Any}(images)
+            )
         else
-        all(θ -> length(θ) == n, optimum) || throw(ArgumentError("each optimum is a vector of $n traits"))
-        images = merge(Dict{Any,Any}(:select => Operator(:select, (m, rng) -> trait_moments_select!(m; θ = optimum[m.gen + 1]))),
-                       Dict{Any,Any}(images))
+            all(θ -> length(θ) == n, optimum) || throw(ArgumentError("each optimum is a vector of $n traits"))
+            images = merge(
+                Dict{Any, Any}(:select => Operator(:select, (m, rng) -> trait_moments_select!(m; θ = optimum[m.gen + 1]))),
+                Dict{Any, Any}(images)
+            )
         end
     end
     rec = merge(records(), QTLSim.trait_records())
-    k > 1 && (rec = merge((gen = rec.gen, deme = Int[]), Base.structdiff(rec, NamedTuple{(:gen,)}), (demeof = IdDict{TraitMoments,Int}(),)))
+    k > 1 && (rec = merge((gen = rec.gen, deme = Int[]), Base.structdiff(rec, NamedTuple{(:gen,)}), (demeof = IdDict{TraitMoments, Int}(),)))
     # the model of n traits lowers with its own table; called with one trait, the same table runs 1×1 matrices
     model = model_of(p)
-    step = demeop(lower(cycle, :moments; images = model isa OneTraitModel ? merge(trait_moment_images(rec), Dict{Any,Any}(images)) : images,
-                        record = rec, model, migration_rate))
+    step = demeop(
+        lower(
+            cycle, :moments; images = model isa OneTraitModel ? merge(trait_moment_images(rec), Dict{Any, Any}(images)) : images,
+            record = rec, model, migration_rate
+        )
+    )
     perdeme(x, name) = x isa AbstractVector && !(x isa AbstractVector{<:Real}) ?
         (length(x) == k ? x : throw(ArgumentError("$name gives $(length(x)) values for $k demes"))) : fill(x, k)
     zs, Gs = perdeme(zbar, "zbar"), perdeme(G, "G")
     drift = between || erosion
-    cov = loci === :aggregate ? nothing : TraitCov(p, [float(q.PopSize) for q in ps], Gs; drift, origins, α2,
-                                                            localal = loci === :rare_local)
-    s = TraitDemeMoments([TraitMoments(q; zbar = z, G = g, erosion, loci, cov, idx = i)
-                          for (i, (q, z, g)) in enumerate(zip(ps, zs, Gs))])
-    k > 1 && for (i, m) in enumerate(s.demes); rec.demeof[m] = i; end
+    cov = loci === :aggregate ? nothing : TraitCov(
+            p, [float(q.PopSize) for q in ps], Gs; drift, origins, α2,
+            localal = loci === :rare_local
+        )
+    s = TraitDemeMoments(
+        [
+            TraitMoments(q; zbar = z, G = g, erosion, loci, cov, idx = i)
+                for (i, (q, z, g)) in enumerate(zip(ps, zs, Gs))
+        ]
+    )
+    k > 1 && for (i, m) in enumerate(s.demes)
+        rec.demeof[m] = i
+    end
     mp = trait_metapop_records()
     d = collect(1:k)
     extinct_gen = fill(-1, k)
@@ -516,6 +573,6 @@ function run_trait_moments(ps::AbstractVector{Params}; cycle = lifecycle().gener
         gen = max(gen + 1, maximum(m.gen for m in s.demes if !m.extinct))
     end
     out = k == 1 ? (extinct = isextinct(s), extinct_gen = extinct_gen[1], rec...) :
-                   (extinct = isextinct(s), extinct_gen, Base.structdiff(rec, NamedTuple{(:demeof,)})...)
-    between ? (out..., metapop = mp) : out
+        (extinct = isextinct(s), extinct_gen, Base.structdiff(rec, NamedTuple{(:demeof,)})...)
+    return between ? (out..., metapop = mp) : out
 end

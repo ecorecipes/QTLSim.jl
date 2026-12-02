@@ -39,8 +39,10 @@ function kinship_matrix(p1::AbstractVector{<:Integer}, p2::AbstractVector{<:Inte
     return _tabular_kinship(p1, p2)
 end
 
-function kinship_matrix(ped::Pedigree;
-                        individuals::Union{Nothing,AbstractVector{<:Integer}}=nothing)
+function kinship_matrix(
+        ped::Pedigree;
+        individuals::Union{Nothing, AbstractVector{<:Integer}} = nothing
+    )
     Φ = _tabular_kinship(ped.ind_p1, ped.ind_p2)
     individuals === nothing && return Φ
     inds = Int.(individuals)
@@ -76,7 +78,7 @@ function _block_kinship_matrix(w::World)
     return Φ
 end
 
-function _ibs_kinship_phased(H::AbstractArray{<:Real,3}, N::Int)
+function _ibs_kinship_phased(H::AbstractArray{<:Real, 3}, N::Int)
     L, P, _ = size(H)
     P == 2 || throw(ArgumentError("phased kinship requires diploid array (Ploidy == 2)"))
     Φ = zeros(Float64, N, N)
@@ -147,7 +149,7 @@ function _ibs_kinship_dosage(M::AbstractMatrix{<:Real})
     return Φ
 end
 
-function kinship_matrix(H::AbstractArray{<:Real,3}; method::Symbol=:ibs, N::Int=size(H, 3))
+function kinship_matrix(H::AbstractArray{<:Real, 3}; method::Symbol = :ibs, N::Int = size(H, 3))
     if method === :ibs || method === :molecular
         return _ibs_kinship_phased(H, N)
     elseif method === :vanraden
@@ -162,7 +164,7 @@ function kinship_matrix(H::AbstractArray{<:Real,3}; method::Symbol=:ibs, N::Int=
     end
 end
 
-function kinship_matrix(M::AbstractMatrix{<:Real}; method::Symbol=:vanraden)
+function kinship_matrix(M::AbstractMatrix{<:Real}; method::Symbol = :vanraden)
     if method === :vanraden
         return _vanraden_kinship_dosage(M)
     elseif method === :ibs || method === :molecular
@@ -172,24 +174,27 @@ function kinship_matrix(M::AbstractMatrix{<:Real}; method::Symbol=:vanraden)
     end
 end
 
-function kinship_matrix(st::DeleteriousLoadState; method::Symbol=:ibs)
-    return kinship_matrix(st.hap; method, N=st.N)
+function kinship_matrix(st::DeleteriousLoadState; method::Symbol = :ibs)
+    return kinship_matrix(st.hap; method, N = st.N)
 end
 
-function kinship_matrix(w::World; method::Symbol=:auto)
+function kinship_matrix(w::World; method::Symbol = :auto)
     w.p.Ploidy == 2 ||
         throw(ArgumentError("kinship_matrix requires diploid World (Ploidy == 2)"))
     eff = method === :auto ? (w.anc !== nothing ? :pedigree : :blocks) : method
     if eff === :pedigree
         w.anc === nothing &&
             throw(ArgumentError("method = :pedigree requires a recorded pedigree (call record_pedigree! first)"))
-        return kinship_matrix(w.anc.ped; individuals=w.anc.inds[1:w.N])
+        return kinship_matrix(w.anc.ped; individuals = w.anc.inds[1:w.N])
     elseif eff === :blocks || eff === :ibd
         return _block_kinship_matrix(w)
     elseif eff === :molecular || eff === :ibs
         w.p.NoTraits == 1 ||
             throw(ArgumentError("molecular kinship on World currently supports NoTraits == 1"))
-        return _ibs_kinship_phased(genomes(w), w.N)
+        G = genomes(w)
+        G isa Array{Float64, 3} ||
+            throw(ArgumentError("molecular kinship on World currently supports NoTraits == 1"))
+        return _ibs_kinship_phased(G, w.N)
     else
         throw(ArgumentError("method must be :auto, :pedigree, :blocks, :ibd, :molecular, or :ibs; got :$method"))
     end
@@ -205,7 +210,7 @@ Compute Ballou & Lacy (1995) individual mean kinships ``\\text{mk}_i`` from kins
 ``\\text{mk}_i = \\frac{1}{N} \\sum_{j=1}^N \\Phi_{ij}``; with `include_self = false`,
 excludes ``j = i``.
 """
-function mean_kinship(K::AbstractMatrix{<:Real}; include_self::Bool=true)
+function mean_kinship(K::AbstractMatrix{<:Real}; include_self::Bool = true)
     N, M = size(K)
     N == M || throw(DimensionMismatch("kinship matrix must be square, got ($N, $M)"))
     N == 0 && return Float64[]
@@ -234,13 +239,15 @@ function mean_kinship(K::AbstractMatrix{<:Real}; include_self::Bool=true)
     return mk
 end
 
-function mean_kinship(w::World; method::Symbol=:auto, include_self::Bool=true)
+function mean_kinship(w::World; method::Symbol = :auto, include_self::Bool = true)
     return mean_kinship(kinship_matrix(w; method); include_self)
 end
 
-function mean_kinship(ped::Pedigree;
-                      individuals::Union{Nothing,AbstractVector{<:Integer}}=nothing,
-                      include_self::Bool=true)
+function mean_kinship(
+        ped::Pedigree;
+        individuals::Union{Nothing, AbstractVector{<:Integer}} = nothing,
+        include_self::Bool = true
+    )
     return mean_kinship(kinship_matrix(ped; individuals); include_self)
 end
 
@@ -303,7 +310,7 @@ function _hungarian_min_weight(C::Matrix{Float64})
         end
     end
 
-    pairs = Tuple{Int,Int}[]
+    pairs = Tuple{Int, Int}[]
     @inbounds for j in 2:(nc + 1)
         if p[j] > 0
             r = p[j]
@@ -328,13 +335,13 @@ versus expected kinship under random mating without selfing, inbreeding avoidanc
 individual mean kinships, and per-individual mating contribution counts.
 """
 struct MinimumKinshipPairing
-    pairs::Vector{Tuple{Int,Int}}
+    pairs::Vector{Tuple{Int, Int}}
     pair_kinships::Vector{Float64}
     mean_pair_kinship::Float64
     random_expected_kinship::Float64
     inbreeding_avoidance::Float64
     mean_kinships::Vector{Float64}
-    contributions::Dict{Int,Int}
+    contributions::Dict{Int, Int}
 end
 
 """
@@ -363,12 +370,14 @@ offspring inbreeding ``\\Phi_{ij}`` while balancing parental contributions (Ball
   plus 2-opt swap refinement for unsexed matching) or `:greedy` (Ballou & Lacy MK-ordered
   greedy matching).
 """
-function minimum_kinship_pairing(K::AbstractMatrix{<:Real};
-                                 candidates::AbstractVector{<:Integer}=1:size(K, 1),
-                                 n_pairs::Union{Nothing,Integer}=nothing,
-                                 sexes::Union{Nothing,AbstractVector}=nothing,
-                                 max_kinship::Real=Inf, max_matings::Integer=1,
-                                 algorithm::Symbol=:optimal)
+function minimum_kinship_pairing(
+        K::AbstractMatrix{<:Real};
+        candidates::AbstractVector{<:Integer} = 1:size(K, 1),
+        n_pairs::Union{Nothing, Integer} = nothing,
+        sexes::Union{Nothing, AbstractVector} = nothing,
+        max_kinship::Real = Inf, max_matings::Integer = 1,
+        algorithm::Symbol = :optimal
+    )
     N, M = size(K)
     N == M || throw(DimensionMismatch("kinship matrix must be square, got ($N, $M)"))
     algorithm in (:optimal, :greedy) ||
@@ -380,12 +389,14 @@ function minimum_kinship_pairing(K::AbstractMatrix{<:Real};
 
     cands = unique(Int.(candidates))
     all(i -> 1 <= i <= N, cands) ||
-        throw(BoundsError(K, (maximum(cands; init=1), 1)))
-    mk_all = mean_kinship(K; include_self=true)
+        throw(BoundsError(K, (maximum(cands; init = 1), 1)))
+    mk_all = mean_kinship(K; include_self = true)
     nc = length(cands)
     if nc < 2
-        return MinimumKinshipPairing(Tuple{Int,Int}[], Float64[], NaN, NaN, 0.0, mk_all,
-                                     Dict{Int,Int}())
+        return MinimumKinshipPairing(
+            Tuple{Int, Int}[], Float64[], NaN, NaN, 0.0, mk_all,
+            Dict{Int, Int}()
+        )
     end
 
     # Expected kinship under random non-selfing mating among eligible candidates
@@ -405,8 +416,10 @@ function minimum_kinship_pairing(K::AbstractMatrix{<:Real};
         length(sex_vals) <= 2 ||
             throw(ArgumentError("sexes must have at most two distinct labels among candidates, got $(length(sex_vals))"))
         if length(sex_vals) < 2
-            return MinimumKinshipPairing(Tuple{Int,Int}[], Float64[], NaN, NaN, 0.0, mk_all,
-                                         Dict{Int,Int}())
+            return MinimumKinshipPairing(
+                Tuple{Int, Int}[], Float64[], NaN, NaN, 0.0, mk_all,
+                Dict{Int, Int}()
+            )
         end
         g1 = Int[i for i in cands if sexes[i] == sex_vals[1]]
         g2 = Int[i for i in cands if sexes[i] == sex_vals[2]]
@@ -417,42 +430,42 @@ function minimum_kinship_pairing(K::AbstractMatrix{<:Real};
         rand_k = s_k / (length(g1) * length(g2))
     end
 
-    pairs = Tuple{Int,Int}[]
-    contrib = Dict{Int,Int}(i => 0 for i in cands)
+    pairs = Tuple{Int, Int}[]
+    contrib = Dict{Int, Int}(i => 0 for i in cands)
 
     if sexes !== nothing
         sex_vals = unique(sexes[cands])
         g1 = Int[i for i in cands if sexes[i] == sex_vals[1]]
         g2 = Int[i for i in cands if sexes[i] == sex_vals[2]]
         # Order each sex by ascending mean kinship for priority & tie-breaking
-        sort!(g1; by=i -> mk_all[i])
-        sort!(g2; by=i -> mk_all[i])
+        sort!(g1; by = i -> mk_all[i])
+        sort!(g2; by = i -> mk_all[i])
         max_cap = min(length(g1) * mm, length(g2) * mm)
         target = n_pairs === nothing ? min(length(g1), length(g2)) :
-                 min(Int(n_pairs), max_cap)
+            min(Int(n_pairs), max_cap)
         target >= 0 || throw(ArgumentError("n_pairs must be >= 0, got $n_pairs"))
 
         if algorithm === :optimal && mm == 1 && target > 0
             # Choose the lowest-MK subset of size `target` from larger sex if needed,
             # or run exact Hungarian on full g1 × g2 and keep lowest-kinship pairs.
-            big_penalty = 1e6
+            big_penalty = 1.0e6
             n1, n2 = length(g1), length(g2)
             C = Matrix{Float64}(undef, n1, n2)
             @inbounds for a in 1:n1, b in 1:n2
                 kval = Float64(K[g1[a], g2[b]])
                 # Small tie-breaker favouring lower-mean-kinship individuals
                 C[a, b] = kval <= mk_lim ?
-                          (kval + 1e-9 * (mk_all[g1[a]] + mk_all[g2[b]])) : big_penalty
+                    (kval + 1.0e-9 * (mk_all[g1[a]] + mk_all[g2[b]])) : big_penalty
             end
             raw = _hungarian_min_weight(C)
-            scored = Tuple{Float64,Int,Int}[]
+            scored = Tuple{Float64, Int, Int}[]
             for (a, b) in raw
                 kval = Float64(K[g1[a], g2[b]])
                 if kval <= mk_lim
                     push!(scored, (kval, g1[a], g2[b]))
                 end
             end
-            sort!(scored; by=x -> (x[1], mk_all[x[2]] + mk_all[x[3]]))
+            sort!(scored; by = x -> (x[1], mk_all[x[2]] + mk_all[x[3]]))
             for idx in 1:min(target, length(scored))
                 _, i, j = scored[idx]
                 push!(pairs, (i, j))
@@ -505,7 +518,7 @@ function minimum_kinship_pairing(K::AbstractMatrix{<:Real};
         target >= 0 || throw(ArgumentError("n_pairs must be >= 0, got $n_pairs"))
 
         # Greedy Ballou & Lacy MK-ordered matching with contribution balancing
-        ord = sort(cands; by=i -> mk_all[i])
+        ord = sort(cands; by = i -> mk_all[i])
         while length(pairs) < target
             best_i = 0
             best_key = (typemax(Int), Inf)
@@ -558,7 +571,7 @@ function minimum_kinship_pairing(K::AbstractMatrix{<:Real};
                     # Option 1: (i, u) + (j, v)
                     if i != u && j != v
                         k1, k2 = Float64(K[i, u]), Float64(K[j, v])
-                        if k1 <= mk_lim && k2 <= mk_lim && (k1 + k2) < cur_cost - 1e-12
+                        if k1 <= mk_lim && k2 <= mk_lim && (k1 + k2) < cur_cost - 1.0e-12
                             pairs[a] = (i, u)
                             pairs[b] = (j, v)
                             improved = true
@@ -568,7 +581,7 @@ function minimum_kinship_pairing(K::AbstractMatrix{<:Real};
                     # Option 2: (i, v) + (j, u)
                     if i != v && j != u
                         k1, k2 = Float64(K[i, v]), Float64(K[j, u])
-                        if k1 <= mk_lim && k2 <= mk_lim && (k1 + k2) < cur_cost - 1e-12
+                        if k1 <= mk_lim && k2 <= mk_lim && (k1 + k2) < cur_cost - 1.0e-12
                             pairs[a] = (i, v)
                             pairs[b] = (j, u)
                             improved = true
@@ -580,7 +593,7 @@ function minimum_kinship_pairing(K::AbstractMatrix{<:Real};
     end
 
     # Recompute exact contributions from final pairs (excluding retired placeholders)
-    final_contrib = Dict{Int,Int}()
+    final_contrib = Dict{Int, Int}()
     for (i, j) in pairs
         final_contrib[i] = get(final_contrib, i, 0) + 1
         final_contrib[j] = get(final_contrib, j, 0) + 1
@@ -588,11 +601,13 @@ function minimum_kinship_pairing(K::AbstractMatrix{<:Real};
     pk = Float64[Float64(K[i, j]) for (i, j) in pairs]
     mean_pk = isempty(pk) ? NaN : mean(pk)
     avoidance = (isfinite(rand_k) && isfinite(mean_pk)) ? (rand_k - mean_pk) : 0.0
-    return MinimumKinshipPairing(pairs, pk, mean_pk, rand_k, avoidance, mk_all,
-                                 final_contrib)
+    return MinimumKinshipPairing(
+        pairs, pk, mean_pk, rand_k, avoidance, mk_all,
+        final_contrib
+    )
 end
 
-function minimum_kinship_pairing(w::World; method::Symbol=:auto, kwargs...)
+function minimum_kinship_pairing(w::World; method::Symbol = :auto, kwargs...)
     K = kinship_matrix(w; method)
     return minimum_kinship_pairing(K; kwargs...)
 end
@@ -618,33 +633,43 @@ When `load::DeleteriousLoadState` is supplied, its deleterious haplotypes segreg
 synchronously from the exact same parent pairs `(p1, p2)`. Set `mutate = true` and/or
 `swap = true` to also mutate and swap buffers in one step.
 """
-function breed_minimum_kinship!(w::World, rng::AbstractRNG;
-                                kinship::Union{Nothing,AbstractMatrix{<:Real}}=nothing,
-                                method::Symbol=:auto,
-                                sexes::Union{Nothing,AbstractVector}=nothing,
-                                max_kinship::Real=Inf, max_matings::Integer=1,
-                                algorithm::Symbol=:optimal,
-                                n_offspring::Union{Nothing,Integer}=nothing,
-                                load::Union{Nothing,DeleteriousLoadState}=nothing,
-                                mutate::Bool=false, swap::Bool=false)
+function breed_minimum_kinship!(
+        w::World, rng::AbstractRNG;
+        kinship::Union{Nothing, AbstractMatrix{<:Real}} = nothing,
+        method::Symbol = :auto,
+        sexes::Union{Nothing, AbstractVector} = nothing,
+        max_kinship::Real = Inf, max_matings::Integer = 1,
+        algorithm::Symbol = :optimal,
+        n_offspring::Union{Nothing, Integer} = nothing,
+        load::Union{Nothing, DeleteriousLoadState} = nothing,
+        mutate::Bool = false, swap::Bool = false
+    )
     p = w.p
     p.Ploidy == 2 ||
         throw(ArgumentError("breed_minimum_kinship! requires diploid World (Ploidy == 2)"))
     cands = isempty(w.survivors) ? collect(1:w.N) : copy(w.survivors)
-    length(cands) >= 2 || (w.extinct=true;
-     return (; world=w,
-             pairing=MinimumKinshipPairing(Tuple{Int,Int}[],
-                                           Float64[], NaN, NaN, 0.0,
-                                           Float64[],
-                                           Dict{Int,Int}()),
-             parents=Tuple{Int,Int}[]))
+    length(cands) >= 2 || (
+        w.extinct = true;
+        return (;
+            world = w,
+            pairing = MinimumKinshipPairing(
+                Tuple{Int, Int}[],
+                Float64[], NaN, NaN, 0.0,
+                Float64[],
+                Dict{Int, Int}()
+            ),
+            parents = Tuple{Int, Int}[],
+        )
+    )
 
     K = kinship === nothing ? kinship_matrix(w; method) : kinship
-    pairing = minimum_kinship_pairing(K; candidates=cands, sexes, max_kinship, max_matings,
-                                      algorithm)
+    pairing = minimum_kinship_pairing(
+        K; candidates = cands, sexes, max_kinship, max_matings,
+        algorithm
+    )
     if isempty(pairing.pairs)
         w.extinct = true
-        return (; world=w, pairing, parents=Tuple{Int,Int}[])
+        return (; world = w, pairing, parents = Tuple{Int, Int}[])
     end
 
     n = if n_offspring !== nothing
@@ -655,7 +680,7 @@ function breed_minimum_kinship!(w::World, rng::AbstractRNG;
     w.Noff = n
     if n == 0
         w.extinct = true
-        return (; world=w, pairing, parents=Tuple{Int,Int}[])
+        return (; world = w, pairing, parents = Tuple{Int, Int}[])
     end
 
     esd = envsd(p)
@@ -664,7 +689,7 @@ function breed_minimum_kinship!(w::World, rng::AbstractRNG;
     np = length(pairing.pairs)
     # Shuffle pair order for remainder offspring so contribution balancing is unbiased
     order = randperm(rng, np)
-    parents = Vector{Tuple{Int,Int}}(undef, n)
+    parents = Vector{Tuple{Int, Int}}(undef, n)
     @inbounds for j in 1:n
         p1, p2 = pairing.pairs[order[mod1(j, np)]]
         parents[j] = (p1, p2)
@@ -675,7 +700,7 @@ function breed_minimum_kinship!(w::World, rng::AbstractRNG;
     end
 
     if load !== nothing
-        reproduce_load!(load, parents, rng; mutate=mutate)
+        reproduce_load!(load, parents, rng; mutate = mutate)
     end
     if mutate
         mutate!(w, rng)
@@ -683,5 +708,5 @@ function breed_minimum_kinship!(w::World, rng::AbstractRNG;
     if swap
         swapbuffers!(w)
     end
-    return (; world=w, pairing, parents)
+    return (; world = w, pairing, parents)
 end

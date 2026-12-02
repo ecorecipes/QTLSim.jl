@@ -42,8 +42,8 @@ const rng = Xoshiro(20261118)
 # expectations of products of sample means under M iid draws (as check_linked_source.jl)
 
 const NV = 3
-const Mon = NTuple{NV,Int}
-const Poly = Dict{Vector{Mon},Any}
+const Mon = NTuple{NV, Int}
+const Poly = Dict{Vector{Mon}, Any}
 Amon(e::Mon) = Poly([e] => 1)
 pone() = Poly(Mon[] => 1)
 function padd(p::Poly, q::Poly, c = 1)
@@ -51,7 +51,7 @@ function padd(p::Poly, q::Poly, c = 1)
     for (k, v) in q
         r[k] = get(r, k, 0) + c * v
     end
-    r
+    return r
 end
 function pmul(p::Poly, q::Poly)
     r = Poly()
@@ -59,7 +59,7 @@ function pmul(p::Poly, q::Poly)
         k = sort(vcat(k1, k2))
         r[k] = get(r, k, 0) + v1 * v2
     end
-    r
+    return r
 end
 ppow(p, n) = n == 0 ? pone() : pmul(p, ppow(p, n - 1))
 pscale(p, c) = Poly(k => c * v for (k, v) in p)
@@ -74,7 +74,7 @@ function central(e::Mon)
         end
         acc = padd(acc, term)
     end
-    acc
+    return acc
 end
 function setpartitions(n)
     n == 0 && return [Vector{Vector{Int}}()]
@@ -85,9 +85,9 @@ function setpartitions(n)
         end
         q = deepcopy(p); push!(q, [n]); push!(out, q)
     end
-    out
+    return out
 end
-falling(M, r) = prod((M - i for i in 0:r-1); init = 1)
+falling(M, r) = prod((M - i for i in 0:(r - 1)); init = 1)
 function expect(p::Poly, M, μ)
     tot = 0
     for (fac, c) in p
@@ -102,7 +102,7 @@ function expect(p::Poly, M, μ)
         end
         tot += c * s
     end
-    tot
+    return tot
 end
 
 # ---------------------------------------------------------------------------------------
@@ -125,7 +125,7 @@ function kap(w, vs...)
         end
         tot += term
     end
-    tot
+    return tot
 end
 Hof(w, A, B, X) = cm(w, A, B, X, X) - cm(w, A, B) * cm(w, X, X)
 
@@ -136,7 +136,7 @@ function randpop(n; bial = true)
     X = bial ? [rand(rng, Bool) ? a : zero(a) for _ in 1:n] : [randq() for _ in 1:n]
     allequal(X) && (X[1] = X[1] == 0 ? a : zero(a))
     w = [Rational{BigInt}(rand(rng, 1:6)) for _ in 1:n]
-    (; w, A, R, B = A .+ R, X)
+    return (; w, A, R, B = A .+ R, X)
 end
 
 function main()
@@ -153,8 +153,10 @@ function main()
         h = h0 .- wmean(P.w, h0)
         wε = P.w .* (1 .+ ε .* h)
         A, B, X = P.A, P.B, P.X
-        stat(w) = (y = cm(w, A, X), T = cm(w, A, X, X), J = cm(w, A, B, X), H = Hof(w, A, B, X),
-                   K = Hof(w, A, B, X) - 2cm(w, A, X) * cm(w, B, X), yY = cm(w, A, X) * cm(w, B, X))
+        stat(w) = (
+            y = cm(w, A, X), T = cm(w, A, X, X), J = cm(w, A, B, X), H = Hof(w, A, B, X),
+            K = Hof(w, A, B, X) - 2cm(w, A, X) * cm(w, B, X), yY = cm(w, A, X) * cm(w, B, X),
+        )
         Sε = stat(wε)
         der(e) = simp(Symbolics.substitute(Symbolics.expand_derivatives(Differential(ε)(e)), Dict(ε => 0)))
         w = P.w
@@ -225,8 +227,10 @@ function main()
         check("trial $trial: dH_A/dε = w J_A − 2Y(T_A + J_A) + s κ(A,B,B,X)  (†)", iszero_sym(der(Hε) - (wl * J - 2Y * (T + J) + s * κABBX)))
         check("trial $trial: (the form without −2Y T_A is wrong)", !iszero_sym(der(Hε) - (wl * J - 2Y * J + s * κABBX)))
         check("trial $trial: ds/dε = −2(v + Y)", iszero_sym(der(sε) - (-2(v + Y))))
-        check("trial $trial: dT_A/dε = K_A + K3_A; dy_A/dε = T_A + J_A", iszero_sym(der(cm(wε, A, X, X)) - (K + K3)) &&
-                                                                       iszero_sym(der(cm(wε, A, X)) - (T + J)))
+        check(
+            "trial $trial: dT_A/dε = K_A + K3_A; dy_A/dε = T_A + J_A", iszero_sym(der(cm(wε, A, X, X)) - (K + K3)) &&
+                iszero_sym(der(cm(wε, A, X)) - (T + J))
+        )
         check("trial $trial: dJ_A/dε = K_A + κ(A,B,B,X)", iszero_sym(der(cm(wε, A, B, X)) - (K + κABBX)))
         Kε = Hof(wε, A, B, X) - 2cm(wε, A, X) * cm(wε, B, X)
         check("trial $trial: dK_A/dε = κ₅(A,B,X,X,G)", iszero_sym(der(Kε) - kap(w, A, B, X, X, G)))
@@ -267,17 +271,19 @@ function main()
     # ===================================================================================
     say("\n(g) iid sampling of M: E[T̂_A ŷ_B]")
     @variables M ε2
-    μs = Dict{Mon,Any}()
+    μs = Dict{Mon, Any}()
     μ(e) = sum(e) == 0 ? 1 : sum(e) == 1 ? 0 : get!(μs, e) do
-        Symbolics.variable(Symbol("μ", join(e)))
+            Symbolics.variable(Symbol("μ", join(e)))
     end
     TA_ = central((1, 0, 2)); yB_ = central((0, 1, 1))
     ETy = expect(pmul(TA_, yB_), M, μ)
     lead(e) = simp(Symbolics.substitute(e, Dict(M => 1 / ε2)))
     Tm = μ((1, 0, 2)); yBm = μ((0, 1, 1)); yAm = μ((1, 0, 1)); TBm = μ((0, 1, 2)); vm = μ((0, 0, 2))
     want = -5Tm * yBm - 2yAm * TBm + μ((1, 1, 3)) - vm * μ((1, 1, 1))
-    check("E[T̂_A ŷ_B] = T_A y_B + [−5T_Ay_B − 2y_AT_B + μ(A,B,X³) − vμ(A,B,X)]/M + O(1/M²)",
-          iszero_sym(coeffj(lead(ETy), ε2, 0) - Tm * yBm) && iszero_sym(coeffj(lead(ETy), ε2, 1) - want))
+    check(
+        "E[T̂_A ŷ_B] = T_A y_B + [−5T_Ay_B − 2y_AT_B + μ(A,B,X³) − vμ(A,B,X)]/M + O(1/M²)",
+        iszero_sym(coeffj(lead(ETy), ε2, 0) - Tm * yBm) && iszero_sym(coeffj(lead(ETy), ε2, 1) - want)
+    )
     # biallelic seed (exact rational populations)
     okseed = true
     for trial in 1:3
@@ -291,12 +297,16 @@ function main()
     # ===================================================================================
     say("\n(h) spot checks of validate/linked_dir_theory.jl")
     dd = dir_drivers([2.0, 0.0], [1.0, 0.0], [0.6, 0.0], [0.8, 0.0])
-    check("dir_drivers: ⟨w⟩ = Σκ4/Σv, ⟨s²⟩ = Σ(κ3²/v)/Σv, h = Σv²/(Σv)² (empty group 0)",
-          dd.w ≈ [0.3, 0.0] && dd.s2 ≈ [0.4, 0.0] && dd.h ≈ [0.25, 0.0])
+    check(
+        "dir_drivers: ⟨w⟩ = Σκ4/Σv, ⟨s²⟩ = Σ(κ3²/v)/Σv, h = Σv²/(Σv)² (empty group 0)",
+        dd.w ≈ [0.3, 0.0] && dd.s2 ≈ [0.4, 0.0] && dd.h ≈ [0.25, 0.0]
+    )
     check("k3_source = ⟨w⟩_l m", k3_source([1.0, -2.0], dd, 1) ≈ [0.3, -0.6])
     G2 = LDGroups(20, [3.0 2.0; 3.0 2.0], [0.01 0.2; 0.01 0.2], [10, 10], [1, 2])
-    d = LDDrivers(β = 0.7, Sc = 5.0, dS = 0.0, n = 400.0, N = 1000.0, Vm = 0.0, V = [2.0, 1.0], V2 = [1.0, 0.3],
-                  k3 = [0.05, -0.02], g = [2.0, 1.0], c = [0.3, 0.2], Cbb = [2.5 0.1; 0.1 1.2])
+    d = LDDrivers(
+        β = 0.7, Sc = 5.0, dS = 0.0, n = 400.0, N = 1000.0, Vm = 0.0, V = [2.0, 1.0], V2 = [1.0, 0.3],
+        k3 = [0.05, -0.02], g = [2.0, 1.0], c = [0.3, 0.2], Cbb = [2.5 0.1; 0.1 1.2]
+    )
     QT0 = [0.01 0.002; -0.003 0.004]; QT = copy(QT0)
     P = [0.2 0.05; 0.05 0.1]; m = [-0.1, -0.05]; Ks = [-0.3, -0.1]
     qt_step!(QT, P, m, Ks, G2, d, dd, 1)
@@ -311,7 +321,7 @@ function main()
     inc = qt_increments(QT, [0.1, 0.2], d)
     check("qt_increments: δP = β(Q + Qᵀ), δH = 2δP, δm = β T̄", inc.δP ≈ 0.7 .* (QT .+ QT') && inc.δH ≈ 2 .* inc.δP && inc.δm ≈ [0.07, 0.14])
 
-    finish(LOG, t0)
+    return finish(LOG, t0)
 end
 
 runmain(main, @__FILE__)

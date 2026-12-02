@@ -38,13 +38,15 @@ image_arity(x::DemeOp) = x.n
 image_arity(x::EidosCode) = 1
 image_arity(x::EidosMeta) = x.n
 image_arity(x) = nothing
-image_callable(x::Operator) = hasmethod(x.act, Tuple{Any,Any})
-image_callable(x::DemeOp) = hasmethod(x.act, Tuple{Any,Any,Any})
+image_callable(x::Operator) = hasmethod(x.act, Tuple{Any, Any})
+image_callable(x::DemeOp) = hasmethod(x.act, Tuple{Any, Any, Any})
 image_callable(x::EidosMeta) = hasmethod(x.emit, Tuple{Any})
 image_callable(x) = true
 
-const IMAGE_TYPES = Dict(:kernel => Union{Operator,DemeOp}, :moments => Union{Operator,DemeOp},
-                         :eidos => Union{EidosCode,EidosMeta})
+const IMAGE_TYPES = Dict(
+    :kernel => Union{Operator, DemeOp}, :moments => Union{Operator, DemeOp},
+    :eidos => Union{EidosCode, EidosMeta}
+)
 
 """
     typed_image(B, dom, codom, image, name)
@@ -62,18 +64,26 @@ function typed_image(::Val{B}, dom::Stage{B}, codom::Stage{B}, x, name) where {B
         throw(ArgumentError("$name goes from $n to $(nfactors(codom)) stages; every step keeps the number of demes"))
     a = image_arity(x)
     a === nothing || a == n ||
-        throw(ArgumentError("the $B image of $name acts on $a deme$(a == 1 ? "" : "s"), but $name goes " *
-                            "$(join(dom.names, "⊗")) → $(join(codom.names, "⊗")) ($n deme$(n == 1 ? "" : "s"))"))
+        throw(
+        ArgumentError(
+            "the $B image of $name acts on $a deme$(a == 1 ? "" : "s"), but $name goes " *
+                "$(join(dom.names, "⊗")) → $(join(codom.names, "⊗")) ($n deme$(n == 1 ? "" : "s"))"
+        )
+    )
     image_callable(x) ||
-        throw(ArgumentError("the $B image of $name cannot be called as the $B backend calls it " *
-                            "(an Operator's act takes (state, rng), a DemeOp's (state, demes, rng))"))
-    Morph{B}(dom, codom, x)
+        throw(
+        ArgumentError(
+            "the $B image of $name cannot be called as the $B backend calls it " *
+                "(an Operator's act takes (state, rng), a DemeOp's (state, demes, rng))"
+        )
+    )
+    return Morph{B}(dom, codom, x)
 end
 
 function morph_compose(f::Morph{B}, g::Morph{B}) where {B}
     f.codom.names == g.dom.names ||
         throw(ArgumentError("ill-typed composite in the $B target: $(join(f.codom.names, "⊗")) ≠ $(join(g.dom.names, "⊗"))"))
-    Morph{B}(f.dom, g.codom, compose(f.image, g.image))
+    return Morph{B}(f.dom, g.codom, compose(f.image, g.image))
 end
 morph_otimes(f::Morph{B}, g::Morph{B}) where {B} =
     Morph{B}(otimes(f.dom, g.dom), otimes(f.codom, g.codom), otimes(f.image, g.image))
@@ -118,4 +128,4 @@ end
 
 "The names of the stages of an object of the life cycle (a word of stages)."
 obnames(ob) = head(ob) === :generator ? Symbol[nameof(ob)] :
-              head(ob) === :munit ? Symbol[] : reduce(vcat, (obnames(a) for a in args(ob)); init = Symbol[])
+    head(ob) === :munit ? Symbol[] : reduce(vcat, (obnames(a) for a in args(ob)); init = Symbol[])

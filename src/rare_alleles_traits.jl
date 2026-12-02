@@ -91,7 +91,7 @@ The covariance of one mutation's effect vector, `C = M/(Ploidy·L·μ)` with `M`
 """
 function mutation_effect_covariance(p::Params)
     p.MutationRatePerGamete > 0 || throw(ArgumentError("no mutations (MutationRatePerGamete = 0): C is undefined"))
-    mutational_covariance(p) ./ (p.Ploidy * p.NoQTL * p.MutationRatePerGamete)
+    return mutational_covariance(p) ./ (p.Ploidy * p.NoQTL * p.MutationRatePerGamete)
 end
 
 # The house-of-cards weights e_i = E[w_i²/Σ λ_j w_j²], w ~ N(0, I), for λ ≥ 0, as rates
@@ -115,20 +115,20 @@ function rare_hc_rates(λ::AbstractVector{<:Real})
             e[i] += h * base / (τ + λ[i])
         end
     end
-    [λ[i] > 0 ? 1 / (2e[i]) : 0.0 for i in 1:n]
+    return [λ[i] > 0 ? 1 / (2e[i]) : 0.0 for i in 1:n]
 end
 
 # C^½ U and its pseudo-inverse Uᵀ C^(−½) on the range of C, with the eigenvalues λ of
 # C^½ sinv C^½ = U Λ Uᵀ
 function rare_basis(C::AbstractMatrix, sinv::AbstractMatrix)
     F = eigen(Symmetric(Matrix{Float64}(C)))
-    keep = F.values .> 1e-12 * max(maximum(F.values), 0.0)
+    keep = F.values .> 1.0e-12 * max(maximum(F.values), 0.0)
     V, g = F.vectors[:, keep], sqrt.(F.values[keep])
     K = Symmetric((g .* (V' * sinv * V)) .* g')
     E = eigen(K)
     T = V * (g .* E.vectors)
     Tp = (E.vectors' ./ g') * V'
-    T, Tp, max.(E.values, 0.0)
+    return T, Tp, max.(E.values, 0.0)
 end
 
 """
@@ -143,7 +143,7 @@ rates (capped at 1). For one trait `α²·sinv/2`.
 function rare_alleles_rate(C::AbstractMatrix, sinv::AbstractMatrix)
     T, Tp, λ = rare_basis(C, sinv)
     ρ = min.(rare_hc_rates(λ), 1.0)
-    (T .* ρ') * Tp
+    return (T .* ρ') * Tp
 end
 
 """
@@ -156,7 +156,7 @@ function rare_hc_matrix(C::AbstractMatrix, sinv::AbstractMatrix)
     T, _, λ = rare_basis(C, sinv)
     ρ = rare_hc_rates(λ)
     all(>(0), ρ) || throw(ArgumentError("a direction of mutation is not selected: the house of cards has no equilibrium"))
-    _sym((T .* (1 ./ (2 .* ρ))') * T')
+    return _sym((T .* (1 ./ (2 .* ρ))') * T')
 end
 
 # selection's rare-alleles loss from a locus class of within-population covariance c:
@@ -169,12 +169,12 @@ rare_loss(C::AbstractMatrix, sinv::AbstractMatrix, c::AbstractMatrix) = _sym(rar
 # β = H H_genic⁻¹: βᵀ s⁻¹ β (one trait β² s⁻¹; β = 1 when the genic part is not positive)
 function rare_sinv(H::Real, Hg::Real, sinv::Real)
     β2 = Hg > 0 ? (H / Hg)^2 : 1.0
-    β2 * sinv
+    return β2 * sinv
 end
 function rare_sinv(H::AbstractMatrix, Hg::AbstractMatrix, sinv::AbstractMatrix)
     isposdef(Symmetric(Matrix{Float64}(Hg))) || return sinv
     β = H / Hg
-    _sym(β' * sinv * β)
+    return _sym(β' * sinv * β)
 end
 
 """
@@ -198,7 +198,7 @@ trait. See src/rare_alleles_traits.jl.
 """
 function house_of_cards_G(p::Params)
     nu, μu = rare_units(p)
-    nu * 2μu .* rare_hc_matrix(mutation_effect_covariance(p), inv(selection_variance_matrix(p)))
+    return nu * 2μu .* rare_hc_matrix(mutation_effect_covariance(p), inv(selection_variance_matrix(p)))
 end
 
 # the units of inheritance whose variance balances mutation separately, and the mutation
@@ -206,7 +206,7 @@ end
 # 1 clone at Lμ (haploid)
 function rare_units(p::Params)
     nu = gaussian_units(p)
-    nu, nu == p.Ploidy * p.NoQTL ? p.MutationRatePerGamete : p.Ploidy * p.NoQTL * p.MutationRatePerGamete / nu
+    return nu, nu == p.Ploidy * p.NoQTL ? p.MutationRatePerGamete : p.Ploidy * p.NoQTL * p.MutationRatePerGamete / nu
 end
 
 """
@@ -236,7 +236,7 @@ function house_of_gauss_G(p::Params; nsurv::Real = p.PopSize, drift::Bool = true
     Ainv = inv(A)
     ng = drift ? p.Ploidy * effective_size(p.PopSize, nsurv; scheme = ne) : Inf
     J = (rare_alleles_rate(C, Ainv) + (1 / ng) * I) ./ 2
-    nu .* care_stabilising(J, Ainv, μu .* C)
+    return nu .* care_stabilising(J, Ainv, μu .* C)
 end
 
 # the stabilising solution X ⪰ 0 of X B X + J X + X Jᵀ = Q, from the stable invariant
@@ -247,7 +247,7 @@ function care_stabilising(J::AbstractMatrix, B::AbstractMatrix, Q::AbstractMatri
     S = schur(Ham)
     ordschur!(S, real.(S.values) .< 0)
     Z = S.Z[:, 1:n]
-    _sym(real.(Z[n+1:end, :] / Z[1:n, :]))
+    return _sym(real.(Z[(n + 1):end, :] / Z[1:n, :]))
 end
 
 """
@@ -262,5 +262,5 @@ multilocus model of [`gaussian_G_loci`](@ref) whose genic covariance also loses
 """
 function rare_alleles_G(p::Params; drift::Bool = false)
     G = multilocus_equilibrium(p; drift, loci = :rare_alleles).VG
-    G isa Number ? fill(G, 1, 1) : G
+    return G isa Number ? fill(G, 1, 1) : G
 end

@@ -105,7 +105,7 @@ function migration_classes(P::AbstractMatrix)
         end
         push!(comps, sort(comp))
     end
-    comps
+    return comps
 end
 
 """
@@ -121,7 +121,7 @@ function local_weights(P::AbstractMatrix)
     A = Matrix{Float64}(I, k, k) - P
     π = [A'; ones(1, k)] \ [zeros(k); 1.0]
     one_π = ones(k) * π'
-    Diagonal(π) * (inv(A + one_π) - one_π) * P
+    return Diagonal(π) * (inv(A + one_π) - one_π) * P
 end
 
 """
@@ -156,14 +156,14 @@ function local_gain(P::AbstractMatrix, ℓ::AbstractVector)
             out[d] = Λ
         end
     end
-    ℓ[1] isa Number ? Float64[x for x in out] : [Matrix{Float64}(x) for x in out]
+    return ℓ[1] isa Number ? Float64[x for x in out] : [Matrix{Float64}(x) for x in out]
 end
 
 # the positive part of a symmetric matrix (a number: max(x, 0))
 psd_part(x::Real) = max(x, 0.0)
 function psd_part(x::AbstractMatrix)
     F = eigen(Symmetric(Matrix{Float64}(x)))
-    _sym(F.vectors * Diagonal(max.(F.values, 0.0)) * F.vectors')
+    return _sym(F.vectors * Diagonal(max.(F.values, 0.0)) * F.vectors')
 end
 
 """

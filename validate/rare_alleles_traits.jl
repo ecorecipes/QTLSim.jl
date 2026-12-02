@@ -86,36 +86,40 @@ say(args...) = (s = string(args...); println(s); println(out, s); flush(stdout))
 const failures = String[]
 fail!(x) = push!(failures, x)
 
-const BASE = Params(PopSize = 1000, Ploidy = 2, NoQTL = 20, PhenotypeVar = 0.02, Heritability = 0.5,
-                    MutationScalar = 0.02, MutationRatePerGamete = 1e-3, InitFitnessSD = 2.0,
-                    RecombPoissonMean = 3.0, NoGenerations = GENS, Sample = 10)
-const MUS = [1e-5, 1e-4, 1e-3, 1e-2]
+const BASE = Params(
+    PopSize = 1000, Ploidy = 2, NoQTL = 20, PhenotypeVar = 0.02, Heritability = 0.5,
+    MutationScalar = 0.02, MutationRatePerGamete = 1.0e-3, InitFitnessSD = 2.0,
+    RecombPoissonMean = 3.0, NoGenerations = GENS, Sample = 10
+)
+const MUS = [1.0e-5, 1.0e-4, 1.0e-3, 1.0e-2]
 const LS = [20, 100]
 
-tcell(L, μ) = Params(BASE; NoQTL = L, MutationRatePerGamete = μ, NoTraits = 2,
-                     MutCov = muteVar(BASE) .* [1.0 0.5; 0.5 0.6], SelCorr = -0.4)
+tcell(L, μ) = Params(
+    BASE; NoQTL = L, MutationRatePerGamete = μ, NoTraits = 2,
+    MutCov = muteVar(BASE) .* [1.0 0.5; 0.5 0.6], SelCorr = -0.4
+)
 hcell(L, μ) = Params(BASE; NoQTL = L, MutationRatePerGamete = μ, Ploidy = 1)
 
 relF(K, G) = norm(K - G) / norm(K)
 gcorr(G) = G[1, 2] / sqrt(G[1, 1] * G[2, 2])
 function angle(G1, G2)
     a, b = gmax(G1), gmax(G2)
-    acosd(clamp(abs(dot(a, b)), 0.0, 1.0))
+    return acosd(clamp(abs(dot(a, b)), 0.0, 1.0))
 end
-eigratio(G) = (e = eigvals(Symmetric(G)); maximum(e) / max(minimum(e), 1e-300))
+eigratio(G) = (e = eigvals(Symmetric(G)); maximum(e) / max(minimum(e), 1.0e-300))
 
 # the kernel's mean over the window, one replicate
 function kernel_G(p, seed)
     o = simulate(p; seed)
     o.extinct && error("extinct (seed $seed)")
     idx = findall(in(WINDOW), o.gen)
-    p.NoTraits > 1 ? mean(o.gmatrix[idx]) : fill(mean(o.geno_var[idx]), 1, 1)
+    return p.NoTraits > 1 ? mean(o.gmatrix[idx]) : fill(mean(o.geno_var[idx]), 1, 1)
 end
 
 function moments_G(p, loci)
     mo = run_moments(p; erosion = true, loci)
     idx = findall(in(WINDOW), mo.gen)
-    p.NoTraits > 1 ? mean(mo.gmatrix[idx]) : fill(mean(mo.geno_var[idx]), 1, 1)
+    return p.NoTraits > 1 ? mean(mo.gmatrix[idx]) : fill(mean(mo.geno_var[idx]), 1, 1)
 end
 
 function runcells(cells, seed0)
@@ -125,7 +129,7 @@ function runcells(cells, seed0)
         i, r = jobs[j]
         res[j] = kernel_G(cells[i], SEED_OFFSET + seed0 + 1000i + r)
     end
-    [[res[j] for j in eachindex(jobs) if jobs[j][1] == i] for i in eachindex(cells)]
+    return [[res[j] for j in eachindex(jobs) if jobs[j][1] == i] for i in eachindex(cells)]
 end
 
 # the CI rule: FAIL only when the kernel's whole 95% CI is outside the band
@@ -140,30 +144,38 @@ function two_trait_check(tag, Ks, RA, ML; tol_d, tol_o, test_r_angle)
         scale = sqrt(RA[a, a] * RA[b, b]); tol = a == b ? tol_d : tol_o
         f = cifail(K[a, b], SE[a, b], RA[a, b], scale, tol)
         f && (ok = false; fail!("$tag G$a$b"))
-        say(@sprintf("    G%d%d  kernel %.4g ± %.2g   RA %.4g (%+.1f%%)   ML %.4g (%+.1f%%)  %s", a, b, K[a, b], SE[a, b],
-                     RA[a, b], 100(RA[a, b] - K[a, b]) / scale, ML[a, b], 100(ML[a, b] - K[a, b]) / sqrt(ML[a, a] * ML[b, b]),
-                     f ? "FAIL" : "ok"))
+        say(
+            @sprintf(
+                "    G%d%d  kernel %.4g ± %.2g   RA %.4g (%+.1f%%)   ML %.4g (%+.1f%%)  %s", a, b, K[a, b], SE[a, b],
+                RA[a, b], 100(RA[a, b] - K[a, b]) / scale, ML[a, b], 100(ML[a, b] - K[a, b]) / sqrt(ML[a, a] * ML[b, b]),
+                f ? "FAIL" : "ok"
+            )
+        )
     end
     if test_r_angle
         dr = gcorr(K) - gcorr(RA)
-        fr = abs(dr) > 0.10
+        fr = abs(dr) > 0.1
         fr && (ok = false; fail!("$tag r"))
         ang = angle(K, RA); er = eigratio(RA)
         fa = er >= 1.5 && ang > 10
         fa && (ok = false; fail!("$tag g_max"))
         say(@sprintf("    r     kernel %.3f   RA %.3f   ML %.3f  %s", gcorr(K), gcorr(RA), gcorr(ML), fr ? "FAIL" : "ok"))
-        say(@sprintf("    g_max angle to kernel: RA %.1f°, ML %.1f° (RA λ1/λ2 = %.2f%s)  %s", ang, angle(K, ML), er,
-                     er >= 1.5 ? "" : ", not tested", fa ? "FAIL" : "ok"))
+        say(
+            @sprintf(
+                "    g_max angle to kernel: RA %.1f°, ML %.1f° (RA λ1/λ2 = %.2f%s)  %s", ang, angle(K, ML), er,
+                er >= 1.5 ? "" : ", not tested", fa ? "FAIL" : "ok"
+            )
+        )
     end
     eRA, eML = relF(K, RA), relF(K, ML)
-    (; ok, eRA, eML, K)
+    return (; ok, eRA, eML, K)
 end
 
 function main()
     say("QTLSim validate/rare_alleles_traits.jl")
     say("threads ", Threads.nthreads(), ", replicates per cell ", NREP, ", SEED_OFFSET ", SEED_OFFSET, SMOKE ? " (SMOKE)" : "")
     t0 = time()
-    summary = Tuple{String,Float64,Float64,Float64}[]
+    summary = Tuple{String, Float64, Float64, Float64}[]
 
     # --- T: two traits ------------------------------------------------------------
     say("\nT: two traits, diploid, N = 1000; M = V_m[1 0.5; 0.5 0.6], SelCorr = −0.4, ω = 2; window $(first(WINDOW))–$(last(WINDOW))")
@@ -176,12 +188,16 @@ function main()
         θ4 = 4 * p.PopSize * μ
         α2 = QTLSim.mutation_effect_variance(Params(p; NoTraits = 1, MutCov = zeros(0, 0), SelCorr = 0.0))
         say(@sprintf("\n  T L=%d μ=%g (4Nμ = %g, α² = %.3g, μV_s/α² = %.3g)", L, μ, θ4, α2, μ * selection_variance(p) / α2))
-        r = two_trait_check("T L=$L μ=$μ", tk[i], RA, ML; tol_d = 0.20, tol_o = 0.10, test_r_angle = true)
+        r = two_trait_check("T L=$L μ=$μ", tk[i], RA, ML; tol_d = 0.2, tol_o = 0.1, test_r_angle = true)
         fB = r.eRA > r.eML + 0.03
         fC = θ4 <= 0.4 && r.eRA > 0.5r.eML
         fB && fail!("T-B L=$L μ=$μ"); fC && fail!("T-C L=$L μ=$μ")
-        say(@sprintf("    e_RA = %.3f, e_ML = %.3f   T-B %s%s", r.eRA, r.eML, fB ? "FAIL" : "ok",
-                     θ4 <= 0.4 ? "   T-C " * (fC ? "FAIL" : "ok") : ""))
+        say(
+            @sprintf(
+                "    e_RA = %.3f, e_ML = %.3f   T-B %s%s", r.eRA, r.eML, fB ? "FAIL" : "ok",
+                θ4 <= 0.4 ? "   T-C " * (fC ? "FAIL" : "ok") : ""
+            )
+        )
         push!(summary, ("T L=$L μ=$μ", θ4, r.eRA, r.eML))
     end
 
@@ -195,14 +211,18 @@ function main()
         K, se = mean(Ks), std(Ks) / sqrt(length(Ks))
         RA, ML = moments_G(p, :rare_alleles)[1, 1], moments_G(p, :multilocus)[1, 1]
         θ4 = 4 * p.PopSize * μ
-        f = cifail(K, se, RA, RA, 0.20)
+        f = cifail(K, se, RA, RA, 0.2)
         eRA, eML = abs(K - RA) / K, abs(K - ML) / K
         fB = eRA > eML + 0.03
         fC = θ4 <= 0.4 && eRA > 0.5eML
         f && fail!("H-A L=$L μ=$μ"); fB && fail!("H-B L=$L μ=$μ"); fC && fail!("H-C L=$L μ=$μ")
-        say(@sprintf("  H L=%3d μ=%-6g kernel %.4g ± %.2g  RA %.4g (%+.1f%%) %s  ML %.4g (%+.1f%%)  HoG %.4g   H-B %s%s",
-                     L, μ, K, se, RA, 100(RA - K) / K, f ? "FAIL" : "ok", ML, 100(ML - K) / K,
-                     house_of_gauss_vg(p; ne = :falconer), fB ? "FAIL" : "ok", θ4 <= 0.4 ? "  H-C " * (fC ? "FAIL" : "ok") : ""))
+        say(
+            @sprintf(
+                "  H L=%3d μ=%-6g kernel %.4g ± %.2g  RA %.4g (%+.1f%%) %s  ML %.4g (%+.1f%%)  HoG %.4g   H-B %s%s",
+                L, μ, K, se, RA, 100(RA - K) / K, f ? "FAIL" : "ok", ML, 100(ML - K) / K,
+                house_of_gauss_vg(p; ne = :falconer), fB ? "FAIL" : "ok", θ4 <= 0.4 ? "  H-C " * (fC ? "FAIL" : "ok") : ""
+            )
+        )
         push!(summary, ("H L=$L μ=$μ", θ4, eRA, eML))
     end
 
@@ -212,32 +232,38 @@ function main()
     K4, N4, RATE = 4, 100, 0.01
     PHI = [0.0, 60.0, 120.0, 180.0]
     DG = SMOKE ? 1000 : 4000
-    CENSUS = collect((SMOKE ? 500 : 2000):10:DG-10)
-    dbase = Params(Ploidy = 2, NoQTL = 50, PhenotypeVar = 2.0, Heritability = 0.5, MutationScalar = 1e-3,
-                   MutationRatePerGamete = 0.02, PopSize = N4, NoGenerations = DG, Sample = 10, InitFitnessSD = 5.0,
-                   NoTraits = 2, MutCorr = 0.3, SelCorr = 0.2)
+    CENSUS = collect((SMOKE ? 500 : 2000):10:(DG - 10))
+    dbase = Params(
+        Ploidy = 2, NoQTL = 50, PhenotypeVar = 2.0, Heritability = 0.5, MutationScalar = 1.0e-3,
+        MutationRatePerGamete = 0.02, PopSize = N4, NoGenerations = DG, Sample = 10, InitFitnessSD = 5.0,
+        NoTraits = 2, MutCorr = 0.3, SelCorr = 0.2
+    )
     dcycle(p) = foldl(⊗, [withparams(LC.generation, p; θ = 2.0 .* [cosd(φ), sind(φ)]) for φ in PHI]) ⋅ LC.migrate(K4)
     function dkernel(p, seed)
         st = p ⊗ demes(K4)
         idx = IdDict(w => i for (i, w) in enumerate(st.demes))
         gw = [zeros(2, 2) for _ in 1:K4, _ in CENSUS]
-        rec = operator(:record, function (w, rng)
-            j = searchsortedfirst(CENSUS, w.gen)
-            if j <= length(CENSUS) && CENSUS[j] == w.gen
-                gw[idx[w], j] = cov(traitvalues(w; what = :genotype); dims = 2)
+        rec = operator(
+            :record, function (w, rng)
+                j = searchsortedfirst(CENSUS, w.gen)
+                if j <= length(CENSUS) && CENSUS[j] == w.gen
+                    gw[idx[w], j] = cov(traitvalues(w; what = :genotype); dims = 2)
+                end
+                return w
             end
-            w
-        end)
-        o = run_composed(st, Xoshiro(seed); cycle = dcycle(p), record = false, images = Dict(:record => rec),
-                         migration_rate = RATE)
+        )
+        o = run_composed(
+            st, Xoshiro(seed); cycle = dcycle(p), record = false, images = Dict(:record => rec),
+            migration_rate = RATE
+        )
         any(o.extinct_gen .>= 0) && error("a deme died")
-        mean(gw)
+        return mean(gw)
     end
     function dmoments(p, loci)
         mo = run_moments(p; cycle = dcycle(p), migration_rate = RATE, between = true, loci)
-        mean(mo.metapop.within[findall(in(CENSUS), mo.metapop.gen)])
+        return mean(mo.metapop.within[findall(in(CENSUS), mo.metapop.gen)])
     end
-    for (tag, μ) in (("D1", 2e-4), ("D2", 0.02))
+    for (tag, μ) in (("D1", 2.0e-4), ("D2", 0.02))
         p = Params(dbase; MutationRatePerGamete = μ)
         jobs = 1:2NREP
         Ks = Vector{Matrix{Float64}}(undef, length(jobs))
@@ -264,7 +290,7 @@ function main()
     say("decision rule: several traits ", tfail ? "NOT supported" : "supported", "; haploids ", hfail ? "NOT supported" : "supported")
     say(isempty(failures) ? "PASS: every pre-specified criterion holds" : "FAIL: " * join(failures, "; "))
     write(LOG, String(take!(out)))
-    isempty(failures) || exit(1)
+    return isempty(failures) || exit(1)
 end
 
 main()

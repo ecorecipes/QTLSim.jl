@@ -45,15 +45,19 @@ Ready-made statistics: [`QTLSim.window_mean`](@ref), [`QTLSim.metapop_mean`](@re
 """
 struct Statistic
     name::String
-    of::Dict{Symbol,Function}
-    scale::Union{Nothing,Function}
+    of::Dict{Symbol, Function}
+    scale::Union{Nothing, Function}
     parts::Vector{Statistic}        # a derived statistic: `combine` of the parts' means
-    combine::Union{Nothing,Function}
+    combine::Union{Nothing, Function}
 end
 
 Statistic(name::AbstractString, f::Function; kernel = f, moments = f, slim = f, qtsim = f, theory = f, scale = nothing) =
-    Statistic(String(name), Dict{Symbol,Function}(:kernel => kernel, :moments => moments, :slim => slim, :qtsim => qtsim,
-                                                  :theory => theory), scale, Statistic[], nothing)
+    Statistic(
+    String(name), Dict{Symbol, Function}(
+        :kernel => kernel, :moments => moments, :slim => slim, :qtsim => qtsim,
+        :theory => theory
+    ), scale, Statistic[], nothing
+)
 
 """
     QTLSim.Statistic(name, parts::Vector{Statistic}, combine; scale = nothing)
@@ -64,7 +68,7 @@ replicates), as Q_ST is computed from the mean within-deme variance and the mean
 among deme means.
 """
 Statistic(name::AbstractString, parts::Vector{Statistic}, combine::Function; scale = nothing) =
-    Statistic(String(name), Dict{Symbol,Function}(), scale, parts, combine)
+    Statistic(String(name), Dict{Symbol, Function}(), scale, parts, combine)
 
 Base.show(io::IO, s::Statistic) = print(io, "Statistic(\"", s.name, "\")")
 
@@ -75,7 +79,7 @@ function statvalue(s::Statistic, backend::Symbol, out)
     isderived(s) && return s.combine(map(q -> statvalue(q, backend, out), s.parts)...)
     f = get(s.of, backend, nothing)
     f === nothing && throw(ArgumentError("the statistic $(s.name) has no value for the backend :$backend"))
-    f(out)
+    return f(out)
 end
 
 # the rows of a table whose generation is in `window`
@@ -106,9 +110,11 @@ function metapop_mean(what::Symbol, window; name = "$(what == :within ? "V_W (wi
     kernel = what === :within ?
         (out -> (ix = inwindow(out, window); haskey(out, :gmatrix) ? mean(out.gmatrix[ix]) : mean(out.geno_var[ix]))) :
         (out -> mean(var(out.geno_mean[findall(==(t), out.gen)]) for t in unique(out.gen[inwindow(out, window)])))
-    moments = out -> (mp = out.metapop; ix = inwindow(mp, window);
-                      what === :within ? mean(mp.within[ix]) : mean(mp.var_among[ix]))
-    Statistic(name, kernel; moments, slim = kernel)
+    moments = out -> (
+        mp = out.metapop; ix = inwindow(mp, window);
+        what === :within ? mean(mp.within[ix]) : mean(mp.var_among[ix])
+    )
+    return Statistic(name, kernel; moments, slim = kernel)
 end
 
 """
@@ -121,8 +127,12 @@ function of the `theta` and `pheno_mean` columns of the kernel, SLiM, QTSim and 
 moments lowering.
 """
 lag_mean(window; squared::Bool = false, name = squared ? "mean (θ − z̄)² over $window" : "mean θ − z̄ over $window") =
-    Statistic(name, out -> (ix = inwindow(out, window); isempty(ix) ? NaN :
-                            mean(squared ? (out.theta[i] - out.pheno_mean[i])^2 : out.theta[i] - out.pheno_mean[i] for i in ix)))
+    Statistic(
+    name, out -> (
+        ix = inwindow(out, window); isempty(ix) ? NaN :
+            mean(squared ? (out.theta[i] - out.pheno_mean[i])^2 : out.theta[i] - out.pheno_mean[i] for i in ix)
+    )
+)
 
 """
     QTLSim.persistence(start; name)
@@ -143,8 +153,10 @@ harness then leaves out), as validate/compare_to_qtsim.jl summarises only surviv
 """
 surviving(s::Statistic; name = s.name) =
     isderived(s) ? Statistic(name, map(q -> surviving(q), s.parts), s.combine; scale = s.scale) :
-    Statistic(name, Dict{Symbol,Function}(b => (out -> get(out, :extinct, false) ? missing : f(out)) for (b, f) in s.of),
-              s.scale, Statistic[], nothing)
+    Statistic(
+        name, Dict{Symbol, Function}(b => (out -> get(out, :extinct, false) ? missing : f(out)) for (b, f) in s.of),
+        s.scale, Statistic[], nothing
+    )
 
 """
     QTLSim.gmatrix_mean(i, j, window; within = false, scale = nothing)
@@ -159,7 +171,7 @@ function gmatrix_mean(i::Integer, j::Integer, window; within::Bool = false, scal
     G(out) = (ix = inwindow(out, window); mean(out.gmatrix[ix]))
     Gm(out) = within && haskey(out, :metapop) ? (mp = out.metapop; mean(mp.within[inwindow(mp, window)])) : G(out)
     sc = scale === :geometric ? (out -> (g = Gm(out); sqrt(g[i, i] * g[j, j]))) : scale
-    Statistic(name, out -> G(out)[i, j]; moments = out -> Gm(out)[i, j], scale = sc)
+    return Statistic(name, out -> G(out)[i, j]; moments = out -> Gm(out)[i, j], scale = sc)
 end
 
 """
@@ -170,8 +182,10 @@ Q_ST = σ²/(σ² + 2V_W), σ² = (k − 1)/k·(among − V_W/N), from the means
 `N` (as validate/moments_demes.jl computes it).
 """
 qst_stat(window, k, N; name = "Q_ST over $window") =
-    Statistic(name, [metapop_mean(:within, window), metapop_mean(:among, window)],
-              (w, a) -> (σ2 = (k - 1) / k * (a - w / N); σ2 / (σ2 + 2w)))
+    Statistic(
+    name, [metapop_mean(:within, window), metapop_mean(:among, window)],
+    (w, a) -> (σ2 = (k - 1) / k * (a - w / N); σ2 / (σ2 + 2w))
+)
 
 """
     NaturalityCase(; name, source = "", cycle = nothing, params, from = :kernel, to = :moments,
@@ -219,17 +233,19 @@ Base.@kwdef struct NaturalityCase
     from::Symbol = :kernel
     to::Symbol = :moments
     criterion::Symbol = :band
-    statistics::Vector{Pair{Statistic,Float64}}
+    statistics::Vector{Pair{Statistic, Float64}}
     replicates::Int = 20
-    horizon::Union{Nothing,Int} = nothing
+    horizon::Union{Nothing, Int} = nothing
     options::NamedTuple = (;)
     expected::Symbol = :pass
     seed::Int = 1
     note::String = ""
 end
 
-Base.show(io::IO, c::NaturalityCase) = print(io, "NaturalityCase(\"", c.name, "\": :", c.from, " → :", c.to, ", ",
-                                              length(c.statistics), " statistic", length(c.statistics) == 1 ? "" : "s", ")")
+Base.show(io::IO, c::NaturalityCase) = print(
+    io, "NaturalityCase(\"", c.name, "\": :", c.from, " → :", c.to, ", ",
+    length(c.statistics), " statistic", length(c.statistics) == 1 ? "" : "s", ")"
+)
 
 const STOCHASTIC_BACKENDS = (:kernel, :slim, :qtsim)
 const BACKENDS = (:kernel, :slim, :qtsim, :moments, :theory)
@@ -249,7 +265,7 @@ struct NaturalityResult
     rows::Vector{NamedTuple}
     pass::Bool
     reproduced::Bool
-    values::Dict{Symbol,Any}
+    values::Dict{Symbol, Any}
     seconds::Float64
 end
 
@@ -257,8 +273,10 @@ sig(x::Real, d = 5) = isfinite(x) ? string(round(x; sigdigits = d)) : string(x)
 
 function Base.show(io::IO, ::MIME"text/plain", r::NaturalityResult)
     c = r.case
-    println(io, c.name, "  (:", c.from, " → :", c.to, ", ", c.criterion, ", ", c.replicates, " replicates",
-            isempty(c.source) ? "" : "; from $(c.source)", ")")
+    println(
+        io, c.name, "  (:", c.from, " → :", c.to, ", ", c.criterion, ", ", c.replicates, " replicates",
+        isempty(c.source) ? "" : "; from $(c.source)", ")"
+    )
     isempty(c.note) || println(io, "  note: ", c.note)
     for x in r.rows
         m = c.criterion === :band ? string(sig(100x.measure, 3), "%") :
@@ -266,12 +284,16 @@ function Base.show(io::IO, ::MIME"text/plain", r::NaturalityResult)
             c.criterion === :z ? string("z = ", sig(x.measure, 3)) :
             c.criterion === :welch ? string("t = ", sig(x.measure, 3)) :
             c.criterion === :ks ? string("p = ", sig(x.measure, 3)) : string("max rel. diff. ", sig(x.measure, 2))
-        println(io, "  ", rpad(x.statistic, 36), " ", rpad(string(c.from), 8), rpad(fmtvalue(x.from, x.from_se), 24),
-                rpad(string(c.to), 8), rpad(fmtvalue(x.to, x.to_se), 24), rpad(m, 24), " tol ", x.tolerance, "  ",
-                x.pass ? "ok" : "FAIL", fmtused(x, c))
+        println(
+            io, "  ", rpad(x.statistic, 36), " ", rpad(string(c.from), 8), rpad(fmtvalue(x.from, x.from_se), 24),
+            rpad(string(c.to), 8), rpad(fmtvalue(x.to, x.to_se), 24), rpad(m, 24), " tol ", x.tolerance, "  ",
+            x.pass ? "ok" : "FAIL", fmtused(x, c)
+        )
     end
-    print(io, "  verdict ", r.pass ? "PASS" : "FAIL", "; expected ", c.expected === :pass ? "PASS" : "FAIL", ": ",
-          r.reproduced ? "reproduced" : "NOT reproduced", " (", round(Int, r.seconds), " s)")
+    return print(
+        io, "  verdict ", r.pass ? "PASS" : "FAIL", "; expected ", c.expected === :pass ? "PASS" : "FAIL", ": ",
+        r.reproduced ? "reproduced" : "NOT reproduced", " (", round(Int, r.seconds), " s)"
+    )
 end
 Base.show(io::IO, r::NaturalityResult) = print(io, "NaturalityResult(\"", r.case.name, "\", ", r.pass ? "pass" : "fail", ")")
 
@@ -282,7 +304,7 @@ function fmtused(x, c)
     for (b, n) in ((c.from, get(x, :from_n, -1)), (c.to, get(x, :to_n, -1)))
         b in STOCHASTIC_BACKENDS && 0 <= n < c.replicates && push!(parts, "$b $n of $(c.replicates)")
     end
-    isempty(parts) ? "" : string("  (replicates used: ", join(parts, ", "), ")")
+    return isempty(parts) ? "" : string("  (replicates used: ", join(parts, ", "), ")")
 end
 fmtvalue(x, se) = string("[", length(x), " values]")
 
@@ -302,7 +324,7 @@ function replicate_estimate(s::Statistic, backend, outs; nboot = 2000, rng = Xos
     end
     x = Float64[v for v in (statvalue(s, backend, o) for o in outs) if !ismissing(v)]
     isempty(x) && return (value = NaN, se = NaN, samples = Float64[], n = 0)
-    (value = mean(x), se = length(x) > 1 ? std(x) / sqrt(length(x)) : NaN, samples = x, n = length(x))
+    return (value = mean(x), se = length(x) > 1 ? std(x) / sqrt(length(x)) : NaN, samples = x, n = length(x))
 end
 
 """
@@ -320,7 +342,7 @@ function ks_pvalue(x::AbstractVector{<:Real}, y::AbstractVector{<:Real})
     for v in vcat(xs, ys)
         D = max(D, abs(searchsortedlast(xs, v) / n - searchsortedlast(ys, v) / m))
     end
-    ccdf(Kolmogorov(), sqrt(n * m / (n + m)) * D)
+    return ccdf(Kolmogorov(), sqrt(n * m / (n + m)) * D)
 end
 
 """
@@ -331,13 +353,13 @@ validate/compare_to_qtsim.jl computes it (`NaN` if either has fewer than two val
 """
 function welch_t(x::AbstractVector{<:Real}, y::AbstractVector{<:Real})
     (length(x) < 2 || length(y) < 2) && return NaN
-    (mean(x) - mean(y)) / sqrt(var(x) / length(x) + var(y) / length(y) + eps())
+    return (mean(x) - mean(y)) / sqrt(var(x) / length(x) + var(y) / length(y) + eps())
 end
 
 function relerr_max(a, b)
     a, b = vec(collect(Float64, a)), vec(collect(Float64, b))
     length(a) == length(b) || return Inf
-    maximum(abs(x - y) / max(abs(y), 1e-300) for (x, y) in zip(a, b); init = 0.0)
+    return maximum(abs(x - y) / max(abs(y), 1.0e-300) for (x, y) in zip(a, b); init = 0.0)
 end
 
 # one row of a result: the statistic `s` with tolerance `tol` compared under `criterion`
@@ -349,28 +371,38 @@ function compare_stat(criterion, s::Statistic, tol, from, to, fouts, touts)
     elseif criterion === :ks
         x = replicate_estimate(s, from, fouts); y = replicate_estimate(s, to, touts)
         pv = x.n > 0 && y.n > 0 ? ks_pvalue(x.samples, y.samples) : NaN
-        return (statistic = s.name, tolerance = tol, from = x.value, from_se = x.se, from_n = x.n, to = y.value, to_se = y.se,
-                to_n = y.n, measure = pv, pass = pv >= tol)
+        return (
+            statistic = s.name, tolerance = tol, from = x.value, from_se = x.se, from_n = x.n, to = y.value, to_se = y.se,
+            to_n = y.n, measure = pv, pass = pv >= tol,
+        )
     elseif criterion === :welch
         x = replicate_estimate(s, from, fouts); y = replicate_estimate(s, to, touts)
         t = welch_t(x.samples, y.samples)
-        return (statistic = s.name, tolerance = tol, from = x.value, from_se = x.se, from_n = x.n, to = y.value, to_se = y.se,
-                to_n = y.n, measure = t, pass = isfinite(t) && abs(t) < tol)
+        return (
+            statistic = s.name, tolerance = tol, from = x.value, from_se = x.se, from_n = x.n, to = y.value, to_se = y.se,
+            to_n = y.n, measure = t, pass = isfinite(t) && abs(t) < tol,
+        )
     end
     x = replicate_estimate(s, from, fouts)
     pred = statvalue(s, to, only(touts))
     scale = s.scale === nothing ? abs(pred) : s.scale(only(touts))
     d = x.value - pred
     if criterion === :band
-        return (statistic = s.name, tolerance = tol, from = x.value, from_se = x.se, from_n = x.n, to = pred, to_se = NaN,
-                measure = d / scale, pass = isfinite(d) && !(abs(d) - 1.96x.se > tol * scale))
+        return (
+            statistic = s.name, tolerance = tol, from = x.value, from_se = x.se, from_n = x.n, to = pred, to_se = NaN,
+            measure = d / scale, pass = isfinite(d) && !(abs(d) - 1.96x.se > tol * scale),
+        )
     elseif criterion === :diff
-        return (statistic = s.name, tolerance = tol, from = x.value, from_se = x.se, from_n = x.n, to = pred, to_se = NaN,
-                measure = d / scale, pass = isfinite(d) && abs(d) <= tol * scale)
+        return (
+            statistic = s.name, tolerance = tol, from = x.value, from_se = x.se, from_n = x.n, to = pred, to_se = NaN,
+            measure = d / scale, pass = isfinite(d) && abs(d) <= tol * scale,
+        )
     elseif criterion === :z
         z = d / x.se
-        return (statistic = s.name, tolerance = tol, from = x.value, from_se = x.se, from_n = x.n, to = pred, to_se = NaN,
-                measure = z, pass = isfinite(z) && abs(z) < tol)
+        return (
+            statistic = s.name, tolerance = tol, from = x.value, from_se = x.se, from_n = x.n, to = pred, to_se = NaN,
+            measure = z, pass = isfinite(z) && abs(z) < tol,
+        )
     end
     throw(ArgumentError("criterion is :band, :diff, :z, :exact, :ks or :welch; got :$criterion"))
 end
@@ -383,7 +415,7 @@ function check_case(c::NaturalityCase)
     isempty(want) && throw(ArgumentError("put the stochastic backend first: from = :$(c.to), to = :$(c.from)"))
     c.criterion in want ||
         throw(ArgumentError("from :$(c.from) to :$(c.to) the criterion is $(join((":$w" for w in want), " or ")); got :$(c.criterion)"))
-    c
+    return c
 end
 
 """
@@ -405,8 +437,10 @@ EidosState(stage::Symbol = :Zygotes, code::AbstractString = ""; pops::AbstractVe
 Base.:(==)(a::EidosState, b::EidosState) = a.stage == b.stage && a.code == b.code && a.pops == b.pops
 Base.hash(s::EidosState, h::UInt) = hash(s.pops, hash(s.code, hash(s.stage, hash(:EidosState, h))))
 Base.show(io::IO, s::EidosState) =
-    print(io, "EidosState(:", s.stage, ", ", length(s.pops), " pop", length(s.pops) == 1 ? "" : "s",
-          ", ", length(s.code), " chars)")
+    print(
+    io, "EidosState(:", s.stage, ", ", length(s.pops), " pop", length(s.pops) == 1 ? "" : "s",
+    ", ", length(s.code), " chars)"
+)
 
 """
     NaturalityStepReport
@@ -434,8 +468,10 @@ struct NaturalityStepReport
 end
 
 Base.show(io::IO, r::NaturalityStepReport) =
-    print(io, "NaturalityStepReport(:", r.step, " (", r.dom_stage, " → ", r.codom_stage,
-          "), defect=", sig(r.defect, 4), ", ", r.pass ? "pass" : "FAIL", ")")
+    print(
+    io, "NaturalityStepReport(:", r.step, " (", r.dom_stage, " → ", r.codom_stage,
+    "), defect=", sig(r.defect, 4), ", ", r.pass ? "pass" : "FAIL", ")"
+)
 
 """
     NaturalityReport
@@ -461,26 +497,34 @@ struct NaturalityReport
     total_defect::Float64
     is_exact::Bool
     pass::Bool
-    first_failure::Union{Nothing,NaturalityStepReport}
+    first_failure::Union{Nothing, NaturalityStepReport}
 end
 
 function Base.show(io::IO, ::MIME"text/plain", r::NaturalityReport)
-    println(io, "NaturalityReport(\"", r.morphism.name, "\": :", r.source_functor, " ⇒ :", r.target_functor,
-            ", tol = ", r.tol, ", ", r.is_exact ? "EXACT" : (r.pass ? "PASS" : "FAIL"), ")")
+    println(
+        io, "NaturalityReport(\"", r.morphism.name, "\": :", r.source_functor, " ⇒ :", r.target_functor,
+        ", tol = ", r.tol, ", ", r.is_exact ? "EXACT" : (r.pass ? "PASS" : "FAIL"), ")"
+    )
     for s in r.steps
-        println(io, "  ", rpad(string(s.step), 22), " ",
-                rpad(string(s.dom_stage, " → ", s.codom_stage), 26),
-                " defect = ", rpad(sig(s.defect, 4), 12),
-                s.se > 0 ? string(" (± ", sig(s.se, 2), ") ") : " ",
-                "rel = ", rpad(sig(s.relative_defect, 3), 10), " ",
-                s.pass ? "ok" : "FAIL")
+        println(
+            io, "  ", rpad(string(s.step), 22), " ",
+            rpad(string(s.dom_stage, " → ", s.codom_stage), 26),
+            " defect = ", rpad(sig(s.defect, 4), 12),
+            s.se > 0 ? string(" (± ", sig(s.se, 2), ") ") : " ",
+            "rel = ", rpad(sig(s.relative_defect, 3), 10), " ",
+            s.pass ? "ok" : "FAIL"
+        )
     end
-    print(io, "  max_defect = ", sig(r.max_defect, 4), ", total_defect = ", sig(r.total_defect, 4),
-          ", verdict = ", r.pass ? "PASS" : "FAIL")
+    return print(
+        io, "  max_defect = ", sig(r.max_defect, 4), ", total_defect = ", sig(r.total_defect, 4),
+        ", verdict = ", r.pass ? "PASS" : "FAIL"
+    )
 end
 Base.show(io::IO, r::NaturalityReport) =
-    print(io, "NaturalityReport(\"", r.morphism.name, "\", max_defect=", sig(r.max_defect, 4),
-          ", ", r.pass ? "pass" : "FAIL", ")")
+    print(
+    io, "NaturalityReport(\"", r.morphism.name, "\", max_defect=", sig(r.max_defect, 4),
+    ", ", r.pass ? "pass" : "FAIL", ")"
+)
 
 """
     check_naturality(case::NaturalityCase; seed = case.seed, ntasks = Threads.nthreads(), verbose = false) -> NaturalityResult

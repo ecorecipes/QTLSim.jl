@@ -49,8 +49,10 @@ struct DirDrivers
 end
 function dir_drivers(V, V2, sk4, ss2v)
     NB = length(V)
-    DirDrivers([V[a] > 0 ? sk4[a] / V[a] : 0.0 for a in 1:NB], [V[a] > 0 ? ss2v[a] / V[a] : 0.0 for a in 1:NB],
-               [V[a] > 0 ? V2[a] / V[a]^2 : 0.0 for a in 1:NB])
+    return DirDrivers(
+        [V[a] > 0 ? sk4[a] / V[a] : 0.0 for a in 1:NB], [V[a] > 0 ? ss2v[a] / V[a] : 0.0 for a in 1:NB],
+        [V[a] > 0 ? V2[a] / V[a]^2 : 0.0 for a in 1:NB]
+    )
 end
 
 """
@@ -67,7 +69,7 @@ function qt_step!(QT::Matrix{Float64}, P, m, Ks, g::LDGroups, d::LDDrivers, dd::
     QT .= (1 - 5εs) .* QT .- (2εs) .* QT' .+ (εs * d.k3[a]) .* Σ
     QT .= R .* QT .* R'
     QT .= (1 - 5εo) .* QT .- (2εo) .* QT' .+ (εo * d.k3[a]) .* Σ
-    QT
+    return QT
 end
 
 """
@@ -76,7 +78,7 @@ zeroth-order T̄.
 """
 function qt_increments(QT, T0, d::LDDrivers)
     δP = d.β .* (QT .+ QT')
-    (; δP, δH = 2 .* δP, δm = d.β .* T0)
+    return (; δP, δH = 2 .* δP, δm = d.β .* T0)
 end
 
 """

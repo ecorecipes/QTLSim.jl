@@ -17,7 +17,7 @@ const SLIM = find_slim(); SLIM === nothing && error(slim_missing())
 const QTSIM = find_qtsim(); QTSIM === nothing && error(qtsim_missing())
 
 function qtsim_options(q::Params, seed)
-    """
+    return """
     Sample $(q.Sample)
     PopSize $(q.PopSize)
     NoQTL $(q.NoQTL)
@@ -34,28 +34,38 @@ end
 "Genetic variance in QTSim's last output line."
 function qtsim_end_vg(q::Params, seed)
     path = tempname() * ".txt"; write(path, qtsim_options(q, seed))
-    text = try read(`$QTSIM $path`, String) finally rm(path; force = true) end
+    text = try
+        read(`$QTSIM $path`, String)
+    finally
+        rm(path; force = true)
+    end
     occursin("Pop all died", text) && error("QTSim run died (seed $seed)")
     rows = [split(l, '\t') for l in split(text, '\n') if occursin(r"^\d+\t", l)]
-    parse(Float64, rows[end][4])
+    return parse(Float64, rows[end][4])
 end
 
 "Genetic variance in the SLiM model's last output line."
 function slim_end_vg(model::AbstractString, seed)
     path = tempname() * ".slim"; write(path, model)
-    text = try read(`$SLIM -s $seed $path`, String) finally rm(path; force = true) end
+    text = try
+        read(`$SLIM -s $seed $path`, String)
+    finally
+        rm(path; force = true)
+    end
     rows = [split(l, '\t') for l in split(text, '\n') if occursin(r"^\d+\t", l)]
-    parse(Float64, rows[end][3])
+    return parse(Float64, rows[end][3])
 end
 
 kernel_end_vg(q::Params, seed) = simulate(q; seed).geno_var[end]
 
 R = isempty(ARGS) ? 40_000 : parse(Int, ARGS[1])
-base = Params(PopSize = 1000, NoQTL = 1, Ploidy = 2, PhenotypeVar = 0.02, Heritability = 0.5, Sample = 1,
-              MutationScalar = 0.001, MutationRatePerGamete = 0.0002, InitFitnessSD = -1.0, NoGenerations = 500)
+base = Params(
+    PopSize = 1000, NoQTL = 1, Ploidy = 2, PhenotypeVar = 0.02, Heritability = 0.5, Sample = 1,
+    MutationScalar = 0.001, MutationRatePerGamete = 0.0002, InitFitnessSD = -1.0, NoGenerations = 500
+)
 model = slim_script(lifecycle().generation, base)
 programs = (:QTSim, :SLiM, :kernel)
-seedlist = Dict(p => unique(rand(Xoshiro(9000 + i), 2^30:2^31, 2R))[1:R] for (i, p) in enumerate(programs))
+seedlist = Dict(p => unique(rand(Xoshiro(9000 + i), (2^30):(2^31), 2R))[1:R] for (i, p) in enumerate(programs))
 jobs = [(p, k) for p in programs for k in 1:R]
 out = Vector{Float64}(undef, length(jobs))
 t = @elapsed Threads.@threads :greedy for j in eachindex(jobs)
@@ -67,13 +77,17 @@ d = Dict(p => [out[j] for j in eachindex(jobs) if jobs[j][1] === p] for p in pro
 @printf("%d runs per program (%.0f min); genetic variance at generation %d\n", R, t / 60, base.NoGenerations - 1)
 for p in programs
     x = d[p]
-    @printf("  %-7s mean %.7f ± %.7f   median %.7f   q90 %.6f   q99 %.6f\n", p, mean(x), std(x) / sqrt(length(x)),
-            median(x), quantile(x, 0.9), quantile(x, 0.99))
+    @printf(
+        "  %-7s mean %.7f ± %.7f   median %.7f   q90 %.6f   q99 %.6f\n", p, mean(x), std(x) / sqrt(length(x)),
+        median(x), quantile(x, 0.9), quantile(x, 0.99)
+    )
 end
 for (a, b) in ((:SLiM, :QTSim), (:kernel, :QTSim), (:SLiM, :kernel))
     u, v = d[a], d[b]
     diff = mean(u) - mean(v); se = sqrt(var(u) / length(u) + var(v) / length(v))
-    @printf("  %-6s − %-6s %+.2f%% ± %.2f%% (95%%)  Welch p = %.3g  KS p = %.3g  AD p = %.3g\n", a, b,
-            100 * diff / mean(v), 196 * se / mean(v), pvalue(UnequalVarianceTTest(u, v)),
-            pvalue(ApproximateTwoSampleKSTest(u, v)), pvalue(KSampleADTest(u, v)))
+    @printf(
+        "  %-6s − %-6s %+.2f%% ± %.2f%% (95%%)  Welch p = %.3g  KS p = %.3g  AD p = %.3g\n", a, b,
+        100 * diff / mean(v), 196 * se / mean(v), pvalue(UnequalVarianceTTest(u, v)),
+        pvalue(ApproximateTwoSampleKSTest(u, v)), pvalue(KSampleADTest(u, v))
+    )
 end

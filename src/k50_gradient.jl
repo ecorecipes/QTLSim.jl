@@ -25,7 +25,7 @@
 function _log_too_few(K::Integer, w::Real, nmin::Integer)
     w <= 0 && return 0.0
     w >= 1 && return K < nmin ? 0.0 : -Inf
-    nmin == 1 ? K * log1p(-w) : (K - 1) * log1p(-w) + log1p((K - 1) * w)
+    return nmin == 1 ? K * log1p(-w) : (K - 1) * log1p(-w) + log1p((K - 1) * w)
 end
 
 # log of the integrated hazard η = −log(1 − h) of one generation, h = P(fewer than nmin survive)
@@ -33,13 +33,13 @@ function _log_generation_hazard(K::Integer, w::Real, nmin::Integer)
     lh = _log_too_few(K, w, nmin)
     lh == -Inf && return -Inf
     lh < -36.0 && return lh                         # η = h + h²/2 + …
-    if lh > -1e-8                                   # h → 1: 1 − h = P(at least nmin survive), to leading order in K w
+    if lh > -1.0e-8                                   # h → 1: 1 − h = P(at least nmin survive), to leading order in K w
         w <= 0 && return Inf
         l1mh = nmin == 1 ? log(K) + log(w) : log(K) + log(K - 1) - log(2.0) + 2 * log(w)
         return log(-l1mh)
     end
     l1mh = lh > -log(2.0) ? log(-expm1(lh)) : log1p(-exp(lh))
-    log(-l1mh)
+    return log(-l1mh)
 end
 
 """
@@ -64,8 +64,10 @@ continuation matters only for the first generation or two after the trajectory e
 Returns `(; logH, continued)`: the log cumulative hazard and the number of generations taken
 from the continuation. Only for `Demography = :fixed`.
 """
-function log_cumulative_hazard(p::Params, Wbar::AbstractVector{<:Real}; from::Integer = 0,
-                               generations::Integer = length(Wbar) - from)
+function log_cumulative_hazard(
+        p::Params, Wbar::AbstractVector{<:Real}; from::Integer = 0,
+        generations::Integer = length(Wbar) - from
+    )
     p.Demography === :fixed ||
         throw(ArgumentError("log_cumulative_hazard is for Demography = :fixed, got :$(p.Demography)"))
     n = length(Wbar)
@@ -75,14 +77,14 @@ function log_cumulative_hazard(p::Params, Wbar::AbstractVector{<:Real}; from::In
     acc = -Inf                                      # log H so far
     add(l) = l == -Inf ? acc : acc == -Inf ? l : (a = max(acc, l); a == Inf ? Inf : a + log1p(exp(min(acc, l) - a)))
     last = min(n, from + generations)
-    for t in from+1:last
+    for t in (from + 1):last
         acc = add(_log_generation_hazard(K, Float64(Wbar[t]), nmin))
     end
     continued = from + generations - last
     if continued > 0
         lw = log(max(Float64(Wbar[n]), 0.0))
-        d1 = n >= 2 ? min(lw - log(Float64(Wbar[n-1])), 0.0) : 0.0
-        d2 = n >= 3 ? min(lw - 2 * log(Float64(Wbar[n-1])) + log(Float64(Wbar[n-2])), 0.0) : 0.0
+        d1 = n >= 2 ? min(lw - log(Float64(Wbar[n - 1])), 0.0) : 0.0
+        d2 = n >= 3 ? min(lw - 2 * log(Float64(Wbar[n - 1])) + log(Float64(Wbar[n - 2])), 0.0) : 0.0
         for _ in 1:continued
             (acc == Inf || !isfinite(lw)) && (acc = Inf; break)
             d1 += d2
@@ -90,7 +92,7 @@ function log_cumulative_hazard(p::Params, Wbar::AbstractVector{<:Real}; from::In
             acc = add(_log_generation_hazard(K, exp(lw), nmin))
         end
     end
-    (; logH = acc, continued)
+    return (; logH = acc, continued)
 end
 
 """
@@ -118,8 +120,10 @@ Returns `(; logH, h, logP, log1mP, P2000, extinct, continued, fallback)`:
 A trajectory that dies before the move has `logH = Inf` (`P2000 = 0`). Requires Catlab; only for
 `MoveType = :continuous`, one trait, `Demography = :fixed`.
 """
-function emulated_log_hazard(p::Params; loci::Symbol = :spectrum, spectrum = TWO_STAGE_SCREEN, burnin::Integer = 2000,
-                             horizon::Integer = 2000, VG::Real = burnin_start_vg(p))
+function emulated_log_hazard(
+        p::Params; loci::Symbol = :spectrum, spectrum = TWO_STAGE_SCREEN, burnin::Integer = 2000,
+        horizon::Integer = 2000, VG::Real = burnin_start_vg(p)
+    )
     p.MoveType === :continuous || throw(ArgumentError("emulated_log_hazard is for MoveType = :continuous; got :$(p.MoveType)"))
     p.NoTraits == 1 || throw(ArgumentError("emulated_log_hazard is for one trait; NoTraits = $(p.NoTraits)"))
     p.Demography === :fixed || throw(ArgumentError("emulated_log_hazard is for Demography = :fixed, got :$(p.Demography)"))
@@ -133,16 +137,20 @@ function emulated_log_hazard(p::Params; loci::Symbol = :spectrum, spectrum = TWO
     c = log_cumulative_hazard(q, m.mean_fitness; from = burnin, generations = horizon)
     H = exp(c.logH)
     log1mP = H > log(2.0) ? log1p(-exp(-H)) : log(-expm1(-H))
-    (; logH = c.logH, h = log(log(2.0)) - c.logH, logP = -H, log1mP, P2000 = exp(-H), extinct = m.extinct,
-     continued = c.continued, fallback)
+    return (;
+        logH = c.logH, h = log(log(2.0)) - c.logH, logP = -H, log1mP, P2000 = exp(-H), extinct = m.extinct,
+        continued = c.continued, fallback,
+    )
 end
 
 # one evaluation of the target for k50_gradient: h and the fallback generation at log k and
 # the named fields multiplied by exp(shift)
 # (the starting variance of the burn-in is each point's own, as in `emulate`)
-_kg_point(p::Params, lk::Real, kw; field::Union{Nothing,Symbol} = nothing, shift::Real = 0.0) =
-    emulated_log_hazard(field === nothing ? Params(p; MoveFitnessSD = exp(lk)) :
-                        Params(p; MoveFitnessSD = exp(lk), (field => getfield(p, field) * exp(shift),)...); kw...)
+_kg_point(p::Params, lk::Real, kw; field::Union{Nothing, Symbol} = nothing, shift::Real = 0.0) =
+    emulated_log_hazard(
+    field === nothing ? Params(p; MoveFitnessSD = exp(lk)) :
+        Params(p; MoveFitnessSD = exp(lk), (field => getfield(p, field) * exp(shift),)...); kw...
+)
 
 """
     k50_gradient(p::Params; loci = :spectrum, spectrum = QTLSim.TWO_STAGE_SCREEN,
@@ -208,11 +216,13 @@ elasticities (it reads `PhenotypeVar`, `Heritability` and `MutationScalar` only 
 elasticity in `V_E` at a fixed mutational variance, small when `ω² ≫ V_E`). A deterministic
 closure only (`replicates = 0`); `Demography = :fixed`. Requires Catlab.
 """
-function k50_gradient(p::Params; loci::Symbol = :spectrum, spectrum = TWO_STAGE_SCREEN,
-                      names = (:PhenotypeVar, :Heritability, :MutationScalar, :InitFitnessSD),
-                      rel::Real = 1e-2, dh::Real = 0.5, htol::Real = 0.02, bracket = nothing, onswitch::Symbol = :grid,
-                      burnin::Integer = 2000, horizon::Integer = 2000, rtol::Real = 1e-2, minstep::Real = 1e-10,
-                      maxevals::Integer = 200)
+function k50_gradient(
+        p::Params; loci::Symbol = :spectrum, spectrum = TWO_STAGE_SCREEN,
+        names = (:PhenotypeVar, :Heritability, :MutationScalar, :InitFitnessSD),
+        rel::Real = 1.0e-2, dh::Real = 0.5, htol::Real = 0.02, bracket = nothing, onswitch::Symbol = :grid,
+        burnin::Integer = 2000, horizon::Integer = 2000, rtol::Real = 1.0e-2, minstep::Real = 1.0e-10,
+        maxevals::Integer = 200
+    )
     onswitch in (:grid, :flag) || throw(ArgumentError("onswitch must be :grid or :flag, got :$onswitch"))
     rel > 0 && dh > 0 && htol > 0 && 0 < minstep <= rel ||
         throw(ArgumentError("need rel, dh, htol > 0 and 0 < minstep ≤ rel"))
@@ -222,30 +232,40 @@ function k50_gradient(p::Params; loci::Symbol = :spectrum, spectrum = TWO_STAGE_
         θ > 0 || throw(ArgumentError("an elasticity needs a positive parameter; $n = $θ"))
     end
     isbeta = loci === :spectrum && get(spectrum, :solver, :grid) === :beta
-    r = _k50_gradient(p, P.names, loci, spectrum, isbeta ? :beta : loci === :spectrum ? :grid : :none;
-                      rel, dh, htol, bracket, burnin, horizon, rtol, minstep, maxevals)
+    r = _k50_gradient(
+        p, P.names, loci, spectrum, isbeta ? :beta : loci === :spectrum ? :grid : :none;
+        rel, dh, htol, bracket, burnin, horizon, rtol, minstep, maxevals
+    )
     (r.status === :fallback_switch && onswitch === :grid && isbeta) || return r
     grid = NamedTuple(k => v for (k, v) in pairs(spectrum) if k !== :solver)
-    g = _k50_gradient(p, P.names, loci, grid, :grid; rel, dh, htol, bracket = (r.k50 * exp(-0.02), r.k50 * exp(0.02)),
-                      burnin, horizon, rtol, minstep, maxevals)
-    merge(g, (; beta = r, evals = g.evals + r.evals))
+    g = _k50_gradient(
+        p, P.names, loci, grid, :grid; rel, dh, htol, bracket = (r.k50 * exp(-0.02), r.k50 * exp(0.02)),
+        burnin, horizon, rtol, minstep, maxevals
+    )
+    return merge(g, (; beta = r, evals = g.evals + r.evals))
 end
 
-function _k50_gradient(p::Params, names::Vector{Symbol}, loci, spectrum, solver; rel, dh, htol, bracket, burnin, horizon, rtol,
-                       minstep, maxevals)
+function _k50_gradient(
+        p::Params, names::Vector{Symbol}, loci, spectrum, solver; rel, dh, htol, bracket, burnin, horizon, rtol,
+        minstep, maxevals
+    )
     kw = (; loci, spectrum, burnin, horizon)
-    evals = 0
+    evals = Ref(0)
     nan = NamedTuple{Tuple(names)}(ntuple(_ -> NaN, length(names)))
     nofb = merge((; base = -1, k = (-1, -1)), NamedTuple{Tuple(names)}(ntuple(_ -> (-1, -1), length(names))))
-    result(status; k50 = NaN, e = nan, h0 = NaN, hk = NaN, step = NaN, steps = nan, asym = NaN, fb = nofb, straddle = false,
-           shift = false, continued = false) =
-        (; k50, elasticities = e, defined = status === :ok, status, h0, dh_dlogk = hk, step, steps, asymmetry = asym,
-         fallback = fb, straddle, shift, continued, solver, beta = nothing, evals)
-    ev(lk; field = nothing, shift = 0.0) = (evals += 1; _kg_point(p, lk, kw; field, shift))
+    result(
+        status; k50 = NaN, e = nan, h0 = NaN, hk = NaN, step = NaN, steps = nan, asym = NaN, fb = nofb, straddle = false,
+        shift = false, continued = false
+    ) =
+        (;
+        k50, elasticities = e, defined = status === :ok, status, h0, dh_dlogk = hk, step, steps, asymmetry = asym,
+        fallback = fb, straddle, shift, continued, solver, beta = nothing, evals = evals[],
+    )
+    ev(lk; field = nothing, shift = 0.0) = (evals[] += 1; _kg_point(p, lk, kw; field, shift))
     # (1) a bracket a < b in log k with h(a) ≥ 0 > h(b)
     if bracket === nothing
         s = emulated_half_survival_rate(p; loci, spectrum, burnin, horizon, rtol)
-        evals += s.evals
+        evals[] += s.evals
         0 < s.k50 < Inf || return result(:no_k50; k50 = s.k50)
         a, b = log(s.k50) - 0.51rtol, log(s.k50) + 0.51rtol
     else
@@ -265,7 +285,7 @@ function _k50_gradient(p::Params, names::Vector{Symbol}, loci, spectrum, solver;
     fa, fb, side = ea.h, eb.h, 0
     slope = NaN
     while abs(e0.h) > htol
-        (b - a < 1e-14 || evals >= maxevals) && return result(evals >= maxevals ? :max_evals : :no_root; k50 = exp((a + b) / 2), h0 = e0.h)
+        (b - a < 1.0e-14 || evals[] >= maxevals) && return result(evals[] >= maxevals ? :max_evals : :no_root; k50 = exp((a + b) / 2), h0 = e0.h)
         usable = isfinite(fa) && isfinite(fb) && max(abs(fa), abs(fb)) < 30
         x = usable ? a + (b - a) * fa / (fa - fb) : (a + b) / 2
         (x <= a || x >= b || !isfinite(x)) && (x = (a + b) / 2)
@@ -291,7 +311,7 @@ function _k50_gradient(p::Params, names::Vector{Symbol}, loci, spectrum, solver;
     ok = false
     cuts = 0
     for _ in 1:12
-        evals >= maxevals && return result(:max_evals; k50, h0)
+        evals[] >= maxevals && return result(:max_evals; k50, h0)
         ep, em = ev(lk0 + δ), ev(lk0 - δ)
         fin = isfinite(ep.h) && isfinite(em.h)
         span = fin ? abs(ep.h - em.h) / 2 : Inf
@@ -308,7 +328,7 @@ function _k50_gradient(p::Params, names::Vector{Symbol}, loci, spectrum, solver;
             δ = max(fin ? δ * dh / span : δ / 8, minstep)
         end
     end
-    fbs = Dict{Symbol,Tuple{Int,Int}}(:k => (ep.fallback, em.fallback))
+    fbs = Dict{Symbol, Tuple{Int, Int}}(:k => (ep.fallback, em.fallback))
     all3(u, v) = (fb0, u, v)
     function flags(fbs)
         st = sh = false
@@ -317,14 +337,16 @@ function _k50_gradient(p::Params, names::Vector{Symbol}, loci, spectrum, solver;
             any(>=(0), t) && any(<(0), t) && (st = true)
             all(>=(0), t) && !(t[1] == t[2] == t[3]) && (sh = true)
         end
-        st, sh
+        return st, sh
     end
     fbnt(fbs) = merge((; base = fb0, k = fbs[:k]), NamedTuple{Tuple(names)}(Tuple(get(fbs, n, (-1, -1)) for n in names)))
     if !ok
         fin = isfinite(ep.h) && isfinite(em.h)
         st, sh = flags(fbs)
-        return result(!fin ? :not_finite : (st || sh) ? :fallback_switch : :not_finite; k50, h0, step = δ, fb = fbnt(fbs),
-                      straddle = st, shift = sh, continued)
+        return result(
+            !fin ? :not_finite : (st || sh) ? :fallback_switch : :not_finite; k50, h0, step = δ, fb = fbnt(fbs),
+            straddle = st, shift = sh, continued
+        )
     end
     continued |= ep.extinct | em.extinct
     hk = (ep.h - em.h) / 2δ
@@ -339,7 +361,7 @@ function _k50_gradient(p::Params, names::Vector{Symbol}, loci, spectrum, solver;
         val = NaN
         cuts = 0
         for _ in 1:12
-            evals >= maxevals && (status = :max_evals; break)
+            evals[] >= maxevals && (status = :max_evals; break)
             up, um = ev(lk0; field = n, shift = d), ev(lk0; field = n, shift = -d)
             fbs[n] = (up.fallback, um.fallback)
             fin = isfinite(up.h) && isfinite(um.h)
@@ -370,6 +392,8 @@ function _k50_gradient(p::Params, names::Vector{Symbol}, loci, spectrum, solver;
     st, sh = flags(fbs)
     status === :ok && any(isnan, es) && (status = :not_finite)
     T = NamedTuple{Tuple(names)}
-    result(status; k50, e = T(Tuple(es)), h0, hk, step = δ, steps = T(Tuple(ss)), asym, fb = fbnt(fbs), straddle = st,
-           shift = sh, continued)
+    return result(
+        status; k50, e = T(Tuple(es)), h0, hk, step = δ, steps = T(Tuple(ss)), asym, fb = fbnt(fbs), straddle = st,
+        shift = sh, continued
+    )
 end

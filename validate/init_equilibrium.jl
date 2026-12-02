@@ -143,24 +143,36 @@ const MID = SMOKE ? 20 : 200
 const PUBBS = SMOKE ? (50,) : (300, 1000)
 const NPUB, RPUB = SMOKE ? (1, 2) : (2, 10)
 
-base(; kw...) = Params(; Ploidy = 2, PopSize = 1000, Sample = 1, NoGenerations = T0 + CAP, MoveFitnessSDGen = T0,
-                       MoveType = :continuous, kw...)
-paper(; kw...) = base(; PhenotypeVar = 0.0348, Heritability = 0.2325, MutationScalar = 0.00268, MutationRatePerGamete = 1e-4,
-                      InitFitnessSD = 5.13, kw...)
+base(; kw...) = Params(;
+    Ploidy = 2, PopSize = 1000, Sample = 1, NoGenerations = T0 + CAP, MoveFitnessSDGen = T0,
+    MoveType = :continuous, kw...
+)
+paper(; kw...) = base(;
+    PhenotypeVar = 0.0348, Heritability = 0.2325, MutationScalar = 0.00268, MutationRatePerGamete = 1.0e-4,
+    InitFitnessSD = 5.13, kw...
+)
 const CELLS = [
     (name = "P100", p = paper(NoQTL = 100, RecombPoissonMean = 3.0), kfast = 0.03, kslow = 0.00492),
     (name = "P1000", p = paper(NoQTL = 1000, RecombPoissonMean = 5.0), kfast = 0.03, kslow = 0.00492),
-    (name = "G", p = base(NoQTL = 100, PhenotypeVar = 1.0, Heritability = 0.5, MutationScalar = 0.01, MutationRatePerGamete = 0.01,
-                          RecombPoissonMean = 2.0), kfast = 0.3, kslow = 0.1),
-    (name = "H", p = base(NoQTL = 100, PhenotypeVar = 1.0, Heritability = 0.5, MutationScalar = 0.01, MutationRatePerGamete = 2.5e-5,
-                          RecombPoissonMean = 2.0), kfast = 0.5, kslow = 0.1),
+    (
+        name = "G", p = base(
+            NoQTL = 100, PhenotypeVar = 1.0, Heritability = 0.5, MutationScalar = 0.01, MutationRatePerGamete = 0.01,
+            RecombPoissonMean = 2.0
+        ), kfast = 0.3, kslow = 0.1,
+    ),
+    (
+        name = "H", p = base(
+            NoQTL = 100, PhenotypeVar = 1.0, Heritability = 0.5, MutationScalar = 0.01, MutationRatePerGamete = 2.5e-5,
+            RecombPoissonMean = 2.0
+        ), kfast = 0.5, kslow = 0.1,
+    ),
 ]
 
 # --- one population ---------------------------------------------------------------------
 
 function genic_variance(w::World)
     G = genomes(w)
-    sum(var(view(G, l, 1, :) .+ view(G, l, 2, :)) for l in axes(G, 1))
+    return sum(var(view(G, l, 1, :) .+ view(G, l, 2, :)) for l in axes(G, 1))
 end
 
 # the World at generation T0: burned in from zero (B < 0) or from the stationary spectrum
@@ -171,25 +183,25 @@ function world_at_move(p::Params, B::Integer, rng, theory)
     else
         w = equilibrium_world(p, rng; burnin = B, at = T0, target = theory.target, spectrum = theory.st)
     end
-    for it in w.gen:T0-1
+    for it in w.gen:(T0 - 1)
         w.gen = it
         generation!(w, rng)
         w.extinct && break
     end
-    w
+    return w
 end
 
 # generations from T0 on at move rate k, up to n of them; `at(w, t)` is called before generation T0 + t
 function move!(w::World, p::Params, k::Real, n::Integer, rng, at = (w, t) -> nothing)
     w.p = Params(p; MoveFitnessSD = k)
-    for t in 0:n-1
+    for t in 0:(n - 1)
         at(w, t)
         w.gen = T0 + t
         generation!(w, rng)
         w.extinct && return t
     end
     at(w, n)
-    n
+    return n
 end
 
 gmean(w) = (develop!(w); mean(view(w.genotype, 1:w.N)))
@@ -199,21 +211,27 @@ function run_one(cell, B::Integer, seed::Integer, theory)
     p = cell.p
     w = world_at_move(p, B, MersenneTwister(seed), theory)
     nan = NaN
-    w.extinct && return (; vg0 = nan, genic0 = nan, ld0 = nan, zbar0 = nan, text = -1, fast_alive = false,
-                         adv200 = nan, vg200 = nan, vg1000 = nan, lag1000 = nan, slow_alive = false)
+    w.extinct && return (;
+        vg0 = nan, genic0 = nan, ld0 = nan, zbar0 = nan, text = -1, fast_alive = false,
+        adv200 = nan, vg200 = nan, vg1000 = nan, lag1000 = nan, slow_alive = false,
+    )
     vg0, zbar0, genic0 = gvar(w), gmean(w), genic_variance(w)
     text = move!(deepcopy(w), p, cell.kfast, CAP, MersenneTwister(seed + 5000))
     adv200 = vg200 = vg1000 = lag1000 = nan
     v = deepcopy(w)
-    tslow = move!(v, p, cell.kslow, SLOW, MersenneTwister(seed + 7000), (v, t) -> begin
-        if t == MID
-            adv200, vg200 = (gmean(v) - zbar0) / MID, gvar(v)
-        elseif t == SLOW
-            vg1000, lag1000 = gvar(v), v.θ - gmean(v)
+    tslow = move!(
+        v, p, cell.kslow, SLOW, MersenneTwister(seed + 7000), (v, t) -> begin
+            if t == MID
+                adv200, vg200 = (gmean(v) - zbar0) / MID, gvar(v)
+            elseif t == SLOW
+                vg1000, lag1000 = gvar(v), v.θ - gmean(v)
+            end
         end
-    end)
-    (; vg0, genic0, ld0 = vg0 - genic0, zbar0, text, fast_alive = text == CAP,
-     adv200, vg200, vg1000, lag1000, slow_alive = tslow == SLOW && !v.extinct)
+    )
+    return (;
+        vg0, genic0, ld0 = vg0 - genic0, zbar0, text, fast_alive = text == CAP,
+        adv200, vg200, vg1000, lag1000, slow_alive = tslow == SLOW && !v.extinct,
+    )
 end
 
 # --- statistics -------------------------------------------------------------------------
@@ -224,7 +242,7 @@ function ratio(x, y)              # mean(y)/mean(x) and its 95% interval (delta 
     (length(x) < 2 || length(y) < 2) && return (NaN, NaN, NaN)
     r = mean(y) / mean(x)
     se = abs(r) * sqrt((sem(y) / mean(y))^2 + (sem(x) / mean(x))^2)
-    (r, r - 1.96se, r + 1.96se)
+    return (r, r - 1.96se, r + 1.96se)
 end
 fisher(a, na, b, nb) = pvalue(FisherExactTest(a, na - a, b, nb - b))
 finite(v) = filter(isfinite, v)
@@ -245,7 +263,7 @@ function verdict(ref, arm; ksm = KSM, ratiom = RATIOM, survival = true)
         r, lo, hi = ratio(col(ref, m), col(arm, m))
         isnan(r) && continue
         (lo > 1.05 || hi < 0.95) && push!(fails, @sprintf("ratio %s %.3f [%.3f, %.3f]", m, r, lo, hi))
-        (lo < 0.90 || hi > 1.10) && push!(open, @sprintf("%s [%.3f, %.3f]", m, lo, hi))
+        (lo < 0.9 || hi > 1.1) && push!(open, @sprintf("%s [%.3f, %.3f]", m, lo, hi))
     end
     if survival
         for m in (:fast_alive, :slow_alive)
@@ -253,21 +271,27 @@ function verdict(ref, arm; ksm = KSM, ratiom = RATIOM, survival = true)
             pv < 0.01 && push!(fails, @sprintf("Fisher %s p = %.2g", m, pv))
         end
     end
-    (isempty(fails) ? (isempty(open) ? "PASS" : "INCONCLUSIVE") : "FAIL", fails, open)
+    return (isempty(fails) ? (isempty(open) ? "PASS" : "INCONCLUSIVE") : "FAIL", fails, open)
 end
 
 # the power of the KS test at α = 0.01 with n per arm, by simulation
 function ks_power(n; shift = 0.0, scale = 1.0, reps = 2000, rng = MersenneTwister(1))
-    count(_ -> ks(randn(rng, n), shift .+ scale .* randn(rng, n)) < 0.01, 1:reps) / reps
+    return count(_ -> ks(randn(rng, n), shift .+ scale .* randn(rng, n)) < 0.01, 1:reps) / reps
 end
 
 # --- the cells --------------------------------------------------------------------------
 
-say("QTLSim validate/init_equilibrium.jl: R = $R per arm, T0 = $T0, burn-ins $(BS), cap $CAP, slow move $SLOW generations, ",
-    "SEED_OFFSET = $SEED_OFFSET, $(Threads.nthreads()) threads", SMOKE ? " (SMOKE)" : "")
-say(@sprintf("power of the KS test at α = 0.01, %d per arm (2000 simulated pairs): shift 0.3 SD %.2f, 0.4 SD %.2f, 0.5 SD %.2f; SD ratio 0.75 %.2f, 0.6 %.2f, 0.5 %.2f; no difference %.3f",
-             R, ks_power(R; shift = 0.3), ks_power(R; shift = 0.4), ks_power(R; shift = 0.5), ks_power(R; scale = 0.75),
-             ks_power(R; scale = 0.6), ks_power(R; scale = 0.5), ks_power(R)))
+say(
+    "QTLSim validate/init_equilibrium.jl: R = $R per arm, T0 = $T0, burn-ins $(BS), cap $CAP, slow move $SLOW generations, ",
+    "SEED_OFFSET = $SEED_OFFSET, $(Threads.nthreads()) threads", SMOKE ? " (SMOKE)" : ""
+)
+say(
+    @sprintf(
+        "power of the KS test at α = 0.01, %d per arm (2000 simulated pairs): shift 0.3 SD %.2f, 0.4 SD %.2f, 0.5 SD %.2f; SD ratio 0.75 %.2f, 0.6 %.2f, 0.5 %.2f; no difference %.3f",
+        R, ks_power(R; shift = 0.3), ks_power(R; shift = 0.4), ks_power(R; shift = 0.5), ks_power(R; scale = 0.75),
+        ks_power(R; scale = 0.6), ks_power(R; scale = 0.5), ks_power(R)
+    )
+)
 
 theories = map(CELLS) do c
     st = stationary_spectrum(c.p)
@@ -276,9 +300,13 @@ theories = map(CELLS) do c
 end
 say("\ntheory per cell: the stationary spectrum's V (linkage equilibrium), the moments equilibrium (rare alleles, drift), the sampler's target and sites")
 for (c, th) in zip(CELLS, theories)
-    say(@sprintf("  %-6s spectrum V %.5g  moments V_G %.5g genic %.5g ld %.4g  target %.5g  sites %.0f  n %.1f  SD(mean genotype) %.4g  k_fast %g k_slow %g",
-                 c.name, th.st.VG, th.me.VG, th.me.genic, th.me.ld, th.target, QTLSim.stationary_sites(th.st), th.st.nparents,
-                 sqrt(QTLSim.stationary_mean_var(c.p, th.st; VG = th.target)), c.kfast, c.kslow))
+    say(
+        @sprintf(
+            "  %-6s spectrum V %.5g  moments V_G %.5g genic %.5g ld %.4g  target %.5g  sites %.0f  n %.1f  SD(mean genotype) %.4g  k_fast %g k_slow %g",
+            c.name, th.st.VG, th.me.VG, th.me.genic, th.me.ld, th.target, QTLSim.stationary_sites(th.st), th.st.nparents,
+            sqrt(QTLSim.stationary_mean_var(c.p, th.st; VG = th.target)), c.kfast, c.kslow
+        )
+    )
 end
 
 const ARMS = (-1, BS...)
@@ -294,7 +322,7 @@ rows = sweep(jobs; cache = CACHE, id = j -> "$(CELLS[j.ci].name)|$(j.B)|$(j.i)",
 end
 say(@sprintf("\n%d populations in %.0f s (cached rows are not rerun)", length(jobs), time() - t0))
 
-answers = Dict{String,Any}()
+answers = Dict{String, Any}()
 allfails = String[]
 for (ci, c) in enumerate(CELLS)
     of(B) = [rows[k] for k in eachindex(jobs) if jobs[k].ci == ci && jobs[k].B == B]
@@ -307,10 +335,14 @@ for (ci, c) in enumerate(CELLS)
         tx = col(:text); tx = tx[tx .>= 0]
         q(v, x) = isempty(v) ? NaN : quantile(v, x)
         mm(v) = isempty(v) ? NaN : mean(v)
-        say(@sprintf("  %-8s %4d    %9.4g ± %-8.2g (%.3f) %9.4g ± %-8.2g %9.3g   %8.4g     %6.0f [%5.0f, %5.0f]      %4d       %4d      %9.4g  %9.4g  %9.4g  %9.4g",
-                     armname(B), count(r -> r.text < 0, a), mm(col(:vg0)), sem(col(:vg0)), std(col(:vg0)) / mm(col(:vg0)),
-                     mm(col(:genic0)), sem(col(:genic0)), mm(col(:ld0)), std(col(:zbar0)), q(tx, 0.5), q(tx, 0.1), q(tx, 0.9),
-                     count(r -> r.fast_alive, a), count(r -> r.slow_alive, a), mm(col(:adv200)), mm(col(:vg200)), mm(col(:vg1000)), mm(col(:lag1000))))
+        say(
+            @sprintf(
+                "  %-8s %4d    %9.4g ± %-8.2g (%.3f) %9.4g ± %-8.2g %9.3g   %8.4g     %6.0f [%5.0f, %5.0f]      %4d       %4d      %9.4g  %9.4g  %9.4g  %9.4g",
+                armname(B), count(r -> r.text < 0, a), mm(col(:vg0)), sem(col(:vg0)), std(col(:vg0)) / mm(col(:vg0)),
+                mm(col(:genic0)), sem(col(:genic0)), mm(col(:ld0)), std(col(:zbar0)), q(tx, 0.5), q(tx, 0.1), q(tx, 0.9),
+                count(r -> r.fast_alive, a), count(r -> r.slow_alive, a), mm(col(:adv200)), mm(col(:vg200)), mm(col(:vg1000)), mm(col(:lag1000))
+            )
+        )
     end
     say("  against REF: KS p of each measure; ratio of means [95% interval]")
     verdicts = String[]
@@ -319,20 +351,30 @@ for (ci, c) in enumerate(CELLS)
         col(rs, m) = finite(Float64[getfield(r, m) for r in rs])
         say("  ", armname(B), ":")
         say("    KS p   ", join((@sprintf("%s %.3g", m, ks(col(ref, m), col(a, m))) for m in KSM), "  "))
-        say("    ratio  ", join((begin
-                                     r, lo, hi = ratio(col(ref, m), col(a, m))
-                                     @sprintf("%s %.3f [%.3f, %.3f]", m, r, lo, hi)
-                                 end for m in RATIOM), "  "))
-        say(@sprintf("    Fisher p  alive at the fast cap %.3g, alive at the slow end %.3g",
-                     fisher(count(r -> r.fast_alive, ref), length(ref), count(r -> r.fast_alive, a), length(a)),
-                     fisher(count(r -> r.slow_alive, ref), length(ref), count(r -> r.slow_alive, a), length(a))))
+        say(
+            "    ratio  ", join(
+                (
+                    begin
+                        r, lo, hi = ratio(col(ref, m), col(a, m))
+                        @sprintf("%s %.3f [%.3f, %.3f]", m, r, lo, hi)
+                    end for m in RATIOM
+                ), "  "
+            )
+        )
+        say(
+            @sprintf(
+                "    Fisher p  alive at the fast cap %.3g, alive at the slow end %.3g",
+                fisher(count(r -> r.fast_alive, ref), length(ref), count(r -> r.fast_alive, a), length(a)),
+                fisher(count(r -> r.slow_alive, ref), length(ref), count(r -> r.slow_alive, a), length(a))
+            )
+        )
         v, fails, open = verdict(ref, a)
         push!(verdicts, v)
         say("    ", v, isempty(fails) ? "" : ": " * join(fails, "; "), v == "INCONCLUSIVE" ? " (equivalence within 10% not shown: " * join(open, "; ") * ")" : "")
         v == "FAIL" && push!(allfails, "$(c.name) $(armname(B)): " * join(fails, "; "))
     end
     lastfail = findlast(==("FAIL"), verdicts)
-    answers[c.name] = lastfail === nothing ? (BS[1], verdicts[1]) : lastfail == length(BS) ? (nothing, "FAIL") : (BS[lastfail+1], verdicts[lastfail+1])
+    answers[c.name] = lastfail === nothing ? (BS[1], verdicts[1]) : lastfail == length(BS) ? (nothing, "FAIL") : (BS[lastfail + 1], verdicts[lastfail + 1])
     b, v = answers[c.name]
     say("  ", c.name, ": ", b === nothing ? "every burn-in of the grid fails" : "smallest burn-in from which none fails: B = $b ($v)")
 end
@@ -342,8 +384,10 @@ end
 const SIMDIR = joinpath(normpath(joinpath(@__DIR__, "..", "..")), "Repository", "Simulations")
 pubverdict = nothing
 if isdir(SIMDIR)
-    strata = ["QT0100-Possion3.0", "QT0100-Possion5.0", "QT0500-Possion3.0", "QT0500-Possion5.0",
-              "QT1000-Possion3.0", "QT1000-Possion5.0", "QT5000-Possion3.0", "QT5000-Possion5.0"]
+    strata = [
+        "QT0100-Possion3.0", "QT0100-Possion5.0", "QT0500-Possion3.0", "QT0500-Possion5.0",
+        "QT1000-Possion3.0", "QT1000-Possion5.0", "QT5000-Possion3.0", "QT5000-Possion5.0",
+    ]
     rng = MersenneTwister(20261110 + SEED_OFFSET)
     inputs = []
     for dir in strata
@@ -359,13 +403,15 @@ if isdir(SIMDIR)
         w = world_at_move(inp.p, B, MersenneTwister(seed), inp.theory)
         w.extinct && return (; vg0 = NaN, text = -1)
         vg0 = gvar(w)
-        (; vg0, text = move!(w, inp.p, inp.p.MoveFitnessSD, CAP, MersenneTwister(seed + 5000)))
+        return (; vg0, text = move!(w, inp.p, inp.p.MoveFitnessSD, CAP, MersenneTwister(seed + 5000)))
     end
     parms = (-1, PUBBS...)
     pjobs = [(; ii, B, i) for ii in eachindex(inputs) for B in parms for i in 1:RPUB]
     t0 = time()
-    prows = sweep(pjobs; cache = PUBCACHE, id = j -> "$(inputs[j.ii].dir)/$(inputs[j.ii].file)|$(j.B)|$(j.i)",
-                  cost = j -> inputs[j.ii].p.NoQTL^0.5 * ((j.B < 0 ? T0 : j.B) + CAP)) do j
+    prows = sweep(
+        pjobs; cache = PUBCACHE, id = j -> "$(inputs[j.ii].dir)/$(inputs[j.ii].file)|$(j.B)|$(j.i)",
+        cost = j -> inputs[j.ii].p.NoQTL^0.5 * ((j.B < 0 ? T0 : j.B) + CAP)
+    ) do j
         pub_one(inputs[j.ii], j.B, SEED_OFFSET + 50_000_000 + 100_000 * j.ii + 10_000 * (findfirst(==(j.B), parms) - 1) + j.i)
     end
     say("\n", "="^100, @sprintf("\nPUB: %d published inputs × %d populations per arm (%.0f s)", length(inputs), RPUB, time() - t0))
@@ -375,8 +421,10 @@ if isdir(SIMDIR)
         of(B) = [prows[k] for k in eachindex(pjobs) if pjobs[k].ii == ii && pjobs[k].B == B]
         ref = of(-1)
         mv(rs) = mean(finite([r.vg0 for r in rs])); mt(rs) = mean(Float64[r.text for r in rs if r.text >= 0])
-        line = @sprintf("  %-17s %-16s %5d %3.0f %9.3g %9.4g %7.0f (%2d)", inp.dir, inp.file, inp.p.NoQTL, inp.p.RecombPoissonMean,
-                        inp.p.MoveFitnessSD, mv(ref), mt(ref), count(r -> r.text == CAP, ref))
+        line = @sprintf(
+            "  %-17s %-16s %5d %3.0f %9.3g %9.4g %7.0f (%2d)", inp.dir, inp.file, inp.p.NoQTL, inp.p.RecombPoissonMean,
+            inp.p.MoveFitnessSD, mv(ref), mt(ref), count(r -> r.text == CAP, ref)
+        )
         for B in PUBBS
             a = of(B)
             push!(lv[B], log(mv(a) / mv(ref))); push!(lt[B], log(mt(a) / mt(ref)))
@@ -386,16 +434,20 @@ if isdir(SIMDIR)
     end
     function pooled(l)
         n = length(l); m = mean(l); h = Distributions.quantile(Distributions.TDist(n - 1), 0.975) * std(l) / sqrt(n)
-        (exp(m), exp(m - h), exp(m + h))
+        return (exp(m), exp(m - h), exp(m + h))
     end
-    pubverdict = Dict{Int,String}()
+    pubverdict = Dict{Int, String}()
     for B in PUBBS
         rv, rt = pooled(lv[B]), pooled(lt[B])
         fail = any(r -> r[2] > 1.05 || r[3] < 0.95, (rv, rt))
-        inside = all(r -> r[2] >= 0.90 && r[3] <= 1.10, (rv, rt))
+        inside = all(r -> r[2] >= 0.9 && r[3] <= 1.1, (rv, rt))
         pubverdict[B] = fail ? "FAIL" : inside ? "PASS" : "INCONCLUSIVE"
-        say(@sprintf("  B = %d: geometric mean over inputs of B/REF: vg0 %.3f [%.3f, %.3f], text %.3f [%.3f, %.3f]: %s",
-                     B, rv..., rt..., pubverdict[B]))
+        say(
+            @sprintf(
+                "  B = %d: geometric mean over inputs of B/REF: vg0 %.3f [%.3f, %.3f], text %.3f [%.3f, %.3f]: %s",
+                B, rv..., rt..., pubverdict[B]
+            )
+        )
         fail && push!(allfails, "PUB B=$B")
     end
 else
@@ -411,8 +463,14 @@ for (c, th) in zip(CELLS, theories)
     tz = mean(@elapsed(simulate(p; seed = SEED_OFFSET + 90_000_000 + s)) for s in 1:2)
     line = @sprintf("  %-6s %8.2f s   ", c.name, tz)
     for B in BS
-        tb = mean(@elapsed(simulate(p; seed = SEED_OFFSET + 91_000_000 + s, init = :equilibrium, burnin = B, at = T0,
-                                    target = th.target, spectrum = th.st)) for s in 1:2)
+        tb = mean(
+            @elapsed(
+                simulate(
+                    p; seed = SEED_OFFSET + 91_000_000 + s, init = :equilibrium, burnin = B, at = T0,
+                    target = th.target, spectrum = th.st
+                )
+            ) for s in 1:2
+        )
         line *= @sprintf("%6.2f s (×%4.1f)   ", tb, tz / tb)
     end
     say(line)
@@ -424,8 +482,12 @@ say("  generations run: from zero $(T0 + CAP); ", join((@sprintf("B=%d: %d (×%.
 say("\n", "="^100, "\nSUMMARY")
 for c in CELLS
     b, v = answers[c.name]
-    say(@sprintf("  %-6s %s", c.name, b === nothing ? "no burn-in of the grid passes" :
-                 "smallest burn-in from which none fails: B = $b ($v); generations saved in a run capped $CAP after the move: ×$(round((T0 + CAP) / (b + CAP), digits = 1))"))
+    say(
+        @sprintf(
+            "  %-6s %s", c.name, b === nothing ? "no burn-in of the grid passes" :
+                "smallest burn-in from which none fails: B = $b ($v); generations saved in a run capped $CAP after the move: ×$(round((T0 + CAP) / (b + CAP), digits = 1))"
+        )
+    )
 end
 pubverdict === nothing || say("  PUB    ", join(("B = $B: $(pubverdict[B])" for B in PUBBS), ", "))
 say(isempty(allfails) ? "no failures" : "failures (" * string(length(allfails)) * "):")

@@ -2,9 +2,11 @@
 import EcologicalInterfaces as EI
 
 @testset "with_parameters and aliases" begin
-    base = Params(PopSize = 60, NoQTL = 5, NoGenerations = 15, Demography = :beverton_holt,
-                  GrowthRate = 2.0, MoveType = :continuous, MoveFitnessSDGen = 0,
-                  MoveFitnessSD = 0.02)
+    base = Params(
+        PopSize = 60, NoQTL = 5, NoGenerations = 15, Demography = :beverton_holt,
+        GrowthRate = 2.0, MoveType = :continuous, MoveFitnessSDGen = 0,
+        MoveFitnessSD = 0.02
+    )
 
     @test EI.with_parameters(base, nothing) === base
     @test EI.with_parameters(base, (;)) === base
@@ -35,9 +37,11 @@ import EcologicalInterfaces as EI
 end
 
 @testset "apply_action, simulate CRN, and outcome" begin
-    base = Params(PopSize = 80, NoQTL = 5, NoGenerations = 20, Demography = :beverton_holt,
-                  GrowthRate = 2.5, MoveType = :continuous, MoveFitnessSDGen = 0,
-                  MoveFitnessSD = 0.02, Seed = 999)
+    base = Params(
+        PopSize = 80, NoQTL = 5, NoGenerations = 20, Demography = :beverton_holt,
+        GrowthRate = 2.5, MoveType = :continuous, MoveFitnessSDGen = 0,
+        MoveFitnessSD = 0.02, Seed = 999
+    )
 
     @test EI.apply_action(base, nothing) === base
     @test EI.apply_action(base, EI.no_intervention) === base
@@ -73,7 +77,7 @@ end
     @test o.survival_generations == (r1.extinct ? Float64(r1.extinct_gen) : Float64(base.NoGenerations))
 
     # Extinction outcome
-    doom = Params(base; InitFitnessSD = 1e-6, MoveFitnessSD = 50.0)
+    doom = Params(base; InitFitnessSD = 1.0e-6, MoveFitnessSD = 50.0)
     r_doom = EI.simulate(doom; rng = Xoshiro(1))
     o_doom = EI.outcome(doom, r_doom)
     @test o_doom.extinct == 1.0 && o_doom.final_N == 0.0
@@ -93,8 +97,10 @@ end
         @testset "DecisionAnalysis.outcomes end-to-end" begin
             DA = Base.require(Base.identify_package("DecisionAnalysis"))
             draws = (shift = [0.01, 0.05], K = [60, 100])
-            actions = [:bau => EI.no_intervention,
-                       :mitigate => (shift = 0.005, K = 120)]
+            actions = [
+                :bau => EI.no_intervention,
+                :mitigate => (shift = 0.005, K = 120),
+            ]
             tbl = DA.outcomes(base, actions, draws; replicates = 2, seed = 77, on_error = :throw)
             @test DA.run_counts(tbl).ok == 8
             @test DA.run_counts(tbl).failed == 0

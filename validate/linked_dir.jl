@@ -61,9 +61,11 @@ end
 
 function DRBuf(L, Nmax; NB = LD_NB)
     M = 2Nmax
-    DRBuf(L, NB, [ld_bin(l - 1, L; nb = NB) for l in 1:L], zeros(L), zeros(L), zeros(L), zeros(L), zeros(L), zeros(L),
-          zeros(L, M), zeros(M, L), zeros(NB, M), zeros(NB, M), zeros(NB, M), zeros(M), zeros(M), zeros(M),
-          zeros(13, NB), zeros(L))
+    return DRBuf(
+        L, NB, [ld_bin(l - 1, L; nb = NB) for l in 1:L], zeros(L), zeros(L), zeros(L), zeros(L), zeros(L), zeros(L),
+        zeros(L, M), zeros(M, L), zeros(NB, M), zeros(NB, M), zeros(NB, M), zeros(M), zeros(M), zeros(M),
+        zeros(13, NB), zeros(L)
+    )
 end
 
 """
@@ -234,12 +236,16 @@ function dir_measure!(B::DRBuf, w; mats = true)
         end
     end
     Cbb ./= M; cb ./= M; VGchr /= M
-    (; A..., mats = mats ? Mm : nothing, V, V2, k3 = k3g, g, ss2v, sk4, dk3, dv = dvg, dC, c = cb, Cbb,
-     sumC, sk3, sk3sq, sk3C, genic, VGchr)
+    return (;
+        A..., mats = mats ? Mm : nothing, V, V2, k3 = k3g, g, ss2v, sk4, dk3, dv = dvg, dC, c = cb, Cbb,
+        sumC, sk3, sk3sq, sk3C, genic, VGchr,
+    )
 end
 
-const DR_SCAL = [:gen, :N, :nsurv, :theta, :gbar, :VG, :VGchr, :Sc, :beta, :beta2, :bt, :genic, :sumC, :sk3, :sk3sq, :sk3C,
-                 :VE, :omega2, :Vm]
+const DR_SCAL = [
+    :gen, :N, :nsurv, :theta, :gbar, :VG, :VGchr, :Sc, :beta, :beta2, :bt, :genic, :sumC, :sk3, :sk3sq, :sk3C,
+    :VE, :omega2, :Vm,
+]
 const DR_MATS = [:y, :T, :K, :K3, :yY, :H, :J, :dy, :dT, :dJ, :dH, :dK, :dYY, :Jp, :Wp, :E5c, :sJ, :sy, :TY, :JY, :yC, :yJ, :CBB, :Cbb]
 const DR_VECS = [:V, :V2, :k3, :g, :c, :ss2v, :sk4, :dk3, :dv, :dC]
 const DR_BMATS = [:P, :QT, :QJ, :RTT, :RJJ, :RTJ, :dP]
@@ -253,7 +259,7 @@ function dir_run(p, seed; from = LD_FROM, to = LD_TO, mstride = DR_MSTRIDE)
     L = q.NoQTL
     Bf = DRBuf(L, q.PopSize)
     VE = QTLSim.envVar(q)
-    rec = Dict{Symbol,Any}(s => Float64[] for s in DR_SCAL)
+    rec = Dict{Symbol, Any}(s => Float64[] for s in DR_SCAL)
     for s in DR_MATS
         rec[s] = Matrix{Float32}[]
     end
@@ -262,11 +268,11 @@ function dir_run(p, seed; from = LD_FROM, to = LD_TO, mstride = DR_MSTRIDE)
     end
     rec[:mgen] = Int[]
     for s in DR_BMATS
-        rec[s] = Array{Float32,3}[]
+        rec[s] = Array{Float32, 3}[]
     end
     vgser = Float64[]
     extinct_gen = -1
-    for it in w.gen:q.NoGenerations-1
+    for it in w.gen:(q.NoGenerations - 1)
         it >= to && break
         w.gen = it
         QTLSim.develop!(w)
@@ -287,9 +293,11 @@ function dir_run(p, seed; from = LD_FROM, to = LD_TO, mstride = DR_MSTRIDE)
             domat = (it - from) % mstride == 0
             ms = dir_measure!(Bf, w; mats = domat)
             Sc = ω2 + VE + ms.VGchr
-            vals = (gen = it, N = N, nsurv = w.nsurv, theta = w.θ, gbar = gb, VG = var(g), VGchr = ms.VGchr, Sc = Sc,
-                    beta = β, beta2 = β2, bt = (w.θ - gb) / Sc, genic = ms.genic, sumC = ms.sumC, sk3 = ms.sk3, sk3sq = ms.sk3sq,
-                    sk3C = ms.sk3C, VE = VE, omega2 = ω2, Vm = QTLSim.muteVar(q))
+            vals = (
+                gen = it, N = N, nsurv = w.nsurv, theta = w.θ, gbar = gb, VG = var(g), VGchr = ms.VGchr, Sc = Sc,
+                beta = β, beta2 = β2, bt = (w.θ - gb) / Sc, genic = ms.genic, sumC = ms.sumC, sk3 = ms.sk3, sk3sq = ms.sk3sq,
+                sk3C = ms.sk3C, VE = VE, omega2 = ω2, Vm = QTLSim.muteVar(q),
+            )
             for s in DR_SCAL
                 push!(rec[s], Float64(vals[s]))
             end
@@ -313,7 +321,7 @@ function dir_run(p, seed; from = LD_FROM, to = LD_TO, mstride = DR_MSTRIDE)
         QTLSim.mutate!(w, rng)
         QTLSim.swapbuffers!(w)
     end
-    (; seed, extinct_gen, rec, vgser, L, u = q.RecombPoissonMean, PopSize = q.PopSize)
+    return (; seed, extinct_gen, rec, vgser, L, u = q.RecombPoissonMean, PopSize = q.PopSize)
 end
 
 dr_file(id, r, set) = joinpath(DR_RAW, replace(id, "/" => "__", ".txt" => "") * "@dir" * set * "#$r.jls")
@@ -327,13 +335,13 @@ function dir_check(; id = "QT1000-Possion3.0/Input-09697.txt", j = 89, r = 1)
     p = readp(id)
     t = @elapsed tr = dir_run(p, KSEED + 100j + r; to = LD_FROM + 6)
     o = simulate(kernel_params(p); seed = KSEED + 100j + r, init = :equilibrium, burnin = KBURN)
-    k = [findfirst(==(g), o.gen) for g in LD_FROM:LD_FROM+length(tr.vgser)-1]
+    k = [findfirst(==(g), o.gen) for g in LD_FROM:(LD_FROM + length(tr.vgser) - 1)]
     same = all(o.geno_var[k] .== tr.vgser)
     t2 = ls_run(p, KSEED + 100j + r; to = LD_FROM + 6, decompose = false)
     agree = true
     for s in (:y, :T, :K, :H, :J, :yY, :K3, :TY, :JY, :yC, :yJ), kk in 1:length(tr.vgser)
         a1 = Float64.(tr.rec[s][kk]); a2 = Float64.(t2.rec[s][kk])
-        ok = maximum(abs.(a1 .- a2)) <= 1e-4 * max(maximum(abs.(a2)), 1e-30)
+        ok = maximum(abs.(a1 .- a2)) <= 1.0e-4 * max(maximum(abs.(a2)), 1.0e-30)
         ok || println("  mismatch $s gen $kk: ", maximum(abs.(a1 .- a2)), " vs ", maximum(abs.(a2)))
         agree &= ok
     end
@@ -344,7 +352,7 @@ function dir_check(; id = "QT1000-Possion3.0/Input-09697.txt", j = 89, r = 1)
     QTLSim.develop!(w); QTLSim.select!(w, rng)
     N = w.N
     hh = [w.genotype[i] - mean(view(w.genotype, 1:N)) for i in 1:N]
-    ε = 1e-4 / maximum(abs, hh)
+    ε = 1.0e-4 / maximum(abs, hh)
     Lb = LSBuf(q.NoQTL, q.PopSize, q.RecombPoissonMean)
     mp = ls_measure!(Lb, w, 1 .+ ε .* hh); mmn = ls_measure!(Lb, w, 1 .- ε .* hh)
     md = dir_measure!(DRBuf(q.NoQTL, q.PopSize), w; mats = true)
@@ -352,9 +360,9 @@ function dir_check(; id = "QT1000-Possion3.0/Input-09697.txt", j = 89, r = 1)
     for (s, sd) in ((:y, :dy), (:T, :dT), (:J, :dJ), (:H, :dH), (:K, :dK), (:yY, :dYY))
         num = (Float64.(getfield(mp, s)) .- Float64.(getfield(mmn, s))) ./ (2ε)
         an = Float64.(getfield(md, sd))
-        err = maximum(abs.(num .- an)) / max(maximum(abs.(an)), 1e-300)
+        err = maximum(abs.(num .- an)) / max(maximum(abs.(an)), 1.0e-300)
         @printf("  derivative %-3s vs finite difference: max rel. error %.2e\n", s, err)
-        fd &= err <= 1e-4
+        fd &= err <= 1.0e-4
     end
     # bin-matrix row sums equal the group × bin statistics
     rs = true
@@ -362,12 +370,14 @@ function dir_check(; id = "QT1000-Possion3.0/Input-09697.txt", j = 89, r = 1)
         for a in 1:LD_NB
             r1 = vec(sum(md.mats[sm][a]; dims = 2)); r0 = vec(getfield(md, s)[a, :])
             sm === :dP && (r1 = vec(sum(md.mats[sm][a]; dims = 2)) ./ 1)   # Σ_b' (δy_b y_b' + y_b δy_b') = δy_b Y + y_b δY
-            rs &= maximum(abs.(r1 .- r0)) <= 1e-8 * max(maximum(abs.(r0)), 1e-30)
+            rs &= maximum(abs.(r1 .- r0)) <= 1.0e-8 * max(maximum(abs.(r0)), 1.0e-30)
         end
     end
-    @printf("check %s: %d generations, V_G bitwise identical to simulate: %s; statistics as ls_run: %s; derivatives as finite differences: %s; bin-matrix rows: %s (%.1f s)\n",
-            id, length(tr.vgser), same, agree, fd, rs, t)
-    (same && agree && fd && rs) || error("check failed")
+    @printf(
+        "check %s: %d generations, V_G bitwise identical to simulate: %s; statistics as ls_run: %s; derivatives as finite differences: %s; bin-matrix rows: %s (%.1f s)\n",
+        id, length(tr.vgser), same, agree, fd, rs, t
+    )
+    return (same && agree && fd && rs) || error("check failed")
 end
 
 dr_rows(set) = set == "J" ? jrows() : ll_rows(set)
@@ -388,7 +398,7 @@ function dr_kernel(set, R)
         d = Threads.atomic_add!(done, 1) + 1
         @printf("  %d/%d %s #%d  %.0f s\n", d, length(jobs), id, k, time() - t0)
     end
-    @printf("done: %d runs, %.0f s wall, %.0f thread-s\n", length(jobs), time() - t0, cpu[])
+    return @printf("done: %d runs, %.0f s wall, %.0f thread-s\n", length(jobs), time() - t0, cpu[])
 end
 
 # ---------------------------------------------------------------------------------------
@@ -429,7 +439,7 @@ function j_rows(; verbose = false)
         end
         verbose && println("  $s: $npass pass of $ntried screened")
     end
-    out
+    return out
 end
 const _JROWS = Ref{Any}(nothing)
 jrows() = (_JROWS[] === nothing && (_JROWS[] = j_rows()); _JROWS[])
@@ -443,7 +453,9 @@ if abspath(PROGRAM_FILE) == @__FILE__
     elseif mode == "kernel"
         dr_kernel(ARGS[2], parse(Int, ARGS[3]))
     elseif mode == "jrows"
-        for r in j_rows(; verbose = true); @printf("%5d %-36s k²/V_G %.4f k/k_c %.3f\n", r.j, r.id, r.idx, r.ratio); end
+        for r in j_rows(; verbose = true)
+            @printf("%5d %-36s k²/V_G %.4f k/k_c %.3f\n", r.j, r.id, r.idx, r.ratio)
+        end
     else
         dr_main(mode, ARGS[2:end])
     end

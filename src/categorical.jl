@@ -417,6 +417,9 @@ which `:auto` is there, or `:aggregate`); `trait_mean` is then the mean phenotyp
 mean slope, and `optimum` a vector of numbers.
 """
 function run_moments end
+@noinline function run_moments(args...; kwargs...)
+    error("`run_moments` requires `import Catlab` to load the QTLSimCatlabExt extension.")
+end
 
 """
     QTLSim.moments_replicates(p; replicates, rng, from, VG = 0, zbar = 0, loci = :auto, scale = 1,
@@ -451,6 +454,9 @@ of parents), non-Gaussian phenotype distributions, and the realised (rather than
 number of survivors in the drift. Requires Catlab.
 """
 function moments_replicates end
+@noinline function moments_replicates(args...; kwargs...)
+    error("`moments_replicates` requires `import Catlab` to load the QTLSimCatlabExt extension.")
+end
 
 """
     migrate!(s, rng; rate = 0.01)
@@ -742,23 +748,27 @@ Catlab.
 """
 function genome_from_acset end
 
-const CATEGORICAL = (lifecycle, withparams, lower, slim_script, operators, operator, demes,
-                     run_composed, migrate!, migration, totalpop, ndemes, population_schema,
-                     structured_population_schema, to_population_acset, from_population_acset,
-                     from_population_acset!, permute_population, deme_inclusion, locus_projection,
-                     individual_inclusion, population_isomorphism,
-                     lift, lower!, genotypes, phenotypes, genome_from_acset, run_moments,
-                     moments_replicates, check_naturality, naturality_steps, model_morphisms,
-                     closure_order, kernel_to_moments_morphism, moments_closure_morphism,
-                     moments_conjugacy_morphism, deme_permutation_morphism, eidos_rename_morphism,
-                     kernel_to_eidos_morphism, explain, support_matrix, support_markdown)
+const CATEGORICAL = (
+    lifecycle, withparams, lower, slim_script, operators, operator, demes,
+    run_composed, migrate!, migration, totalpop, ndemes, population_schema,
+    structured_population_schema, to_population_acset, from_population_acset,
+    from_population_acset!, permute_population, deme_inclusion, locus_projection,
+    individual_inclusion, population_isomorphism,
+    lift, lower!, genotypes, phenotypes, genome_from_acset, run_moments,
+    moments_replicates, check_naturality, naturality_steps, model_morphisms,
+    closure_order, kernel_to_moments_morphism, moments_closure_morphism,
+    moments_conjugacy_morphism, deme_permutation_morphism, eidos_rename_morphism,
+    kernel_to_eidos_morphism, explain, support_matrix, support_markdown,
+)
 
 function __init__()
     Base.Experimental.register_error_hint(MethodError) do io, exc, argtypes, kwargs
         if any(f -> exc.f === f, CATEGORICAL) &&
-           Base.get_extension(@__MODULE__, :QTLSimCatlabExt) === nothing
-            print(io, "\n`", nameof(exc.f), "` is part of QTLSim's categorical layer, ",
-                  "which is loaded with Catlab: run `import Catlab` first.")
+                Base.get_extension(@__MODULE__, :QTLSimCatlabExt) === nothing
+            print(
+                io, "\n`", nameof(exc.f), "` is part of QTLSim's categorical layer, ",
+                "which is loaded with Catlab: run `import Catlab` first."
+            )
         end
     end
 end

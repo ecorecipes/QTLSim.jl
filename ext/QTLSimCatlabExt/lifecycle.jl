@@ -96,7 +96,7 @@ function checkstep(m, name::Symbol, params::NamedTuple, g)
         rate isa AbstractMatrix ? QTLSim.check_migration(rate, nfactors(dom(g))) :
             (0 <= rate <= 1 || throw(ArgumentError("a migration rate is in [0, 1]; got $rate")))
     end
-    QTLSim.checkstep(m, name, params)
+    return QTLSim.checkstep(m, name, params)
 end
 
 withparams(f::GATExpr; kw...) = withparams(f, OneTraitModel(); kw...)
@@ -106,7 +106,7 @@ function withparams(f::GATExpr, m::QTLSim.Model; kw...)
     isempty(kw) && return f
     schema = QTLSim.step_schema(m)
     used = Set{Symbol}()
-    gens = Dict{Any,Any}()
+    gens = Dict{Any, Any}()
     for g in stepsof(f)
         g isa ObExpr && (gens[g] = g; continue)
         name = stepname(g)
@@ -122,7 +122,7 @@ function withparams(f::GATExpr, m::QTLSim.Model; kw...)
     unused = setdiff(keys(kw), used)
     isempty(unused) ||
         throw(ArgumentError("no step of $f takes the parameter$(length(unused) == 1 ? "" : "s") $(join(unused, ", ")) in $m"))
-    head(f) === :generator ? gens[f] :
+    return head(f) === :generator ? gens[f] :
         functor((FreeSymmetricMonoidalCategory.Ob, FreeSymmetricMonoidalCategory.Hom), f; generators = gens)
 end
 
@@ -130,13 +130,14 @@ end
 function migrate_step(k::Integer; rate = nothing)
     k >= 2 || throw(ArgumentError("migration needs at least two demes; got $k"))
     g = Hom(:migrate, zygotes_word(k), zygotes_word(k))
-    rate === nothing ? g : withparams(g; rate)
+    return rate === nothing ? g : withparams(g; rate)
 end
 
 function lifecycle()
     steps = map(s -> LifeCycle[s], STEPS)
-    NamedTuple{(:presentation, STEPS..., :generation, :migrate)}(
-        (LifeCycle, steps..., foldl(⋅, steps), migrate_step))
+    return NamedTuple{(:presentation, STEPS..., :generation, :migrate)}(
+        (LifeCycle, steps..., foldl(⋅, steps), migrate_step)
+    )
 end
 
 """
@@ -157,12 +158,12 @@ otimes(a::Stage{B}, b::Stage{B}, c::Stage{B}, rest::Stage{B}...) where {B} = fol
 munit(::Type{Stage{B}}) where {B} = Stage{B}(Symbol[])
 
 id_image(s::Stage{:kernel}) = nfactors(s) == 1 ? Operator(:id, (w, rng) -> w) :
-                        DemeOp(nfactors(s), collect(1:nfactors(s)), (st, d, rng) -> st)
+    DemeOp(nfactors(s), collect(1:nfactors(s)), (st, d, rng) -> st)
 id_image(s::Stage{:eidos}) = nfactors(s) == 1 ? EidosCode(Symbol(:id_, s.names[1]), "") :
-                       EidosMeta(nfactors(s), collect(1:nfactors(s)), pops -> "", :id)
+    EidosMeta(nfactors(s), collect(1:nfactors(s)), pops -> "", :id)
 
 "Where a braiding X⊗Y → Y⊗X sends the demes of X (m of them) and Y (n of them)."
-braid_perm(m, n) = vcat(collect(m+1:m+n), collect(1:m))
+braid_perm(m, n) = vcat(collect((m + 1):(m + n)), collect(1:m))
 braid_image(a::Stage{:kernel}, b::Stage{:kernel}) =
     DemeOp(nfactors(a) + nfactors(b), braid_perm(nfactors(a), nfactors(b)), (st, d, rng) -> st)
 braid_image(a::Stage{:eidos}, b::Stage{:eidos}) =
@@ -170,14 +171,14 @@ braid_image(a::Stage{:eidos}, b::Stage{:eidos}) =
 
 "The generators occurring in a life-cycle expression."
 stepsof(f) = head(f) === :generator ? Any[f] :
-             reduce(vcat, (stepsof(a) for a in args(f) if a isa GATExpr); init = Any[])
+    reduce(vcat, (stepsof(a) for a in args(f) if a isa GATExpr); init = Any[])
 
-asimage(::Val{:kernel}, name, x::Union{Operator,DemeOp}) = x
+asimage(::Val{:kernel}, name, x::Union{Operator, DemeOp}) = x
 asimage(::Val{:kernel}, name, x) = Operator(name, x)               # a function (state, rng) -> state
-asimage(::Val{:eidos}, name, x::Union{EidosCode,EidosMeta}) = x
+asimage(::Val{:eidos}, name, x::Union{EidosCode, EidosMeta}) = x
 asimage(::Val{:eidos}, name, x::AbstractString) = EidosCode(name, x)
 asimage(::Val{:eidos}, name, x) = x          # anything else: `typed_image` rejects it with the reason
-asimage(::Val{:moments}, name, x::Union{Operator,DemeOp}) = x
+asimage(::Val{:moments}, name, x::Union{Operator, DemeOp}) = x
 asimage(::Val{:moments}, name, x) = Operator(name, x)               # a function (moments, rng) -> moments
 
 # The image of migration among `k` demes at `rate`, a number or a matrix.
@@ -200,20 +201,22 @@ function step_image(t::Val{T}, m, s::Step, table, k, migration_rate) where {T}
     haskey(table, s.name) ||
         throw(ArgumentError("no $T image for the step $s; give one with `images = Dict(:$(s.name) => …)`"))
     base = asimage(t, s.name, table[s.name])
-    T === :eidos ? eidos_with_params(m, s, base) : with_step_params(m, s, base)
+    return T === :eidos ? eidos_with_params(m, s, base) : with_step_params(m, s, base)
 end
 
-function lower(f, target::Symbol; images = Dict{Symbol,Any}(), record = nothing,
-               migration_rate::Union{Real,AbstractMatrix} = 0.0, deme_constants = (), model = OneTraitModel(),
-               typed::Bool = false)
+function lower(
+        f, target::Symbol; images = Dict{Symbol, Any}(), record = nothing,
+        migration_rate::Union{Real, AbstractMatrix} = 0.0, deme_constants = (), model = OneTraitModel(),
+        typed::Bool = false
+    )
     m = model_of(model)
     # the model chooses the functor: its own table of images of the steps
     table = target === :kernel ? kernel_images(m, record) :
-            target === :eidos ? eidos_images(m) :
-            target === :moments ? moment_images(m, record) :
-            throw(ArgumentError("unknown target :$target; the targets are :kernel, :eidos and :moments"))
-    table = merge!(Dict{Any,Any}(table), Dict{Any,Any}(images))
-    gens = Dict{Any,Any}()
+        target === :eidos ? eidos_images(m) :
+        target === :moments ? moment_images(m, record) :
+        throw(ArgumentError("unknown target :$target; the targets are :kernel, :eidos and :moments"))
+    table = merge!(Dict{Any, Any}(table), Dict{Any, Any}(images))
+    gens = Dict{Any, Any}()
     for g in stepsof(f)
         v = first(args(g))
         name = v isa Step ? v : nameof(g)
@@ -234,15 +237,19 @@ function lower(f, target::Symbol; images = Dict{Symbol,Any}(), record = nothing,
         target === :eidos && !isempty(deme_constants) && gens[g] isa EidosCode &&
             (gens[g] = EidosCode(gens[g].name, deme_state(gens[g].code, deme_constants)))
         # the image as a morphism of the target, checked now rather than when a run reaches it
-        g isa ObExpr || (gens[g] = typed_image(Val(target), Stage{target}(obnames(dom(g))),
-                                               Stage{target}(obnames(codom(g))), gens[g], name))
+        g isa ObExpr || (
+            gens[g] = typed_image(
+                Val(target), Stage{target}(obnames(dom(g))),
+                Stage{target}(obnames(codom(g))), gens[g], name
+            )
+        )
     end
     r = functor((Stage{target}, Morph{target}), f; generators = gens)
-    typed ? r : r.image
+    return typed ? r : r.image
 end
 
 function operators(model = OneTraitModel())
     m = model_of(model)
     k = kernel_images(m)
-    NamedTuple{(STEPS..., :generation)}((map(s -> k[s], STEPS)..., lower(lifecycle().generation, :kernel; model = m)))
+    return NamedTuple{(STEPS..., :generation)}((map(s -> k[s], STEPS)..., lower(lifecycle().generation, :kernel; model = m)))
 end

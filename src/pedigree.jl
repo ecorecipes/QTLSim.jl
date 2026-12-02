@@ -60,17 +60,23 @@ mutable struct Pedigree{W}
     worlds::Vector{W}
 end
 
-Pedigree{W}(L::Integer, ploidy::Integer, ntraits::Integer; simplify_every::Integer = 0,
-            mutations::Bool = true) where {W} =
-    Pedigree{W}(L, ploidy, ntraits, simplify_every, mutations, 0, 0,
-                (Int32[] for _ in 1:11)..., Int32[], Int32[], Int32[], Float64[],
-                Int32[], Int32[], Int32[], Int32[], W[])
+Pedigree{W}(
+    L::Integer, ploidy::Integer, ntraits::Integer; simplify_every::Integer = 0,
+    mutations::Bool = true
+) where {W} =
+    Pedigree{W}(
+    L, ploidy, ntraits, simplify_every, mutations, 0, 0,
+    (Int32[] for _ in 1:11)..., Int32[], Int32[], Int32[], Float64[],
+    Int32[], Int32[], Int32[], Int32[], W[]
+)
 
 function Base.show(io::IO, ped::Pedigree)
-    print(io, "Pedigree(", length(ped.node_time), " nodes, ", length(ped.left), " edges, ",
-          length(ped.ind_time), " individuals, ", length(ped.mut_node), " mutations, ",
-          length(ped.mig_ind), " migrations; ", length(ped.worlds), " deme",
-          length(ped.worlds) == 1 ? "" : "s", ")")
+    return print(
+        io, "Pedigree(", length(ped.node_time), " nodes, ", length(ped.left), " edges, ",
+        length(ped.ind_time), " individuals, ", length(ped.mut_node), " mutations, ",
+        length(ped.mig_ind), " migrations; ", length(ped.worlds), " deme",
+        length(ped.worlds) == 1 ? "" : "s", ")"
+    )
 end
 
 """
@@ -108,18 +114,18 @@ function newborn!(a::Ancestry, j::Int, p1::Int, p2::Int)
         push!(ped.node_time, t); push!(ped.node_ind, id)
         a.snodes[c, j] = Int32(length(ped.node_time))
     end
-    nothing
+    return nothing
 end
 
 @inline function pushedge!(ped::Pedigree, l::Integer, r::Integer, parent::Int32, child::Int32)
     push!(ped.left, Int32(l)); push!(ped.right, Int32(r))
     push!(ped.parent, parent); push!(ped.child, child)
-    nothing
+    return nothing
 end
 
 # chromosome c of offspring j is a copy of chromosome `strand` of parent `par`
 function inherit!(a::Ancestry, c::Int, j::Int, par::Int, strand::Int)
-    @inbounds pushedge!(a.ped, 0, a.ped.L, a.nodes[strand, par], a.snodes[c, j])
+    return @inbounds pushedge!(a.ped, 0, a.ped.L, a.nodes[strand, par], a.snodes[c, j])
 end
 
 # chromosome c of offspring j starts on chromosome `strand` of parent `par` and switches
@@ -137,7 +143,7 @@ function inherit!(a::Ancestry, c::Int, j::Int, par::Int, strand::Int, pts::Vecto
         end
         pushedge!(ped, l, ped.L, a.nodes[strand, par], child)
     end
-    nothing
+    return nothing
 end
 
 # a mutation at locus `pos` of chromosome c of offspring j; its effects are pushed by
@@ -146,7 +152,7 @@ end
     ped = a.ped
     @inbounds push!(ped.mut_node, a.snodes[c, j])
     push!(ped.mut_locus, Int32(pos)); push!(ped.mut_time, Int32(a.gen + 1))
-    nothing
+    return nothing
 end
 
 # --- reading ---------------------------------------------------------------------------
@@ -165,7 +171,7 @@ function marginal_tree(ped::Pedigree, locus::Integer)
     @inbounds for e in eachindex(ped.left)
         ped.left[e] <= x < ped.right[e] && (par[ped.child[e]] = ped.parent[e])
     end
-    par
+    return par
 end
 
 """
@@ -185,7 +191,7 @@ function mrca(ped::Pedigree, tree::AbstractVector{<:Integer}, a::Integer, b::Int
             b = tree[b]
         end
     end
-    Int(a)
+    return Int(a)
 end
 
 """
@@ -196,8 +202,10 @@ first, of the recorded mutations at the locus on the node's lineage. It is the k
 value bit for bit, since the kernel adds the same numbers in the same order. Needs a
 pedigree recorded with `mutations = true`.
 """
-function allele(ped::Pedigree, node::Integer, locus::Integer; tree = marginal_tree(ped, locus),
-                trait::Integer = 1)
+function allele(
+        ped::Pedigree, node::Integer, locus::Integer; tree = marginal_tree(ped, locus),
+        trait::Integer = 1
+    )
     ped.mutations || throw(ArgumentError("this pedigree was recorded without mutations"))
     path = Int32[]
     n = Int32(node)
@@ -209,7 +217,7 @@ function allele(ped::Pedigree, node::Integer, locus::Integer; tree = marginal_tr
     for u in Iterators.reverse(path), m in eachindex(ped.mut_node)
         ped.mut_node[m] == u && ped.mut_locus[m] == locus && (x += ped.mut_effect[(m - 1) * nt + trait])
     end
-    x
+    return x
 end
 
 """
@@ -241,5 +249,5 @@ function alleles(ped::Pedigree, locus::Integer; trait::Integer = 1)
         end
         x[u] = v
     end
-    x
+    return x
 end

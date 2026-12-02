@@ -22,7 +22,7 @@ function develop_traits!(w::World)
         for r in 1:n
             t.G[r, i] = 0.0
         end
-        for s in m*(i-1)+1:m*i
+        for s in (m * (i - 1) + 1):(m * i)
             o = (Int(chr[s]) - 1) * n
             for r in 1:n
                 t.G[r, i] += sums[o + r]
@@ -34,7 +34,7 @@ function develop_traits!(w::World)
         w.genotype[i] = t.G[1, i]
         w.phenotype[i] = t.Z[1, i]
     end
-    w
+    return w
 end
 
 # the mean phenotype vector of the current population, into t.d
@@ -44,7 +44,7 @@ function mean_traits!(t::TraitState, N::Int)
         t.d[r] += t.Z[r, i]
     end
     t.d ./= N
-    t.d
+    return t.d
 end
 
 # moveoptimum! with several traits (called from the move's first generation on): along
@@ -63,7 +63,7 @@ function moveoptimum_traits!(w::World, rng = nothing)
         t.θ .= zbar .+ lead .* t.u
     end
     w.θ = t.θ[1]
-    w
+    return w
 end
 
 # The fluctuating moves with several traits, as for one trait (moveoptimum!) along the
@@ -101,7 +101,7 @@ function moveoptimum_fluct!(w::World, rng)
         end
     end
     w.θ = t.θ[1]
-    w
+    return w
 end
 
 # Gaussian fitness of each individual, c·exp(−½ (z−θ)ᵀ Ω⁻¹ (z−θ)) with Ω⁻¹ = S⁻¹/ω²
@@ -123,7 +123,7 @@ function fitness_traits!(w::World)
         end
         w.fitness[i] = TRAIT_FITNESS_PEAK * exp(-0.5 * q * iω2)
     end
-    w
+    return w
 end
 
 # mutate! with several traits: Poisson(L·rate) mutations per chromosome, each adding
@@ -136,7 +136,7 @@ function mutate_traits!(w::World, rng)
     pool, schr, Lm, ξ = w.pool, w.schr, t.Lmut, t.ξ
     B = pool.B
     anc = w.anc
-    recm = anc !== nothing && anc.ped.mutations
+    anc_mut = (anc !== nothing && anc.ped.mutations) ? anc : nothing
     @inbounds for j in 1:w.Noff
         for c in 1:p.Ploidy
             no = rand(rng, Poisson(λ))
@@ -145,7 +145,7 @@ function mutate_traits!(w::World, rng)
                 for r in 1:n
                     ξ[r] = randn(rng)
                 end
-                recm && mutation!(anc, c, j, pos)
+                anc_mut !== nothing && mutation!(anc_mut, c, j, pos)
                 k = (pos - 1) ÷ B + 1
                 len = blocklen(pool, k)
                 id = schr[k, c, j]
@@ -161,13 +161,13 @@ function mutate_traits!(w::World, rng)
                         x += Lm[r, s] * ξ[s]
                     end
                     pool.vals[o + r] += x
-                    recm && push!(anc.ped.mut_effect, x)
+                    anc_mut !== nothing && push!(anc_mut.ped.mut_effect, x)
                 end
                 blocksum!(pool, id, len)
             end
         end
     end
-    w
+    return w
 end
 
 # record! with several traits: the trait means, the G and P matrices (sample covariances,
@@ -183,7 +183,7 @@ function record_traits!(rec, w::World)
     push!(rec.trait_lag, t.θ .- zbar)
     zs = w.weighted ? (Z * view(w.fitness, 1:N)) ./ w.wsum : vec(mean(view(t.Z, :, w.survivors); dims = 2))
     push!(rec.trait_sel_diff, zs .- zbar)
-    rec
+    return rec
 end
 
 """
@@ -200,7 +200,7 @@ function exchange_env!(w::World, i::Integer, v::World, j::Integer)
             tw.E[r, i], tv.E[r, j] = tv.E[r, j], tw.E[r, i]
         end
     end
-    nothing
+    return nothing
 end
 
 """
@@ -218,5 +218,5 @@ function traitvalues(w::World; what::Symbol = :phenotype)
     end
     M = what === :phenotype ? t.Z : what === :genotype ? t.G :
         what === :env ? t.E : throw(ArgumentError("what is :phenotype, :genotype or :env; got :$what"))
-    M[:, 1:w.N]
+    return M[:, 1:w.N]
 end

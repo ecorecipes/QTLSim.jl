@@ -28,8 +28,10 @@ const PEAK = QTLSim.QTSIM_FITNESS_PEAK
 # ── design constants (criteria file) ───────────────────────────────────────────────────────
 # horizon: alive T generations after the move starts. Per cell, the smallest of 500, 1000, 2000 above the latest death
 # of the deterministic prediction P-D (N_e = breeders) on the cell's main grid (criteria, "Pilot and horizon")
-const HORIZONS = Dict((:G, 1000, 2.0) => 500, (:G, 1000, 1.5) => 500, (:G, 3000, 2.0) => 500, (:G, 3000, 1.5) => 1000,
-                      (:Q, 1000, 2.0) => 2000, (:Q, 1000, 1.5) => 2000, (:Q, 3000, 2.0) => 1000, (:Q, 3000, 1.5) => 2000)
+const HORIZONS = Dict(
+    (:G, 1000, 2.0) => 500, (:G, 1000, 1.5) => 500, (:G, 3000, 2.0) => 500, (:G, 3000, 1.5) => 1000,
+    (:Q, 1000, 2.0) => 2000, (:Q, 1000, 1.5) => 2000, (:Q, 3000, 2.0) => 1000, (:Q, 3000, 1.5) => 2000
+)
 const HORIZON = Ref(500)                        # the horizon of the cell being run
 const REPS = 30
 const BURN = 500                                # generations at a fixed optimum for the pool populations
@@ -46,19 +48,23 @@ const DROPPED = [(:Q, 3000, 1.5), (:G, 3000, 1.5)]      # dropped before the run
 
 "The parameters of a cell: the Gaussian arm (:G) or the QTSim-type arm (:Q), carrying capacity K, growth rate R."
 arm(a::Symbol, K, R) = a === :G ?
-    Params(PopSize = K, Ploidy = 2, NoQTL = 50, RecombPoissonMean = 5.0, CrossoverModel = :all, PhenotypeVar = 1.0, Heritability = 0.5,
-           MutationScalar = 0.002, MutationRatePerGamete = 0.05, InitFitnessSD = 5.0, MoveType = :continuous,
-           Demography = :beverton_holt, GrowthRate = R) :
-    Params(PopSize = K, Ploidy = 2, NoQTL = 100, RecombPoissonMean = 3.0, CrossoverModel = :qtsim, PhenotypeVar = 0.03, Heritability = 0.4,
-           MutationScalar = 0.005, MutationRatePerGamete = 1e-4, InitFitnessSD = 4.0, MoveType = :continuous,
-           Demography = :beverton_holt, GrowthRate = R)
+    Params(
+        PopSize = K, Ploidy = 2, NoQTL = 50, RecombPoissonMean = 5.0, CrossoverModel = :all, PhenotypeVar = 1.0, Heritability = 0.5,
+        MutationScalar = 0.002, MutationRatePerGamete = 0.05, InitFitnessSD = 5.0, MoveType = :continuous,
+        Demography = :beverton_holt, GrowthRate = R
+    ) :
+    Params(
+        PopSize = K, Ploidy = 2, NoQTL = 100, RecombPoissonMean = 3.0, CrossoverModel = :qtsim, PhenotypeVar = 0.03, Heritability = 0.4,
+        MutationScalar = 0.005, MutationRatePerGamete = 1.0e-4, InitFitnessSD = 4.0, MoveType = :continuous,
+        Demography = :beverton_holt, GrowthRate = R
+    )
 
 "What defines a cell's grid: the critical rate and lag (N_e = breeders), and the steady state without a move."
 function cellinfo(a, K, R)
     p = arm(a, K, R)
     d = drift_critical_rate(p; ne = :breeders, solver = :bisection)
     st = QTLSim._feedback_state(p, 0.0, 0.0; ne = :breeders, solver = :bisection)
-    (; p, kc = d.k, λc = d.λ, Veq = st.VG, Neq = st.N, kcf = drift_critical_rate(p; ne = :falconer, solver = :iteration).k)
+    return (; p, kc = d.k, λc = d.λ, Veq = st.VG, Neq = st.N, kcf = drift_critical_rate(p; ne = :falconer, solver = :iteration).k)
 end
 cellname(a, K, R) = @sprintf("%s-K%d-R%g", a, K, R)
 
@@ -84,7 +90,7 @@ function pd_fate(p::Params, λ0, V0, N0; k, ne::Symbol, T::Integer)
         V = max(V + Vm - V^2 / (nu * Vs) - V * (α2 / (2Vs) + 1 / (2Ne)), 0.0)
         N = min(K, R * n / (1 + (R - 1) * n / K))
     end
-    0
+    return 0
 end
 const PD_T = 10_000
 pd_persists(p, λ0, V0, N0; k, ne) = pd_fate(p, λ0, V0, N0; k, ne, T = PD_T) == 0
@@ -92,21 +98,23 @@ pd_persists(p, λ0, V0, N0; k, ne) = pd_fate(p, λ0, V0, N0; k, ne, T = PD_T) ==
 "The Xu–Shen parameters of a cell (validate/xu_shen_targets.md, part B): K1 or K2."
 function xs_map(p::Params; Kmap::Symbol = :K1)
     ω, VE, R = initFitSD(p), QTLSim.envVar(p), p.GrowthRate
-    XuShen(r = log(R) + log(PEAK) - 0.5 * log(1 + VE / ω^2), ω2 = ω^2 + VE, VM = QTLSim.muteVar(p),
-           K = p.Ploidy * p.PopSize / (Kmap === :K1 ? log(R) : R - 1), ne = QTLSim.gaussian_units(p))
+    return XuShen(
+        r = log(R) + log(PEAK) - 0.5 * log(1 + VE / ω^2), ω2 = ω^2 + VE, VM = QTLSim.muteVar(p),
+        K = p.Ploidy * p.PopSize / (Kmap === :K1 ? log(R) : R - 1), ne = QTLSim.gaussian_units(p)
+    )
 end
 "P-XS: Xu and Shen's model from the mapped state (N ↔ Ploidy·N₀ gene copies); above its own critical rate nothing persists."
 function xs_persists(m::XuShen, p::Params, λ0, V0, N0; k)
     xu_shen_equilibrium(m, k) === nothing && return false
-    QTLSim._xs_ok(m, λ0, V0, p.Ploidy * N0; v = k)
+    return QTLSim._xs_ok(m, λ0, V0, p.Ploidy * N0; v = k)
 end
 
 const PREDS = (:pd_breeders, :pd_falconer, :xs_K1, :xs_K2)
 const PREDNAME = Dict(:pd_breeders => "P-D, N_e = breeders", :pd_falconer => "P-D, N_e = effective_size", :xs_K1 => "P-XS, K1", :xs_K2 => "P-XS, K2")
 function predict(pred::Symbol, p::Params, λ0, V0, N0; k)
-    pred === :pd_breeders ? pd_persists(p, λ0, V0, N0; k, ne = :breeders) :
-    pred === :pd_falconer ? pd_persists(p, λ0, V0, N0; k, ne = :falconer) :
-    pred === :xs_K1 ? xs_persists(xs_map(p), p, λ0, V0, N0; k) : xs_persists(xs_map(p; Kmap = :K2), p, λ0, V0, N0; k)
+    return pred === :pd_breeders ? pd_persists(p, λ0, V0, N0; k, ne = :breeders) :
+        pred === :pd_falconer ? pd_persists(p, λ0, V0, N0; k, ne = :falconer) :
+        pred === :xs_K1 ? xs_persists(xs_map(p), p, λ0, V0, N0; k) : xs_persists(xs_map(p; Kmap = :K2), p, λ0, V0, N0; k)
 end
 
 """
@@ -123,7 +131,7 @@ function boundary(pred::Symbol, p::Params, Veq, λ0, N0; k)
         m = (a + b) / 2
         ok(exp(m)) ? (b = m) : (a = m)
     end
-    exp((a + b) / 2)
+    return exp((a + b) / 2)
 end
 
 # ── the kernel runs ───────────────────────────────────────────────────────────────────────
@@ -141,7 +149,7 @@ function pool_population(p::Params, seed)
     end
     w.extinct && error("a pool population died during the burn-in")
     develop!(w)
-    (G = genomes(w), VG = var(view(w.genotype, 1:w.N)), N = w.N, lag = w.θ - mean(view(w.genotype, 1:w.N)))
+    return (G = genomes(w), VG = var(view(w.genotype, 1:w.N)), N = w.N, lag = w.θ - mean(view(w.genotype, 1:w.N)))
 end
 
 """
@@ -149,7 +157,7 @@ A kernel population started at (N₀, V₀, Δ₀): `N0` individuals drawn witho
 allele values scaled by √(V₀/V) (V the sample's genetic variance), the optimum set `Δ0` above the mean genotype. The move
 starts in the first generation. Returns the `World` and the realised (N, V_G, lag).
 """
-function start_world(p::Params, G::Array{Float64,3}, N0::Integer, V0::Real, Δ0::Real, rng)
+function start_world(p::Params, G::Array{Float64, 3}, N0::Integer, V0::Real, Δ0::Real, rng)
     idx = randperm(rng, size(G, 3))[1:N0]
     H = G[:, :, idx]
     g = vec(sum(H; dims = (1, 2)))
@@ -163,7 +171,7 @@ function start_world(p::Params, G::Array{Float64,3}, N0::Integer, V0::Real, Δ0:
     develop!(w)
     gbar = mean(view(w.genotype, 1:N0))
     w.θ = gbar + Δ0
-    (w, (N = w.N, VG = var(view(w.genotype, 1:N0)), lag = w.θ - gbar))
+    return (w, (N = w.N, VG = var(view(w.genotype, 1:N0)), lag = w.θ - gbar))
 end
 
 "One run: alive after `T` generations of a move at rate `k`? Returns (alive, generation of death or T, final N, V_G, lag)."
@@ -186,8 +194,10 @@ function one_run(p::Params, G, N0, V0, Δ0, k, seed)
         return (alive = false, t, N = 0, VG = NaN, lag = NaN, errN = real.N - N0, errV = real.VG / V0 - 1, errL = real.lag - Δ0)
     end
     develop!(w)
-    (alive = true, t, N = w.N, VG = var(view(w.genotype, 1:w.N)), lag = w.θ - mean(view(w.genotype, 1:w.N)),
-     errN = float(real.N - N0), errV = real.VG / V0 - 1, errL = real.lag - Δ0)
+    return (
+        alive = true, t, N = w.N, VG = var(view(w.genotype, 1:w.N)), lag = w.θ - mean(view(w.genotype, 1:w.N)),
+        errN = float(real.N - N0), errV = real.VG / V0 - 1, errL = real.lag - Δ0,
+    )
 end
 
 "The states of a cell: the main grid (2 rates × 3 lags × 5 × 5) and the two null arms (no move; 2·k_c), lag 0."
@@ -199,7 +209,7 @@ function states(ci)
             push!(v, (; ir, il, iN, iV, rf, lf, k = rf * ci.kc, Δ0 = lf * ci.λc, N0 = round(Int, nf * ci.p.PopSize), V0 = vf * ci.Veq))
         end
     end
-    v
+    return v
 end
 
 function run_cell(a, K, R; seed0 = SEED0, tag = "")
@@ -215,22 +225,26 @@ function run_cell(a, K, R; seed0 = SEED0, tag = "")
     end
     tp = time() - t0
     jobs = [(; s..., st = i) for (i, s) in enumerate(states(ci))]
-    rows = sweep(jobs; cache = joinpath(RAW, "$(name)$(tag).csv"), id = j -> "$(j.ir)-$(j.il)-$(j.iN)-$(j.iV)",
-                 cost = j -> j.rf == NULLF ? 0.2 : 1.0, progress = 50) do j
+    rows = sweep(
+        jobs; cache = joinpath(RAW, "$(name)$(tag).csv"), id = j -> "$(j.ir)-$(j.il)-$(j.iN)-$(j.iV)",
+        cost = j -> j.rf == NULLF ? 0.2 : 1.0, progress = 50
+    ) do j
         rs = [one_run(ci.p, pools[r].G, min(j.N0, pools[r].N), j.V0, j.Δ0, j.k, seed0 + 10^8 * icell + 10^4 * j.st + 100 + r) for r in 1:REPS]
         al = [r for r in rs if r.alive]
-        (; j.ir, j.il, j.iN, j.iV, j.rf, j.lf, j.k, j.Δ0, j.N0, j.V0, alive = length(al), reps = REPS,
-         tdead = isempty(al) || length(al) < REPS ? mean(r.t for r in rs if !r.alive) : NaN,
-         Nend = isempty(al) ? NaN : mean(r.N for r in al), Vend = isempty(al) ? NaN : mean(r.VG for r in al),
-         lagend = isempty(al) ? NaN : mean(r.lag for r in al),
-         maxerrN = maximum(abs(r.errN) for r in rs), maxerrV = maximum(x -> isnan(x) ? 0.0 : abs(x), (r.errV for r in rs)),
-         maxerrL = maximum(x -> isnan(x) ? 0.0 : abs(x), (r.errL for r in rs)))
+        (;
+            j.ir, j.il, j.iN, j.iV, j.rf, j.lf, j.k, j.Δ0, j.N0, j.V0, alive = length(al), reps = REPS,
+            tdead = isempty(al) || length(al) < REPS ? mean(r.t for r in rs if !r.alive) : NaN,
+            Nend = isempty(al) ? NaN : mean(r.N for r in al), Vend = isempty(al) ? NaN : mean(r.VG for r in al),
+            lagend = isempty(al) ? NaN : mean(r.lag for r in al),
+            maxerrN = maximum(abs(r.errN) for r in rs), maxerrV = maximum(x -> isnan(x) ? 0.0 : abs(x), (r.errV for r in rs)),
+            maxerrL = maximum(x -> isnan(x) ? 0.0 : abs(x), (r.errL for r in rs)),
+        )
     end
     pool = (VG = mean(x.VG for x in pools), sdVG = std([x.VG for x in pools]), N = mean(x.N for x in pools), lag = mean(x.lag for x in pools), secs = tp)
     open(joinpath(RAW, "$(name)$(tag).pool"), "w") do io
         @printf(io, "%.10g %.10g %.10g %.10g\n", pool.VG, pool.sdVG, pool.N, pool.lag)
     end
-    (; ci, rows, pool, secs = time() - t0)
+    return (; ci, rows, pool, secs = time() - t0)
 end
 
 include(joinpath(HERE, "bistability_analysis.jl"))
@@ -250,7 +264,7 @@ function main()
             @printf("%s done in %.1f min\n", cellname(c...), r.secs / 60)
         end
     end
-    analyse()
+    return analyse()
 end
 
 abspath(PROGRAM_FILE) == (@__FILE__) && main()

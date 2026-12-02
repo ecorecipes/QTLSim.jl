@@ -14,7 +14,7 @@ function check(name, ok::Bool)
     nchecks[] += 1
     ok || push!(failures, name)
     say(@sprintf("  %-72s %s", name, ok ? "ok" : "FAIL"))
-    ok
+    return ok
 end
 
 # write the log and the summary; returns the number of failed checks
@@ -22,7 +22,7 @@ function finish(log::AbstractString, t0::Real)
     say(@sprintf("\n%d checks, %d failed; %.0f s", nchecks[], length(failures), time() - t0))
     say(isempty(failures) ? "PASS" : "FAIL: " * join(failures, "; "))
     write(log, String(take!(out)))
-    length(failures)
+    return length(failures)
 end
 
 # run `main` when the file is the script itself (not when check_all.jl includes it)
@@ -41,7 +41,7 @@ function coeffj(e, x, j)
     for _ in 1:j
         d = Symbolics.expand_derivatives(Differential(x)(d))
     end
-    simp(Symbolics.substitute(d, Dict(x => 0)) / factorial(j))
+    return simp(Symbolics.substitute(d, Dict(x => 0)) / factorial(j))
 end
 
 # e, a polynomial in r of degree ≤ deg, reduced modulo r² = D: is it zero?
@@ -57,7 +57,7 @@ function iszero_mod_sqrt(e, r, D; deg = 6)
         end
     end
     iszero_sym(Symbolics.expand(e - sum(coeffj(e, r, j) * r^j for j in 0:deg))) || return false   # degree check
-    iszero_sym(ev) && iszero_sym(od)
+    return iszero_sym(ev) && iszero_sym(od)
 end
 
 num(e, d) = Float64(Symbolics.value(Symbolics.substitute(e, d)))

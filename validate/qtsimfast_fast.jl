@@ -33,8 +33,12 @@ OptimumMoveType continuous
 MutationRatePerGamete 0.0001
 RecombinationPoissonMean $pois
 """
-example(name) = join(filter(l -> !startswith(l, "#") && !startswith(lowercase(l), "seed"),
-                            readlines(joinpath(EX, name))), "\n") * "\n"
+example(name) = join(
+    filter(
+        l -> !startswith(l, "#") && !startswith(lowercase(l), "seed"),
+        readlines(joinpath(EX, name))
+    ), "\n"
+) * "\n"
 
 const SCEN = [
     (id = "A", R = 1000, opts = example("single_locus.txt")),
@@ -62,13 +66,13 @@ function runqt(opts, seed, fast; threads = 1)
     cmd = fast == 0 ? `$BIN $path` : addenv(`$BIN $path`, "QTSIM_FAST" => string(fast), "QTSIM_THREADS" => string(threads))
     out = read(pipeline(cmd; stderr = devnull), String)
     rm(path)
-    out
+    return out
 end
 
 # columns: 1 Generation, 2 Phenotype Mean, 3 Phenotype Ratio, 4 Genotype Var, 5 P Survived,
 # 6 Fitness Function Mean, 7 Fitness Function SD, 8 Surviving Slope, 9 Std Slope, 10 w
 function parse_out(out)
-    rows = Dict{Int,Vector{Float64}}()
+    rows = Dict{Int, Vector{Float64}}()
     for l in eachline(IOBuffer(out))
         f = split(l, '\t')
         length(f) >= 9 || continue
@@ -77,38 +81,48 @@ function parse_out(out)
         rows[g] = [Float64(g); v]
     end
     died = occursin("Pop all died", out)
-    (; rows, died, last = isempty(rows) ? -1 : maximum(keys(rows)))
+    return (; rows, died, last = isempty(rows) ? -1 : maximum(keys(rows)))
 end
 
 col(r, g, c) = haskey(r.rows, g) ? r.rows[g][c] : NaN
 function wmean(r, lo, hi, c)
     all(g -> haskey(r.rows, g), lo:hi) || return NaN
-    mean(r.rows[g][c] for g in lo:hi)
+    return mean(r.rows[g][c] for g in lo:hi)
 end
 
 # The statistics of one run: name => value (NaN = no value); proportions as 0/1 with a "p:" prefix
 function stats(id, r)
     VG, PM, PS, FM, SL = 4, 2, 5, 6, 8
-    if id == "A"
-        ["a1 VG 4000-4999" => wmean(r, 4000, 4999, VG), "a2 PSurv 4000-4999" => wmean(r, 4000, 4999, PS),
-         "a3 PhenMean @5049" => col(r, 5049, PM), "p:a4 alive at end" => r.died ? 0.0 : 1.0,
-         "a5 time of death" => r.died ? Float64(r.last) : NaN]
+    return if id == "A"
+        [
+            "a1 VG 4000-4999" => wmean(r, 4000, 4999, VG), "a2 PSurv 4000-4999" => wmean(r, 4000, 4999, PS),
+            "a3 PhenMean @5049" => col(r, 5049, PM), "p:a4 alive at end" => r.died ? 0.0 : 1.0,
+            "a5 time of death" => r.died ? Float64(r.last) : NaN,
+        ]
     elseif id in ("B", "C", "D")
         lo, hi = id == "D" ? (2000, 2499) : (3000, 3999)
         k = lowercase(id)
-        ["$(k)1 VG window" => wmean(r, lo, hi, VG), "$(k)2 VG @last" => col(r, hi, VG),
-         "$(k)3 PhenMean window" => wmean(r, lo, hi, PM), "$(k)4 PSurv window" => wmean(r, lo, hi, PS),
-         "$(k)5 SurvSlope window" => wmean(r, lo, hi, SL)]
+        [
+            "$(k)1 VG window" => wmean(r, lo, hi, VG), "$(k)2 VG @last" => col(r, hi, VG),
+            "$(k)3 PhenMean window" => wmean(r, lo, hi, PM), "$(k)4 PSurv window" => wmean(r, lo, hi, PS),
+            "$(k)5 SurvSlope window" => wmean(r, lo, hi, SL),
+        ]
     elseif id == "E"
-        ["e1 VG 200-299" => wmean(r, 200, 299, VG), "e2 PSurv 200-299" => wmean(r, 200, 299, PS),
-         "p:e3 alive at end" => r.died ? 0.0 : 1.0, "e4 PhenMean @last" => r.died ? NaN : col(r, 599, PM)]
+        [
+            "e1 VG 200-299" => wmean(r, 200, 299, VG), "e2 PSurv 200-299" => wmean(r, 200, 299, PS),
+            "p:e3 alive at end" => r.died ? 0.0 : 1.0, "e4 PhenMean @last" => r.died ? NaN : col(r, 599, PM),
+        ]
     elseif id == "F"
-        ["f1 VG 1500-1999" => wmean(r, 1500, 1999, VG), "f2 time of death" => r.died ? Float64(r.last) : NaN,
-         "p:f3 alive at end" => r.died ? 0.0 : 1.0]
+        [
+            "f1 VG 1500-1999" => wmean(r, 1500, 1999, VG), "f2 time of death" => r.died ? Float64(r.last) : NaN,
+            "p:f3 alive at end" => r.died ? 0.0 : 1.0,
+        ]
     else
-        ["g1 VG 1500-1999" => wmean(r, 1500, 1999, VG), "p:g2 alive at end" => r.died ? 0.0 : 1.0,
-         "g3 time of death" => r.died ? Float64(r.last) : NaN,
-         "g4 lag @2199" => col(r, 2199, FM) - col(r, 2199, PM)]
+        [
+            "g1 VG 1500-1999" => wmean(r, 1500, 1999, VG), "p:g2 alive at end" => r.died ? 0.0 : 1.0,
+            "g3 time of death" => r.died ? Float64(r.last) : NaN,
+            "g4 lag @2199" => col(r, 2199, FM) - col(r, 2199, PM),
+        ]
     end
 end
 
@@ -117,7 +131,7 @@ function firstdiff(a, b)
     for i in 1:min(length(la), length(lb))
         la[i] == lb[i] || return (f = split(la[i], '\t'); tryparse(Int, f[1]) === nothing ? "line $i" : "generation $(f[1])")
     end
-    "length"
+    return "length"
 end
 
 # ------------------------------------------------------------------ runs
@@ -126,7 +140,7 @@ say(x...) = (println(x...); println(logio, x...); flush(logio))
 say("QTSimFast fast modes against the exact mode (criteria: validate/qtsimfast_fast_criteria.md)", RUN == 2 ? ", run 2 (addendum 1)" : "")
 say("started ", now(), "; binary ", relpath(BIN, joinpath(HERE, "..")), "; ", Threads.nthreads(), " threads")
 
-results = Dict{String,Any}()
+results = Dict{String, Any}()
 csv = open(joinpath(HERE, "qtsimfast_fast_runs$(SFX).csv"), "w")
 println(csv, "scenario,program,seed,statistic,value")
 csvlock = ReentrantLock()
@@ -151,8 +165,12 @@ for s in SCEN
             tsame[i] = o2 == runqt(s.opts, seed2, 2; threads = 1)
         end
         lock(csvlock) do
-            for (k, v) in ex[i]; println(csv, s.id, ",exact,", seed, ",", k, ",", v); end
-            for (k, v) in f2[i]; println(csv, s.id, ",fast2,", seed2, ",", k, ",", v); end
+            for (k, v) in ex[i]
+                println(csv, s.id, ",exact,", seed, ",", k, ",", v)
+            end
+            for (k, v) in f2[i]
+                println(csv, s.id, ",fast2,", seed2, ",", k, ",", v)
+            end
         end
     end
     results[s.id] = (; ex, f2, ident, diffs, R, tsame, tchk)
@@ -169,8 +187,10 @@ for s in SCEN
     ok = frac >= 0.95
     global l1pass &= ok
     d = [r.diffs[i] for i in 1:r.R if !r.ident[i]]
-    say(@sprintf("  %s: %d of %d identical (%.1f%%)%s", s.id, n, r.R, 100frac, ok ? "" : "  BELOW 95%"),
-        isempty(d) ? "" : "; first differences at: " * join(first(d, 10), ", ") * (length(d) > 10 ? ", …" : ""))
+    say(
+        @sprintf("  %s: %d of %d identical (%.1f%%)%s", s.id, n, r.R, 100frac, ok ? "" : "  BELOW 95%"),
+        isempty(d) ? "" : "; first differences at: " * join(first(d, 10), ", ") * (length(d) > 10 ? ", …" : "")
+    )
 end
 say("Level 1: ", l1pass ? "PASS" : "FAIL")
 
@@ -209,7 +229,11 @@ for s in SCEN
         end
         ks = ApproximateTwoSampleKSTest(a, b)
         D = ks.δ
-        ad = try pvalue(KSampleADTest(a, b)) catch; NaN end
+        ad = try
+            pvalue(KSampleADTest(a, b))
+        catch
+            NaN
+        end
         ma, mb = mean(a), mean(b)
         se = sqrt(var(a) / length(a) + var(b) / length(b))
         rel = ma != 0 ? @sprintf("mean diff %+.4f%% [%+.4f, %+.4f]", 100(mb - ma) / abs(ma), 100(mb - ma - 1.96se) / abs(ma), 100(mb - ma + 1.96se) / abs(ma)) : ""

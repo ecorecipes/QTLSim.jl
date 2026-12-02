@@ -2,8 +2,10 @@
 # the operators; run alone with `julia --project=vignettes test/runtests.jl demography`.
 
 @testset "density-regulated demography (Beverton-Holt)" begin
-    p = Params(PopSize=500, NoQTL=10, Ploidy=2, NoGenerations=300, PhenotypeVar=0.02, Heritability=0.4,
-               MutationScalar=0.004, MutationRatePerGamete=1e-3, RecombPoissonMean=2.0)
+    p = Params(
+        PopSize = 500, NoQTL = 10, Ploidy = 2, NoGenerations = 300, PhenotypeVar = 0.02, Heritability = 0.4,
+        MutationScalar = 0.004, MutationRatePerGamete = 1.0e-3, RecombPoissonMean = 2.0
+    )
     o = simulate(p; seed = 1)
     @test all(==(500), o.popsize)                                   # QTSim: refilled to PopSize
     b = Params(p; Demography = :beverton_holt, GrowthRate = 2.0)
@@ -21,7 +23,9 @@
     @test oc.popsize == ob.popsize && oc.geno_var == ob.geno_var
     # the ACSet holds the current population
     w = World(b); r = QTLSim.Random.MersenneTwister(3); init_env!(w, r)
-    for _ in 1:5; generation!(w, r); end
+    for _ in 1:5
+        generation!(w, r)
+    end
     pop = lift(w)
     @test Catlab.nparts(pop, :Individual) == w.N
     w2 = World(b); lower!(pop, w2)
@@ -35,8 +39,10 @@
 end
 
 @testset "fecundity selection (Selection = :fecundity)" begin
-    p = Params(PopSize=300, NoQTL=10, Ploidy=2, NoGenerations=300, PhenotypeVar=0.02, Heritability=0.4,
-               MutationScalar=0.004, MutationRatePerGamete=1e-3, RecombPoissonMean=2.0)
+    p = Params(
+        PopSize = 300, NoQTL = 10, Ploidy = 2, NoGenerations = 300, PhenotypeVar = 0.02, Heritability = 0.4,
+        MutationScalar = 0.004, MutationRatePerGamete = 1.0e-3, RecombPoissonMean = 2.0
+    )
     @test Params().Selection === :viability
     @test simulate(Params(p; Selection = :viability); seed = 4).geno_var == simulate(p; seed = 4).geno_var
     @test_throws ArgumentError World(Params(p; Selection = :hard))
@@ -56,7 +62,7 @@ end
     w.fitness[2:w.N] .= 0.0; w.extinct = false; empty!(w.survivors); QTLSim.weigh!(w)
     @test w.extinct
     # nearly all the weight on one: the second parent is still another one, without hanging
-    w.fitness[2] = 1e-300; w.fitness[3] = 3e-300; w.extinct = false; empty!(w.survivors); QTLSim.weigh!(w)
+    w.fitness[2] = 1.0e-300; w.fitness[3] = 3.0e-300; w.extinct = false; empty!(w.survivors); QTLSim.weigh!(w)
     @test !w.extinct
     ex = [QTLSim.weighted_parent_except(w, r, 1) for _ in 1:20_000]
     @test all(in((2, 3)), ex)
@@ -93,7 +99,7 @@ end
         ok = simulate(q; seed = 8)
         @test run_composed(World(q), MersenneTwister(8)).geno_var == ok.geno_var
         cyc = L.develop ⋅ withparams(L.select; Selection = :fecundity) ⋅ L.reproduce ⋅ L.record ⋅ L.rescale ⋅
-              L.mutate ⋅ L.swap
+            L.mutate ⋅ L.swap
         oc = run_composed(World(Params(q; Selection = :viability)), MersenneTwister(8); cycle = cyc)
         @test oc.geno_var == ok.geno_var && oc.popsize == ok.popsize
     end
@@ -122,21 +128,25 @@ end
     for λ in (0.8, 1.0)                                     # λ ≤ 1: extinct surely in the limit
         d = extinction_distribution(gw(λ), ones(10_000); N0 = 1, method = :branching)
         @test issorted(d.pext)
-        @test d.pext[end] ≈ 1 atol = (λ < 1 ? 1e-12 : 3e-4)
+        @test d.pext[end] ≈ 1 atol = (λ < 1 ? 1.0e-12 : 3.0e-4)
         @test d.pext[1] ≈ exp(-λ)                           # extinct in the first generation
     end
     λ = 1.5                                                 # λ > 1: q = exp(λ(q − 1))
-    q = 0.0; for _ in 1:10_000; q = exp(λ * (q - 1)); end
+    q = 0.0; for _ in 1:10_000
+        q = exp(λ * (q - 1))
+    end
     for N0 in (1, 3)
         d = extinction_distribution(gw(λ), ones(60); N0, method = :branching)
-        @test d.pext[end] ≈ q^N0 rtol = 1e-10
-        @test d.psurvive ≈ 1 - q^N0 rtol = 1e-9
+        @test d.pext[end] ≈ q^N0 rtol = 1.0e-10
+        @test d.psurvive ≈ 1 - q^N0 rtol = 1.0e-9
         @test d.median === missing
     end
     # survival thins the offspring: q = 1 − w + w exp(R(q − 1))
     w, R = 0.6, 3.0
-    qt = 0.0; for _ in 1:10_000; qt = 1 - w + w * exp(R * (qt - 1)); end
-    @test extinction_distribution(gw(R), fill(w, 200); N0 = 1, method = :branching).pext[end] ≈ qt rtol = 1e-10
+    qt = 0.0; for _ in 1:10_000
+        qt = 1 - w + w * exp(R * (qt - 1))
+    end
+    @test extinction_distribution(gw(R), fill(w, 200); N0 = 1, method = :branching).pext[end] ≈ qt rtol = 1.0e-10
     @test_throws ArgumentError extinction_distribution(gw(R), fill(w, 10); N0 = 1)
     # the exact chain on sizes agrees with the branching process far below the capacity
     # (haploid, so that one survivor can mate)
@@ -144,7 +154,7 @@ end
     Wt = range(0.4, 0.2, length = 60)
     br = extinction_distribution(small, Wt; N0 = 5, method = :branching)
     ch = extinction_distribution(small, Wt; N0 = 5, method = :chain)
-    @test maximum(abs.(br.pext .- ch.pext)) < 2e-3
+    @test maximum(abs.(br.pext .- ch.pext)) < 2.0e-3
     # the cap at K: the chain's sizes never exceed K, and it agrees with a Monte Carlo of
     # the kernel's demography, min(K, Poisson(R n/(1 + (R − 1) n/K))) from Binomial(N, W̄) survivors
     b = Params(PopSize = 20, Ploidy = 2, Demography = :beverton_holt, GrowthRate = 4.0)
@@ -170,10 +180,12 @@ end
     @test_throws ArgumentError extinction_distribution(f, Wf; from = 4)
     @test_throws ArgumentError extinction_distribution(b, Wb; method = :exact)
     # over a run_moments trajectory: deterministic extinction is certain extinction
-    pm = Params(PopSize = 500, NoQTL = 10, Ploidy = 2, NoGenerations = 600, PhenotypeVar = 0.02,
-                Heritability = 0.4, MutationScalar = 0.004, MutationRatePerGamete = 1e-3,
-                Demography = :beverton_holt, GrowthRate = 1.5, MoveFitnessSDGen = 300,
-                MoveFitnessSD = 0.05, MoveType = :continuous)
+    pm = Params(
+        PopSize = 500, NoQTL = 10, Ploidy = 2, NoGenerations = 600, PhenotypeVar = 0.02,
+        Heritability = 0.4, MutationScalar = 0.004, MutationRatePerGamete = 1.0e-3,
+        Demography = :beverton_holt, GrowthRate = 1.5, MoveFitnessSDGen = 300,
+        MoveFitnessSD = 0.05, MoveType = :continuous
+    )
     m = run_moments(pm)
     d = extinction_distribution(pm, m; from = 300, method = :chain)
     @test m.extinct && d.gen == 300:m.extinct_gen && d.pext[end] == 1 && d.median <= m.extinct_gen
@@ -183,29 +195,31 @@ end
     pf = Params(pm; Demography = :fixed, MoveFitnessSDGen = -1, NoGenerations = 20_000)
     me, m0 = run_moments(pf; erosion = true), run_moments(pf)
     @test me.geno_var[end] < m0.geno_var[end]
-    @test me.geno_var[end] ≈ multilocus_equilibrium(pf; drift = true).VG rtol = 1e-6      # the default, rare alleles
+    @test me.geno_var[end] ≈ multilocus_equilibrium(pf; drift = true).VG rtol = 1.0e-6      # the default, rare alleles
     @test multilocus_equilibrium(pf; drift = true).VG ≈ rare_alleles_vg(pf; drift = true)
-    @test run_moments(pf; erosion = true, loci = :multilocus).geno_var[end] ≈ gaussian_vg_loci(pf; drift = true) rtol = 1e-6
+    @test run_moments(pf; erosion = true, loci = :multilocus).geno_var[end] ≈ gaussian_vg_loci(pf; drift = true) rtol = 1.0e-6
     # the legacy aggregate recursion's fixed point: V = (V − V²/s)(1 − 1/(2 N W̄)) + V_m, s = V_s + V
     me = run_moments(pf; erosion = true, loci = :aggregate)
     V, s = me.geno_var[end], selection_variance(pf) + me.geno_var[end]
-    @test (V - V^2 / s) * (1 - 1 / (2 * 500 * me.mean_fitness[end])) + muteVar(pf) ≈ V rtol = 1e-6
+    @test (V - V^2 / s) * (1 - 1 / (2 * 500 * me.mean_fitness[end])) + muteVar(pf) ≈ V rtol = 1.0e-6
 end
 
 @testset "evolutionary rescue (Gomulkiewicz and Holt 1995)" begin
     # no lag: a supercritical branching process from the start, q = 1 − W + W exp(R(q − 1))
     W, R = 0.9, 2.0
-    q = 0.0; for _ in 1:10_000; q = 1 - W + W * exp(R * (q - 1)); end
+    q = 0.0; for _ in 1:10_000
+        q = 1 - W + W * exp(R * (q - 1))
+    end
     r = rescue_probability(; N0 = 1, R, d0 = 0.0, VG = 0.0, VE = 0.0, ω = 1.0, Wmax = W)
-    @test r.rescue ≈ 1 - q rtol = 1e-10
+    @test r.rescue ≈ 1 - q rtol = 1.0e-10
     # rescue grows with the founding size and the genetic variance, falls with the shift
     kw = (R = 1.5, VE = 0.5, ω = 2.0)
     @test rescue_probability(; N0 = 100, d0 = 3.0, VG = 0.5, kw...).rescue <
-          rescue_probability(; N0 = 1000, d0 = 3.0, VG = 0.5, kw...).rescue
+        rescue_probability(; N0 = 1000, d0 = 3.0, VG = 0.5, kw...).rescue
     @test rescue_probability(; N0 = 100, d0 = 3.0, VG = 0.2, kw...).rescue <
-          rescue_probability(; N0 = 100, d0 = 3.0, VG = 0.5, kw...).rescue
+        rescue_probability(; N0 = 100, d0 = 3.0, VG = 0.5, kw...).rescue
     @test rescue_probability(; N0 = 100, d0 = 4.0, VG = 0.5, kw...).rescue <
-          rescue_probability(; N0 = 100, d0 = 3.0, VG = 0.5, kw...).rescue
+        rescue_probability(; N0 = 100, d0 = 3.0, VG = 0.5, kw...).rescue
     r = rescue_probability(; N0 = 100, d0 = 3.0, VG = 0.5, kw...)
     @test 0 < r.Nmin < 100 && r.tmin > 0
     # no growth at the optimum: no rescue

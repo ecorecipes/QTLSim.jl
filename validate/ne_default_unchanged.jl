@@ -15,14 +15,14 @@ bits(x::Bool) = string(x)
 bits(v::AbstractArray) = string(hash(reinterpret(UInt64, Float64.(collect(v)))), base = 16)
 function inputs()
     rng = Xoshiro(20261119)
-    ps = Pair{String,Params}[]
+    ps = Pair{String, Params}[]
     for dir in sort(filter(startswith("QT"), readdir(SIM)))
         files = sort(filter(endswith(".txt"), readdir(joinpath(SIM, dir))))
         for f in files[randperm(rng, length(files))[1:3]]
             push!(ps, "$dir/$f" => Params(read_qtsim_options(joinpath(SIM, dir, f)); Seed = nothing))
         end
     end
-    ps
+    return ps
 end
 open(ARGS[1], "w") do io
     out(name, key, val) = (println(io, name, "\t", key, "\t", val); flush(io))

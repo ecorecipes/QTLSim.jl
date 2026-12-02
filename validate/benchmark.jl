@@ -32,7 +32,7 @@ using QTLSim: records
 include(joinpath(@__DIR__, "qtsim.jl"))
 include(joinpath(@__DIR__, "..", "test", "dense_reference.jl"))
 
-const LS   = length(ARGS) >= 1 ? parse.(Int, split(ARGS[1], ',')) : [1, 100, 500, 1000, 5000]
+const LS = length(ARGS) >= 1 ? parse.(Int, split(ARGS[1], ',')) : [1, 100, 500, 1000, 5000]
 const REPS = length(ARGS) >= 2 ? parse(Int, ARGS[2]) : 3
 const BURN, T = 4000, 1000                 # kernels: warm-up generations, timed generations
 const G1, G2 = 500, 2500                   # QTSim: two run lengths
@@ -46,11 +46,13 @@ loadavg() = parse(Float64, split(strip(read(`sysctl -n vm.loadavg`, String), ['{
 function input(L)
     f = joinpath(SIMDIR, @sprintf("QT%04d-Possion3.0", max(L, 100)), "Input-00001.txt")
     p = isfile(f) ? read_qtsim_options(f) :
-        Params(PopSize = 1000, Ploidy = 2, NoQTL = L, PhenotypeVar = 0.011, Heritability = 0.57,
-               MutationScalar = 0.0013, MutationRatePerGamete = 1e-4, RecombPoissonMean = 3.0,
-               InitFitnessSD = 7.6, MoveFitnessSDGen = 10_000, MoveFitnessSD = 0.15,
-               MoveType = :continuous, Sample = 1)
-    Params(p; NoQTL = L)
+        Params(
+            PopSize = 1000, Ploidy = 2, NoQTL = L, PhenotypeVar = 0.011, Heritability = 0.57,
+            MutationScalar = 0.0013, MutationRatePerGamete = 1.0e-4, RecombPoissonMean = 3.0,
+            InitFitnessSD = 7.6, MoveFitnessSDGen = 10_000, MoveFitnessSD = 0.15,
+            MoveType = :continuous, Sample = 1
+        )
+    return Params(p; NoQTL = L)
 end
 
 "Mean ms per generation over the first `BURN` generations and over the `T` after them."
@@ -60,16 +62,16 @@ function kernel_ms(p, seed; M = QTLSim)
     M.init_env!(w, rng)
     rec = records()
     t0 = time_ns()
-    for it in 0:BURN-1
+    for it in 0:(BURN - 1)
         w.gen = it; M.generation!(w, rng; rec)
     end
     t1 = time_ns()
-    for it in BURN:BURN+T-1
+    for it in BURN:(BURN + T - 1)
         w.gen = it; M.generation!(w, rng; rec)
     end
     t2 = time_ns()
     w.extinct && error("extinct during the benchmark (L = $(p.NoQTL), seed $seed)")
-    ((t1 - t0) / 1e6 / BURN, (t2 - t1) / 1e6 / T)
+    return ((t1 - t0) / 1.0e6 / BURN, (t2 - t1) / 1.0e6 / T)
 end
 
 function qtsim_s(p, G, seed)
@@ -77,7 +79,7 @@ function qtsim_s(p, G, seed)
     write_qtsim_options(path, Params(p; NoGenerations = G); seed)
     t = @elapsed run(pipeline(`$QTSIM $path`, stdout = devnull))
     rm(path)
-    t
+    return t
 end
 
 function main()
@@ -85,18 +87,32 @@ function main()
     out(s) = (print(s); print(io, s); flush(io))
     cpu = Sys.cpu_info()
     qt = QTSIM === nothing ? "none" : relpath(QTSIM, normpath(joinpath(@__DIR__, "..")))
-    out(@sprintf("# %s; Julia %s, %d thread(s); %s, %d cores, %.0f GB; QTSim: %s\n",
-                 Dates.format(now(), "yyyy-mm-dd HH:MM"), VERSION, Threads.nthreads(),
-                 cpu[1].model, length(cpu), Sys.total_memory() / 2^30, qt))
-    out(@sprintf("# ms per generation; kernels: median of %d seeds, over generations 1–%d (first) and %d–%d; QTSim: (t(%d) − t(%d))/%d, median of %d\n",
-                 REPS, BURN, BURN + 1, BURN + T, G2, G1, G2 - G1, REPS))
+    out(
+        @sprintf(
+            "# %s; Julia %s, %d thread(s); %s, %d cores, %.0f GB; QTSim: %s\n",
+            Dates.format(now(), "yyyy-mm-dd HH:MM"), VERSION, Threads.nthreads(),
+            cpu[1].model, length(cpu), Sys.total_memory() / 2^30, qt
+        )
+    )
+    out(
+        @sprintf(
+            "# ms per generation; kernels: median of %d seeds, over generations 1–%d (first) and %d–%d; QTSim: (t(%d) − t(%d))/%d, median of %d\n",
+            REPS, BURN, BURN + 1, BURN + T, G2, G1, G2 - G1, REPS
+        )
+    )
     small = Params(input(100); NoGenerations = 50)
     kernel_ms(small, 1); kernel_ms(small, 1; M = DenseReference)      # compile
-    out(@sprintf("%6s  %8s  %8s  %8s  %8s  %8s  %8s  %6s  %6s\n", "NoQTL", "first", "kernel", "dense",
-                 "QTSim", "dense/k", "QTSim/k", "load0", "load1"))
+    out(
+        @sprintf(
+            "%6s  %8s  %8s  %8s  %8s  %8s  %8s  %6s  %6s\n", "NoQTL", "first", "kernel", "dense",
+            "QTSim", "dense/k", "QTSim/k", "load0", "load1"
+        )
+    )
     for L in LS
         p = input(L)
-        while loadavg() >= MAXLOAD; sleep(30); end
+        while loadavg() >= MAXLOAD
+            sleep(30)
+        end
         l0 = loadavg()
         ks = [kernel_ms(p, s) for s in 1:REPS]
         k1, k2 = median(first.(ks)), median(last.(ks))
@@ -108,11 +124,15 @@ function main()
             q = 1000 * (b - a) / (G2 - G1)
         end
         l1 = loadavg()
-        out(@sprintf("%6d  %8.3f  %8.3f  %8.3f  %8.3f  %8.2f  %8.2f  %6.2f  %6.2f\n",
-                     L, k1, k2, d, q, d / k2, q / k2, l0, l1))
+        out(
+            @sprintf(
+                "%6d  %8.3f  %8.3f  %8.3f  %8.3f  %8.2f  %8.2f  %6.2f  %6.2f\n",
+                L, k1, k2, d, q, d / k2, q / k2, l0, l1
+            )
+        )
     end
     out(@sprintf("# finished %s; BENCH_MAXLOAD = %s\n", Dates.format(now(), "yyyy-mm-dd HH:MM"), MAXLOAD))
-    close(io)
+    return close(io)
 end
 
 main()

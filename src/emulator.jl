@@ -100,16 +100,22 @@ replicate's trajectory died. The replicates draw from `rng`, or from `Xoshiro(se
 the two is required, and the result is a function of it. Validation:
 `validate/emulator_variance_criteria.md`, `validate/emulator_variance.log`.
 """
-function emulate(p::Params; loci::Symbol = :rare_alleles, burnin::Integer = 2000, horizon::Integer = 2000,
-                 tail::Integer = 240_000, VG::Real = burnin_start_vg(p), replicates::Integer = 0, vgnoise::Bool = true,
-                 rng::Union{Nothing,AbstractRNG} = nothing, seed::Union{Nothing,Integer} = nothing, spectrum = (;),
-                 blocks::Union{Nothing,Integer} = nothing, partition::Symbol = :map, within::Union{Nothing,Symbol} = nothing,
-                 band::Real = TWO_STAGE_BAND, screen = TWO_STAGE_SCREEN)
-    loci === :blocks && return blocks_emulate(p; blocks = something(blocks, 40), replicates = replicates == 0 ? 40 : replicates, seed, rng,
-                                              burnin, horizon, tail, partition, within = something(within, :snap))
-    loci === :two_stage && return two_stage_emulate(p; band, screen, blocks = something(blocks, 160),
-                                                    replicates = replicates == 0 ? 40 : replicates, seed, rng, burnin, horizon, tail,
-                                                    partition, within = something(within, :gaussian))
+function emulate(
+        p::Params; loci::Symbol = :rare_alleles, burnin::Integer = 2000, horizon::Integer = 2000,
+        tail::Integer = 240_000, VG::Real = burnin_start_vg(p), replicates::Integer = 0, vgnoise::Bool = true,
+        rng::Union{Nothing, AbstractRNG} = nothing, seed::Union{Nothing, Integer} = nothing, spectrum = (;),
+        blocks::Union{Nothing, Integer} = nothing, partition::Symbol = :map, within::Union{Nothing, Symbol} = nothing,
+        band::Real = TWO_STAGE_BAND, screen = TWO_STAGE_SCREEN
+    )
+    loci === :blocks && return blocks_emulate(
+        p; blocks = something(blocks, 40), replicates = replicates == 0 ? 40 : replicates, seed, rng,
+        burnin, horizon, tail, partition, within = something(within, :snap)
+    )
+    loci === :two_stage && return two_stage_emulate(
+        p; band, screen, blocks = something(blocks, 160),
+        replicates = replicates == 0 ? 40 : replicates, seed, rng, burnin, horizon, tail,
+        partition, within = something(within, :gaussian)
+    )
     p.MoveType === :continuous || throw(ArgumentError("emulate is for the published protocol, MoveType = :continuous; got :$(p.MoveType)"))
     p.NoTraits == 1 || throw(ArgumentError("emulate is for one trait; NoTraits = $(p.NoTraits)"))
     burnin >= 0 && horizon >= 2 || throw(ArgumentError("need burnin ≥ 0 and horizon ≥ 2, got $burnin and $horizon"))
@@ -123,21 +129,29 @@ function emulate(p::Params; loci::Symbol = :rare_alleles, burnin::Integer = 2000
     end
     m = run_moments(q; VG, erosion = true, loci, spectrum)
     n = length(m.gen)
-    at(v, g) = g + 1 <= n ? Float64(v[g+1]) : NaN
+    at(v, g) = g + 1 <= n ? Float64(v[g + 1]) : NaN
     if n <= burnin                     # the trajectory died before the move (T ≤ 0)
-        return _with_fallback((; P2000 = 0.0, T = m.extinct_gen - burnin + 1, P240k = 0.0, hazard = 1.0, VG_move = NaN,
-                               Wbar_move = NaN, VG_end = NaN, lag_end = NaN, extinct = true), m)
+        return _with_fallback(
+            (;
+                P2000 = 0.0, T = m.extinct_gen - burnin + 1, P240k = 0.0, hazard = 1.0, VG_move = NaN,
+                Wbar_move = NaN, VG_end = NaN, lag_end = NaN, extinct = true,
+            ), m
+        )
     end
     d = extinction_distribution(q, m; from = burnin)
     P2000 = d.psurvive
     pe = d.pext
     hazard = m.extinct ? 1.0 :
-             length(pe) >= 2 && pe[end-1] < 1 ? (pe[end] - pe[end-1]) / (1 - pe[end-1]) : 1.0
+        length(pe) >= 2 && pe[end - 1] < 1 ? (pe[end] - pe[end - 1]) / (1 - pe[end - 1]) : 1.0
     P240k = m.extinct || P2000 == 0 ? 0.0 : P2000 * (1 - hazard)^(tail - horizon)
     T = d.median === missing ? missing : d.median - burnin + 1
     last = burnin + horizon - 1
-    _with_fallback((; P2000, T, P240k, hazard, VG_move = at(m.geno_var, burnin), Wbar_move = at(m.mean_fitness, burnin),
-                    VG_end = at(m.geno_var, last), lag_end = at(m.theta, last) - at(m.pheno_mean, last), extinct = m.extinct), m)
+    return _with_fallback(
+        (;
+            P2000, T, P240k, hazard, VG_move = at(m.geno_var, burnin), Wbar_move = at(m.mean_fitness, burnin),
+            VG_end = at(m.geno_var, last), lag_end = at(m.theta, last) - at(m.pheno_mean, last), extinct = m.extinct,
+        ), m
+    )
 end
 
 # spectrum = (; solver = :beta): the emulator's result also carries `fallback`, the generation
@@ -147,7 +161,7 @@ _with_fallback(r, m) = haskey(m, :spectrum_fallback) ? merge(r, (; fallback = m.
 function _with_fallback(r, reps::AbstractVector)
     (isempty(reps) || !haskey(first(reps), :spectrum_fallback)) && return r
     f = [x.spectrum_fallback for x in reps if x.spectrum_fallback >= 0]
-    merge(r, (; fallback = isempty(f) ? -1 : minimum(f)))
+    return merge(r, (; fallback = isempty(f) ? -1 : minimum(f)))
 end
 
 # emulate with between-run variance: R replicate trajectories (moments_replicates), each
@@ -156,10 +170,12 @@ function _emulate_replicates(q::Params, rng::AbstractRNG; replicates, loci, burn
     vg = vgnoise && loci in (:rare_alleles, :multilocus, :rare_local, :auto) ? vg_fluctuation(q) : nothing
     r = moments_replicates(q; replicates, rng, from = burnin, VG, loci, vg, spectrum)
     if r.det.extinct                      # the shared burn-in died before the move (T ≤ 0)
-        return (; P2000 = 0.0, T = r.det.extinct_gen - burnin + 1, P240k = 0.0, hazard = 1.0, VG_move = NaN,
-                Wbar_move = NaN, VG_end = NaN, lag_end = NaN, extinct = true)
+        return (;
+            P2000 = 0.0, T = r.det.extinct_gen - burnin + 1, P240k = 0.0, hazard = 1.0, VG_move = NaN,
+            Wbar_move = NaN, VG_end = NaN, lag_end = NaN, extinct = true,
+        )
     end
-    grid = burnin:burnin+horizon-1
+    grid = burnin:(burnin + horizon - 1)
     mix = zeros(length(grid))
     P240 = 0.0
     VGm, Wm, VGe, lage = NaN, Float64[], Float64[], Float64[]
@@ -171,14 +187,18 @@ function _emulate_replicates(q::Params, rng::AbstractRNG; replicates, loci, burn
         end
         isnan(VGm) && (VGm = rep.geno_var[1])
         push!(Wm, rep.mean_fitness[1])
-        d = extinction_distribution(q, (gen = collect(0:length(mf)-1), mean_fitness = mf, extinct = rep.extinct,
-                                        extinct_gen = rep.extinct_gen); from = burnin)
+        d = extinction_distribution(
+            q, (
+                gen = collect(0:(length(mf) - 1)), mean_fitness = mf, extinct = rep.extinct,
+                extinct_gen = rep.extinct_gen,
+            ); from = burnin
+        )
         for (j, t) in enumerate(grid)
             i = searchsortedlast(d.gen, t)
             mix[j] += i == 0 ? 0.0 : d.pext[i]
         end
         pe = d.pext
-        h = rep.extinct ? 1.0 : length(pe) >= 2 && pe[end-1] < 1 ? (pe[end] - pe[end-1]) / (1 - pe[end-1]) : 1.0
+        h = rep.extinct ? 1.0 : length(pe) >= 2 && pe[end - 1] < 1 ? (pe[end] - pe[end - 1]) / (1 - pe[end - 1]) : 1.0
         P = d.psurvive
         P240 += rep.extinct || P == 0 ? 0.0 : P * (1 - h)^(tail - horizon)
         if !rep.extinct
@@ -188,11 +208,15 @@ function _emulate_replicates(q::Params, rng::AbstractRNG; replicates, loci, burn
     R = length(r.replicates)
     mix ./= R
     P2000 = 1 - mix[end]
-    hazard = mix[end-1] < 1 ? (mix[end] - mix[end-1]) / (1 - mix[end-1]) : 1.0
+    hazard = mix[end - 1] < 1 ? (mix[end] - mix[end - 1]) / (1 - mix[end - 1]) : 1.0
     med = findfirst(>=(0.5), mix)
     m(v) = isempty(v) ? NaN : sum(v) / length(v)
-    _with_fallback((; P2000, T = med === nothing ? missing : grid[med] - burnin + 1, P240k = P240 / R, hazard, VG_move = VGm,
-                    Wbar_move = m(Wm), VG_end = m(VGe), lag_end = m(lage), extinct = isempty(VGe)), r.replicates)
+    return _with_fallback(
+        (;
+            P2000, T = med === nothing ? missing : grid[med] - burnin + 1, P240k = P240 / R, hazard, VG_move = VGm,
+            Wbar_move = m(Wm), VG_end = m(VGe), lag_end = m(lage), extinct = isempty(VGe),
+        ), r.replicates
+    )
 end
 
 """
@@ -235,16 +259,22 @@ required, common random numbers as above) is bisected from the bracket `k50_scre
 the wide search). Returns `(; k50, k50_screen, kc, stage, evals_screen, evals_blocks, bracketed)`;
 `stage = 1` (and `k50 = k50_screen`) when the screen finds no root (0 or `Inf`).
 """
-function emulated_half_survival_rate(p::Params; loci::Symbol = :rare_alleles, burnin::Integer = 2000,
-                                     horizon::Integer = 2000, bracket = nothing, rtol::Real = 1e-10,
-                                     maxiter::Integer = 100, spectrum = (;), blocks::Union{Nothing,Integer} = nothing,
-                                     replicates::Integer = 40, seed::Union{Nothing,Integer} = nothing, partition::Symbol = :map,
-                                     within::Union{Nothing,Symbol} = nothing, band::Real = TWO_STAGE_BAND, screen = TWO_STAGE_SCREEN)
+function emulated_half_survival_rate(
+        p::Params; loci::Symbol = :rare_alleles, burnin::Integer = 2000,
+        horizon::Integer = 2000, bracket = nothing, rtol::Real = 1.0e-10,
+        maxiter::Integer = 100, spectrum = (;), blocks::Union{Nothing, Integer} = nothing,
+        replicates::Integer = 40, seed::Union{Nothing, Integer} = nothing, partition::Symbol = :map,
+        within::Union{Nothing, Symbol} = nothing, band::Real = TWO_STAGE_BAND, screen = TWO_STAGE_SCREEN
+    )
     p.MoveType === :continuous || throw(ArgumentError("emulated_half_survival_rate is for MoveType = :continuous"))
-    loci === :blocks && return blocks_half_survival_rate(p; blocks = something(blocks, 40), replicates, seed, burnin, horizon, partition,
-                                                         within = something(within, :snap))
-    loci === :two_stage && return two_stage_half_survival_rate(p; band, screen, blocks = something(blocks, 160), replicates, seed,
-                                                               burnin, horizon, partition, within = something(within, :gaussian))
+    loci === :blocks && return blocks_half_survival_rate(
+        p; blocks = something(blocks, 40), replicates, seed, burnin, horizon, partition,
+        within = something(within, :snap)
+    )
+    loci === :two_stage && return two_stage_half_survival_rate(
+        p; band, screen, blocks = something(blocks, 160), replicates, seed,
+        burnin, horizon, partition, within = something(within, :gaussian)
+    )
     kc = NaN
     VG = burnin_start_vg(p)
     evals = 0
@@ -257,7 +287,7 @@ function emulated_half_survival_rate(p::Params; loci::Symbol = :rare_alleles, bu
         e = emulate(Params(p; MoveFitnessSD = exp(lk)); loci, burnin, horizon, VG, spectrum)
         beta && e.fallback >= 0 && (nfall += 1)
         P = e.P2000
-        log(log(2.0)) - log(-log(P))           # +Inf at P = 1, −Inf at P = 0
+        return log(log(2.0)) - log(-log(P))           # +Inf at P = 1, −Inf at P = 0
     end
     lo = hi = flo = fhi = NaN
     found = false
@@ -299,7 +329,7 @@ function emulated_half_survival_rate(p::Params; loci::Symbol = :rare_alleles, bu
         x = lo + (hi - lo) * flo / (flo - fhi)      # regula falsi (flo ≥ 0 > fhi)
         (x <= lo || x >= hi || !isfinite(x)) && (x = (lo + hi) / 2)
         fx = f(x)
-        abs(fx) < 1e-13 && return _hsr_result((k50 = exp(x), kc, evals), beta, nfall)
+        abs(fx) < 1.0e-13 && return _hsr_result((k50 = exp(x), kc, evals), beta, nfall)
         if fx >= 0
             lo, flo = x, fx
             side == -1 && (fhi /= 2)          # Illinois: halve the weight of an end kept twice
@@ -310,7 +340,7 @@ function emulated_half_survival_rate(p::Params; loci::Symbol = :rare_alleles, bu
             side = 1
         end
     end
-    _hsr_result((k50 = exp((lo + hi) / 2), kc, evals), beta, nfall)
+    return _hsr_result((k50 = exp((lo + hi) / 2), kc, evals), beta, nfall)
 end
 
 """
@@ -332,19 +362,27 @@ draw from `Xoshiro(QTLSim.job_seed(seed, id))`, a fixed (FNV-1a) hash of the bas
 the input's id, so the results do not depend on the threads, the order of the jobs or
 which of them come from the cache.
 """
-function emulate_sweep(ps::AbstractVector{Params}; ids = eachindex(ps), cache = nothing, progress::Integer = 0,
-                       ntasks::Integer = Threads.nthreads(), seed::Union{Nothing,Integer} = nothing, kw...)
+function emulate_sweep(
+        ps::AbstractVector{Params}; ids = eachindex(ps), cache = nothing, progress::Integer = 0,
+        ntasks::Integer = Threads.nthreads(), seed::Union{Nothing, Integer} = nothing, kw...
+    )
     length(ids) == length(ps) || throw(ArgumentError("one id per input: $(length(ids)) ids, $(length(ps)) inputs"))
     noisy = get(kw, :replicates, 0) > 0 || get(kw, :loci, :rare_alleles) in (:blocks, :two_stage)
     noisy && seed === nothing && throw(ArgumentError("replicates > 0 (and loci = :blocks or :two_stage) need a base `seed`"))
     jobs = collect(zip(ids, ps))
-    sweep(jobs; cache, id = first, progress, ntasks, cost = j -> j[2].NoQTL) do (i, p)
+    return sweep(jobs; cache, id = first, progress, ntasks, cost = j -> j[2].NoQTL) do (i, p)
         r = noisy ? emulate(p; seed = job_seed(seed, i), kw...) : emulate(p; kw...)
-        (; P2000 = r.P2000, T = r.T === missing ? NaN : Float64(r.T), r.P240k, r.hazard, r.VG_move,
-         r.Wbar_move, r.VG_end, r.lag_end, r.extinct, (haskey(r, :fallback) ? (; fallback = r.fallback) : (;))...,
-         (haskey(r, :alive) ? (; alive = r.alive) : (;))...,
-         (haskey(r, :stage) ? (; r.replicates, r.stage, r.inband, r.screen_P2000, r.screen_T, r.screen_probe, r.screen_probe_P2000,
-                               r.screen_evals, r.screen_fallback) : (;))...)
+        (;
+            P2000 = r.P2000, T = r.T === missing ? NaN : Float64(r.T), r.P240k, r.hazard, r.VG_move,
+            r.Wbar_move, r.VG_end, r.lag_end, r.extinct, (haskey(r, :fallback) ? (; fallback = r.fallback) : (;))...,
+            (haskey(r, :alive) ? (; alive = r.alive) : (;))...,
+            (
+                haskey(r, :stage) ? (;
+                        r.replicates, r.stage, r.inband, r.screen_P2000, r.screen_T, r.screen_probe, r.screen_probe_P2000,
+                        r.screen_evals, r.screen_fallback,
+                    ) : (;)
+            )...,
+        )
     end
 end
 
@@ -359,14 +397,14 @@ function job_seed(seed::Integer, id)
     for b in codeunits(string(seed, "/", id))
         h = (h ⊻ b) * 0x00000100000001b3
     end
-    h
+    return h
 end
 
 # ∫₀¹ w(x) e^{−γx(1−x)} dx for w symmetric about ½, as sojourn_mass integrates it
 function _sojourn_moment(γ::Real, w)
     f(x) = w(x) * exp(-max(γ, 0.0) * x * (1 - x))
     b = γ <= 0 ? 0.5 : min(0.5, 40 / γ)
-    2 * (_glint(f, 0.0, b) + (b < 0.5 ? _glint(f, b, 0.5) : 0.0))
+    return 2 * (_glint(f, 0.0, b) + (b < 0.5 ? _glint(f, b, 0.5) : 0.0))
 end
 
 """
@@ -398,7 +436,7 @@ function vg_fluctuation(p::Params, st = stationary_spectrum(p))
     γa(t) = spectrum_gamma(st, α2 * t^2)
     stat = 8 * n * L * μ * α2^2 * _effect_mean(t -> t^4 * _sojourn_moment(γa(t), x -> x * (1 - x)))
     innov = 4 * L * μ * α2^2 * _effect_mean(t -> t^4 * _sojourn_moment(γa(t), x -> (1 - 2x)^2))
-    (; VG = st.VG, stationary = stat, innovation = innov, cv = sqrt(stat) / st.VG)
+    return (; VG = st.VG, stationary = stat, innovation = innov, cv = sqrt(stat) / st.VG)
 end
 
 # spectrum = (; solver = :beta): also `fallbacks`, the number of evaluations in which the closure fell back to the grid

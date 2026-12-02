@@ -9,10 +9,14 @@
     @test_throws ArgumentError QTLSim.check_migration(ones(2, 2), 2)
     @test_throws ArgumentError QTLSim.check_migration(zeros(3, 3), 2)
     # exchanges only along the edges of the graph: here deme 1 with deme 2, and nothing else
-    p = Params(PopSize=200, NoQTL=1, Ploidy=2, NoGenerations=30, PhenotypeVar=0.02, Heritability=0.5,
-               MutationScalar=0.02, MutationRatePerGamete=0.5, InitFitnessSD=0.3)
+    p = Params(
+        PopSize = 200, NoQTL = 1, Ploidy = 2, NoGenerations = 30, PhenotypeVar = 0.02, Heritability = 0.5,
+        MutationScalar = 0.02, MutationRatePerGamete = 0.5, InitFitnessSD = 0.3
+    )
     s = p ⊗ demes(3)
-    for (d, w) in enumerate(s.demes); setgenomes!(w, fill(Float64(d), p.NoQTL, p.Ploidy, p.PopSize)); end
+    for (d, w) in enumerate(s.demes)
+        setgenomes!(w, fill(Float64(d), p.NoQTL, p.Ploidy, p.PopSize))
+    end
     M = zeros(3, 3); M[1, 2] = 0.5
     c = migrate!(s, MersenneTwister(1); rate = M)
     @test c.count > 0 && totalpop(s) == 600
@@ -45,7 +49,7 @@ end
     # by about 0.13 over these seeds). Individuals are labelled by their `env`.
     p = Params(PopSize = 2, NoQTL = 1, Ploidy = 2)
     function outcomes(start, rate; n = 20_000)
-        tally = Dict{NTuple{4,Float64},Int}()
+        tally = Dict{NTuple{4, Float64}, Int}()
         for seed in 1:n
             s = p ⊗ demes(2)
             s.demes[1].env .= start[1]; s.demes[2].env .= start[2]
@@ -68,13 +72,13 @@ end
     N, Vm = 50, 0.001
     # the finite-island closed form: limits
     @test qst_island(N, 0.0; k = 4) == 1.0                              # no migration: complete differentiation
-    @test qst_island(N, 3 / 4; k = 4) ≈ 0 atol = 1e-15                  # m = (k−1)/k is panmixia
-    @test qst_island(N, 3 / 4; k = 4, among = :demes) ≈ 0 atol = 1e-15
+    @test qst_island(N, 3 / 4; k = 4) ≈ 0 atol = 1.0e-15                  # m = (k−1)/k is panmixia
+    @test qst_island(N, 3 / 4; k = 4, among = :demes) ≈ 0 atol = 1.0e-15
     wright(N, m) = (1 - m)^2 / (2N - (2N - 1) * (1 - m)^2)              # discrete infinite island
     @test qst_island(N, 0.02) ≈ wright(N, 0.02)
-    @test qst_island(N, 0.02; k = 10^7) ≈ wright(N, 0.02) rtol = 1e-5   # k → ∞
-    @test qst_island(N, 0.02; k = 10^7, among = :demes) ≈ wright(N, 0.02) rtol = 1e-5
-    for k in (2, 4, 10), m in (1e-4, 1e-3)                              # small m: Takahata 1983, Slatkin 1991 eq 14
+    @test qst_island(N, 0.02; k = 10^7) ≈ wright(N, 0.02) rtol = 1.0e-5   # k → ∞
+    @test qst_island(N, 0.02; k = 10^7, among = :demes) ≈ wright(N, 0.02) rtol = 1.0e-5
+    for k in (2, 4, 10), m in (1.0e-4, 1.0e-3)                              # small m: Takahata 1983, Slatkin 1991 eq 14
         @test qst_island(N, m; k) ≈ 1 / (1 + 4N * m * (k / (k - 1))^2) rtol = 20m
         @test qst_island(N, m; k, among = :demes) ≈ 1 / (1 + 4N * m * k / (k - 1)) rtol = 20m
     end
@@ -84,7 +88,7 @@ end
 
     # the backward matrix of the kernel's migration: island model from one visiting order
     P = backward_migration(4, 0.05, N)
-    @test P ≈ QTLSim.migration_mixing(island_migration(4, 0.05), fill(50.0, 4), trues(4)) rtol = 1e-12
+    @test P ≈ QTLSim.migration_mixing(island_migration(4, 0.05), fill(50.0, 4), trues(4)) rtol = 1.0e-12
     @test all(sum(P; dims = 2) .≈ 1) && P[1, 2] ≈ (1 - P[1, 1]) / 3
     @test 1 - backward_migration(4, 0.001, N)[1, 1] ≈ 0.002 rtol = 0.01  # m ≈ 2·rate: exchanges
     m = 1 - P[1, 1]
@@ -92,23 +96,23 @@ end
     # the exact recursion reproduces the closed forms (pool law)
     v = neutral_deme_variances(P, N, Vm)
     iv = island_variances(Vm, N, m, 4)
-    @test v.qst ≈ qst_island(N, m; k = 4) rtol = 1e-9
-    @test v.qst_demes ≈ qst_island(N, m; k = 4, among = :demes) rtol = 1e-9
+    @test v.qst ≈ qst_island(N, m; k = 4) rtol = 1.0e-9
+    @test v.qst_demes ≈ qst_island(N, m; k = 4, among = :demes) rtol = 1.0e-9
     @test all(v.within .≈ iv.within) && iv.within ≈ 2N * 4 * Vm       # Lande 1992: V_W = 2NkV_m whatever m
-    @test v.between ≈ iv.between rtol = 1e-9
-    @test v.among ≈ iv.between + iv.within / N rtol = 1e-9
-    @test iv.total_among ≈ 4N * 4 * iv.qst * Vm / (1 - iv.qst) rtol = 1e-9   # Whitlock 1999: 4NdF V_m/(1 − F)
+    @test v.between ≈ iv.between rtol = 1.0e-9
+    @test v.among ≈ iv.between + iv.within / N rtol = 1.0e-9
+    @test iv.total_among ≈ 4N * 4 * iv.qst * Vm / (1 - iv.qst) rtol = 1.0e-9   # Whitlock 1999: 4NdF V_m/(1 − F)
     c = deme_coalescence(P, N)
     @test all(c.W .≈ 1 .+ [c.S[i, i] for i in 1:4])                                  # two distinct parents, no selfing
     # one deme: Lynch & Hill's 2N V_m
     @test neutral_deme_variances(ones(1, 1), N, Vm).within[1] ≈ 2N * Vm
     # transient: zero at t = 0 (genomes start equal), equilibrium as t → ∞, one pass for many t
     @test all(iszero, neutral_deme_variances(P, N, Vm; t = 0).within)
-    @test neutral_deme_variances(P, N, Vm; t = 20_000).among ≈ v.among rtol = 1e-6
+    @test neutral_deme_variances(P, N, Vm; t = 20_000).among ≈ v.among rtol = 1.0e-6
     vs = neutral_deme_variances(P, N, Vm; t = [10, 100, 1000])
     @test vs[2].among == neutral_deme_variances(P, N, Vm; t = 100).among && vs[1].among < vs[2].among < vs[3].among
     # panmixia (P = 1/k everywhere): no between-deme variance
-    @test neutral_deme_variances(fill(0.25, 4, 4), N, Vm).between ≈ 0 atol = 1e-9
+    @test neutral_deme_variances(fill(0.25, 4, 4), N, Vm).between ≈ 0 atol = 1.0e-9
 
     # exchanges keep deme sizes, so two distinct adults share a deme with probability
     # (N − 1)/(kN − 1); the first-order exchange law gets V_W = 2NV_m(kN − 1)/(N − 1) nearly
@@ -121,8 +125,8 @@ end
     Pr = backward_migration(stepping_stone(8, 0.005), N)
     vr = neutral_deme_variances(Pr, N, Vm)
     @test issorted([vr.pairs[1, 1 + i] for i in 1:4])
-    @test vr.pairs[1, 2] ≈ vr.pairs[3, 4] rtol = 1e-9
-    @test vr.within[1] ≈ 2N * 8 * Vm rtol = 1e-6
+    @test vr.pairs[1, 2] ≈ vr.pairs[3, 4] rtol = 1.0e-9
+    @test vr.within[1] ≈ 2N * 8 * Vm rtol = 1.0e-6
     mr = 1 - Pr[1, 1]
     for i in 1:4
         σ2 = (vr.pairs[1, 1 + i] - vr.within[1] / N) / 2
@@ -131,8 +135,10 @@ end
     @test fst_stepping_stone(N, 0.01, 8, 0) == 0
 
     # a fast simulation: island, k = 4, N = 20, against the exact transient expectation
-    p = Params(PopSize = 20, NoQTL = 10, Ploidy = 2, NoGenerations = 400, MutationScalar = 0.002,
-               MutationRatePerGamete = 0.1, Drift = true)
+    p = Params(
+        PopSize = 20, NoQTL = 10, Ploidy = 2, NoGenerations = 400, MutationScalar = 0.002,
+        MutationRatePerGamete = 0.1, Drift = true
+    )
     L = lifecycle(); g = L.generation
     cycle = g ⊗ g ⊗ g ⊗ g ⋅ L.migrate(4)
     M = island_migration(4, 0.02)
@@ -163,8 +169,10 @@ end
     @test all(sum(P3; dims = 2) .≈ 1) && P3[3, :] == [0, 0, 1]
     @test Ext_.migration_mixing([0 0.2; 0.2 0], [100.0, 100.0], [true, false]) == [1 0; 0 1]
     # no migration: each deme is its own one-deme run
-    p = Params(PopSize=500, NoQTL=1, Ploidy=2, NoGenerations=400, PhenotypeVar=0.02, Heritability=0.5,
-               MutationScalar=0.02, MutationRatePerGamete=0.5, InitFitnessSD=0.3)
+    p = Params(
+        PopSize = 500, NoQTL = 1, Ploidy = 2, NoGenerations = 400, PhenotypeVar = 0.02, Heritability = 0.5,
+        MutationScalar = 0.02, MutationRatePerGamete = 0.5, InitFitnessSD = 0.3
+    )
     ps = [p, Params(p; InitFitnessSD = 0.6)]
     o = run_moments(ps; cycle = g ⊗ g)
     for d in 1:2
@@ -185,7 +193,9 @@ end
     zk = zeros(4, 3); vk = zeros(4, 3)
     for r in 1:R
         s = psn ⊗ demes(3)
-        for (d, w) in enumerate(s.demes); setgenomes!(w, fill(z0[d] / 2, w.p.NoQTL, w.p.Ploidy, w.p.PopSize)); end
+        for (d, w) in enumerate(s.demes)
+            setgenomes!(w, fill(z0[d] / 2, w.p.NoQTL, w.p.Ploidy, w.p.PopSize))
+        end
         ok = run_composed(s, MersenneTwister(r); cycle = cyc)
         for j in eachindex(ok.gen)
             zk[ok.gen[j] + 1, ok.deme[j]] += ok.pheno_mean[j] / R; vk[ok.gen[j] + 1, ok.deme[j]] += ok.geno_var[j] / R
@@ -209,7 +219,7 @@ end
     end
     m0, k0 = divergence(0.0)
     m1, k1 = divergence(0.02)
-    @test m0 ≈ 0.2 rtol = 1e-4
+    @test m0 ≈ 0.2 rtol = 1.0e-4
     @test k0 ≈ 0.2 rtol = 0.05
     @test m1 < 0.6m0 && k1 < 0.6k0
     @test m1 ≈ k1 rtol = 0.25          # the one-locus kernel has more variance than the Gaussian lowering
@@ -217,15 +227,19 @@ end
 
 @testset "the moments of several demes with drift among them (between = true)" begin
     L = lifecycle(); g = L.generation
-    p = Params(Ploidy = 2, NoQTL = 20, PhenotypeVar = 1.0, Heritability = 0.5, MutationScalar = 0.002,
-               MutationRatePerGamete = 0.05, Drift = true, PopSize = 30, NoGenerations = 300, Sample = 1)
+    p = Params(
+        Ploidy = 2, NoQTL = 20, PhenotypeVar = 1.0, Heritability = 0.5, MutationScalar = 0.002,
+        MutationRatePerGamete = 0.05, Drift = true, PopSize = 30, NoGenerations = 300, Sample = 1
+    )
     Vm = muteVar(p)
-    relerr(a, b) = abs(a - b) / max(abs(b), 1e-300)
+    relerr(a, b) = abs(a - b) / max(abs(b), 1.0e-300)
     # neutral: the recursion is deme_coalescence's read forward, for both laws of origins,
     # the island model, the ring and unequal demes with a migration matrix, at every generation
     ts = [1, 2, 7, 50, 299]
-    for (ps, M) in ((fill(p, 4), island_migration(4, 0.02)), (fill(p, 5), stepping_stone(5, 0.05)),
-                    ([p, Params(p; PopSize = 20), Params(p; PopSize = 45)], [0 0.1 0.05; 0.2 0 0; 0.02 0.3 0]))
+    for (ps, M) in (
+            (fill(p, 4), island_migration(4, 0.02)), (fill(p, 5), stepping_stone(5, 0.05)),
+            ([p, Params(p; PopSize = 20), Params(p; PopSize = 45)], [0 0.1 0.05; 0.2 0 0; 0.02 0.3 0]),
+        )
         k = length(ps)
         Nv = [q.PopSize for q in ps]
         cyc = foldl(⊗, fill(g, k)) ⋅ L.migrate(k)
@@ -236,33 +250,33 @@ end
             for (j, t) in enumerate(ts)
                 i = findfirst(==(t), mo.metapop.gen)
                 rows = findall(==(t), mo.gen)
-                @test all(relerr.(mo.geno_var[rows], th[j].within) .< 1e-10)
-                @test relerr(mo.metapop.var_among[i], th[j].among) < 1e-10
-                @test abs(mo.metapop.between[i] - th[j].between) < 1e-10 * th[j].among    # a small difference early on
-                @test abs(mo.metapop.qst[i] - th[j].qst) < 1e-9 && abs(mo.metapop.qst_demes[i] - th[j].qst_demes) < 1e-9
-                @test maximum(abs.(mo.metapop.pairs[i] .- th[j].pairs)) < 1e-10 * maximum(th[j].pairs)
+                @test all(relerr.(mo.geno_var[rows], th[j].within) .< 1.0e-10)
+                @test relerr(mo.metapop.var_among[i], th[j].among) < 1.0e-10
+                @test abs(mo.metapop.between[i] - th[j].between) < 1.0e-10 * th[j].among    # a small difference early on
+                @test abs(mo.metapop.qst[i] - th[j].qst) < 1.0e-9 && abs(mo.metapop.qst_demes[i] - th[j].qst_demes) < 1.0e-9
+                @test maximum(abs.(mo.metapop.pairs[i] .- th[j].pairs)) < 1.0e-10 * maximum(th[j].pairs)
             end
         end
         # a law of origins as a matrix: kron(P, P) is :pool
         a = run_moments(ps; cycle = cyc, migration_rate = M, between = true, origins = :pool).metapop.var_among
         b = run_moments(ps; cycle = cyc, migration_rate = M, between = true, origins = kron(P, P)).metapop.var_among
-        @test a ≈ b rtol = 1e-12
+        @test a ≈ b rtol = 1.0e-12
     end
     # ... and its equilibrium
     pe = Params(p; PopSize = 10, NoGenerations = 6000, Sample = 1000)
     cyc = g ⊗ g ⊗ g ⋅ L.migrate(3)
     mo = run_moments(pe; cycle = cyc, migration_rate = 0.05, between = true)
     eq = neutral_deme_variances(backward_migration(3, 0.05, 10), 10, Vm; origins = :exchange)
-    @test mo.metapop.var_among[end] ≈ eq.among rtol = 1e-6
-    @test mo.metapop.within[end] ≈ sum(eq.within) / 3 rtol = 1e-6
-    @test mo.metapop.qst[end] ≈ eq.qst rtol = 1e-6
+    @test mo.metapop.var_among[end] ≈ eq.among rtol = 1.0e-6
+    @test mo.metapop.within[end] ≈ sum(eq.within) / 3 rtol = 1.0e-6
+    @test mo.metapop.qst[end] ≈ eq.qst rtol = 1.0e-6
     # one deme: within-deme drift exactly; no migration: the demes are independent copies
     m1 = run_moments(p; between = true)
-    @test all(relerr(m1.geno_var[t + 1], neutral_deme_variances(ones(1, 1), 30, Vm; t).within[1]) < 1e-10 for t in (5, 299))
+    @test all(relerr(m1.geno_var[t + 1], neutral_deme_variances(ones(1, 1), 30, Vm; t).within[1]) < 1.0e-10 for t in (5, 299))
     @test m1.metapop.var_among == zeros(300)
     m0 = run_moments(p; cycle = g ⊗ g, between = true)
     @test m0.geno_var[1:2:end] == m1.geno_var
-    @test m0.metapop.var_among[end] ≈ neutral_deme_variances([1.0 0.0; 0.0 1.0], 30, Vm; t = 299).among rtol = 1e-10
+    @test m0.metapop.var_among[end] ≈ neutral_deme_variances([1.0 0.0; 0.0 1.0], 30, Vm; t = 299).among rtol = 1.0e-10
     # off by default: results and columns unchanged
     ps = fill(Params(p; Drift = false, InitFitnessSD = 2.0), 3)
     cyc = g ⊗ g ⊗ g ⋅ L.migrate(3)
@@ -274,8 +288,10 @@ end
     # different optima pull them apart (above it); selection lowers the within-deme variance
     pn = Params(p; NoGenerations = 1500, Sample = 100)
     sel = Params(pn; Drift = false, InitFitnessSD = 3.0)
-    run3(q, θ) = run_moments(q; cycle = foldl(⊗, [withparams(g; θ = x) for x in θ]) ⋅ L.migrate(3), migration_rate = 0.01,
-                             between = true).metapop
+    run3(q, θ) = run_moments(
+        q; cycle = foldl(⊗, [withparams(g; θ = x) for x in θ]) ⋅ L.migrate(3), migration_rate = 0.01,
+        between = true
+    ).metapop
     neu, com, loc = run3(pn, zeros(3)), run3(sel, zeros(3)), run3(sel, [-1.0, 0.0, 1.0])
     @test com.qst[end] < neu.qst[end] < loc.qst[end]
     @test com.within[end] < neu.within[end]
@@ -283,5 +299,5 @@ end
     @test pair_recombination(1, 2.0) == 0.0
     @test pair_recombination(2, 0.7) ≈ 0.7 * exp(-0.7)
     @test pair_recombination(2, 0.7; model = :all) ≈ 0.7 * exp(-0.7)
-    @test pair_recombination(Params(NoQTL = 50, RecombPoissonMean = 1.0)) ≈ 0.2157 atol = 1e-3
+    @test pair_recombination(Params(NoQTL = 50, RecombPoissonMean = 1.0)) ≈ 0.2157 atol = 1.0e-3
 end

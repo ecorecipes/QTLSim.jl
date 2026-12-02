@@ -6,13 +6,15 @@
 "The QTSim executable to compare with, or `nothing` if there is none."
 function find_qtsim()
     pkg = normpath(joinpath(@__DIR__, ".."))
-    for path in (get(ENV, "QTSIM", ""),
-                 joinpath(pkg, "reference", "QTSim", "build", "QTSim"),
-                 joinpath(pkg, "..", "Repository", "Code", "QTSim", "src", "QTSim"))
+    for path in (
+            get(ENV, "QTSIM", ""),
+            joinpath(pkg, "reference", "QTSim", "build", "QTSim"),
+            joinpath(pkg, "..", "Repository", "Code", "QTSim", "src", "QTSim"),
+        )
         isfile(path) && return path
     end
-    nothing
+    return nothing
 end
 
 qtsim_missing() = "QTSim not found: build it from the package root with `make -C reference/QTSim` " *
-                  "(it needs a C compiler and GSL; see reference/QTSim/README.md), or set ENV[\"QTSIM\"]"
+    "(it needs a C compiler and GSL; see reference/QTSim/README.md), or set ENV[\"QTSIM\"]"

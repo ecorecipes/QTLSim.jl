@@ -33,10 +33,14 @@ struct Para{F}
         for n in ns
             hasfield(Params, n) || throw(ArgumentError("Params has no field $n"))
             fieldtype(Params, n) === Float64 ||
-                throw(ArgumentError("Para: $n is a $(fieldtype(Params, n)) field, not a continuous parameter; " *
-                                    "only Float64 fields of Params can be varied"))
+                throw(
+                ArgumentError(
+                    "Para: $n is a $(fieldtype(Params, n)) field, not a continuous parameter; " *
+                        "only Float64 fields of Params can be varied"
+                )
+            )
         end
-        new{F}(f, base, ns, Float64[getfield(base, n) for n in ns])
+        return new{F}(f, base, ns, Float64[getfield(base, n) for n in ns])
     end
 end
 
@@ -44,9 +48,11 @@ Base.show(io::IO, P::Para) = print(io, "Para(", P.f, ", ", join(P.names, ", "), 
 
 "`QTLSim.para_params(P, x)`: the `Params` at which `P(x)` evaluates its prediction."
 para_params(P::Para, x::AbstractVector{<:Real}) =
-    (length(x) == length(P.names) ||
-         throw(ArgumentError("Para has $(length(P.names)) parameters, got $(length(x)) values"));
-     Params(P.base; (n => Float64(v) for (n, v) in zip(P.names, x))...))
+    (
+    length(x) == length(P.names) ||
+        throw(ArgumentError("Para has $(length(P.names)) parameters, got $(length(x)) values"));
+    Params(P.base; (n => Float64(v) for (n, v) in zip(P.names, x))...)
+)
 
 (P::Para)(x::AbstractVector{<:Real}) = P.f(para_params(P, x))
 (P::Para)() = P.f(P.base)
@@ -74,7 +80,7 @@ precisely than `rel` (see [`emulated_half_survival_rate`](@ref)). An elasticity 
 when the prediction is not positive and finite at one of the points (`log = true`) or not
 finite (`log = false`).
 """
-function sensitivities(P::Para; rel::Real = 1e-3, log::Bool = true)
+function sensitivities(P::Para; rel::Real = 1.0e-3, log::Bool = true)
     rel > 0 || throw(ArgumentError("rel must be positive, got $rel"))
     out = Float64[]
     for (i, θ) in enumerate(P.x0)
@@ -83,9 +89,9 @@ function sensitivities(P::Para; rel::Real = 1e-3, log::Bool = true)
         at(t) = (x = copy(P.x0); x[i] = t; P(x))
         g(y) = log ? (y > 0 && isfinite(y) ? Base.log(y) : NaN) : (isfinite(y) ? Float64(y) : NaN)
         D(h) = log ? (g(at(θ * exp(h))) - g(at(θ * exp(-h)))) / 2h :
-                     (s = θ == 0 ? h : h * abs(θ); (g(at(θ + s)) - g(at(θ - s))) / 2s)
+            (s = θ == 0 ? h : h * abs(θ); (g(at(θ + s)) - g(at(θ - s))) / 2s)
         d1, d2 = D(rel), D(rel / 2)
         push!(out, (4d2 - d1) / 3)
     end
-    NamedTuple{Tuple(P.names)}(Tuple(out))
+    return NamedTuple{Tuple(P.names)}(Tuple(out))
 end

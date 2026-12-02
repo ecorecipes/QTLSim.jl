@@ -15,26 +15,26 @@ effective-size evaluation workflows.
 module QTLSimPopulationViabilityExt
 
 using EcologicalInterfaces: EcologicalInterfaces, AbstractEffectiveSizeDefinition,
-                            AdditiveVarianceEffectiveSize, EffectiveSizeEstimate,
-                            EvolutionaryRescueResilience, InbreedingEffectiveSize,
-                            PersistenceResilience, ProportionalEffectiveSize,
-                            ResilienceEstimate, TemporalHarmonicEffectiveSize,
-                            VarianceEffectiveSize, effective_size, evaluate_resilience
+    AdditiveVarianceEffectiveSize, EffectiveSizeEstimate,
+    EvolutionaryRescueResilience, InbreedingEffectiveSize,
+    PersistenceResilience, ProportionalEffectiveSize,
+    ResilienceEstimate, TemporalHarmonicEffectiveSize,
+    VarianceEffectiveSize, effective_size, evaluate_resilience
 using PopulationViability: PopulationViability, AbstractGeneticCoupling,
-                           AbstractGeneticState, ExtinctionVortexSpec, GeneticRescueSpec,
-                           StochasticPVAModel, apply_gene_flow!, baseline_coupling,
-                           genetic_fecundity_factor, genetic_fitness_factor,
-                           genetic_summary, init_genetic_state,
-                           simulate_extinction_vortex, simulate_genetic_rescue,
-                           step_genetics!
+    AbstractGeneticState, ExtinctionVortexSpec, GeneticRescueSpec,
+    StochasticPVAModel, apply_gene_flow!, baseline_coupling,
+    genetic_fecundity_factor, genetic_fitness_factor,
+    genetic_summary, init_genetic_state,
+    simulate_extinction_vortex, simulate_genetic_rescue,
+    step_genetics!
 using QTLSim: QTLSim, DeleteriousLoadSpec, DeleteriousLoadState, DominanceArchitecture,
-              EpistasisArchitecture, Params, TraitArchitecture, World,
-              breed_minimum_kinship!, checkparams, deleterious_fitness, develop!, envVar,
-              gamete_blocks!, geneticVar, genomes, ibd_sharing, inbreeding_coefficient,
-              init_deleterious_load, init_env!, masked_load, moveoptimum!, mutate!,
-              mutate_load!, newenv!, observed_heterozygosity, realized_load,
-              reproduce_load!, setgenomes!, share!, swapbuffers!, tag_founders!,
-              weighted_parent, weighted_parent_except
+    EpistasisArchitecture, Params, TraitArchitecture, World,
+    breed_minimum_kinship!, checkparams, deleterious_fitness, develop!, envVar,
+    gamete_blocks!, geneticVar, genomes, ibd_sharing, inbreeding_coefficient,
+    init_deleterious_load, init_env!, masked_load, moveoptimum!, mutate!,
+    mutate_load!, newenv!, observed_heterozygosity, realized_load,
+    reproduce_load!, setgenomes!, share!, swapbuffers!, tag_founders!,
+    weighted_parent, weighted_parent_except
 using Random: AbstractRNG, Xoshiro, randperm
 using Statistics: mean, var
 
@@ -46,13 +46,13 @@ Immutable live individual-based multi-locus genetic coupling specification backe
 generic genetic coupling protocol (`init_genetic_state`, `step_genetics!`,
 `genetic_fitness_factor`, `apply_gene_flow!`, `genetic_summary`, `baseline_coupling`).
 """
-struct QTLSimGeneticCoupling{D<:Union{Nothing,AbstractEffectiveSizeDefinition}} <:
-       AbstractGeneticCoupling
+struct QTLSimGeneticCoupling{D <: Union{Nothing, AbstractEffectiveSizeDefinition}} <:
+    AbstractGeneticCoupling
     params::Params
-    load_spec::Union{Nothing,DeleteriousLoadSpec}
+    load_spec::Union{Nothing, DeleteriousLoadSpec}
     initial_lethal_equivalents::Float64
-    initial_load_freqs::Union{Nothing,Vector{Float64}}
-    trait_arch::Union{Nothing,TraitArchitecture}
+    initial_load_freqs::Union{Nothing, Vector{Float64}}
+    trait_arch::Union{Nothing, TraitArchitecture}
     donor_trait_offset::Float64
     mating::Symbol
     kinship_method::Symbol
@@ -74,11 +74,11 @@ Mutable per-replicate live genetic state carrying a `QTLSim.World`, optional
 `w0_del`, realised fitness factor, IBD inbreeding coefficient `F`, effective population
 size `Ne`, realised/masked genetic load, observed heterozygosity, and trait mean/variance.
 """
-mutable struct QTLSimGeneticState{D<:Union{Nothing,AbstractEffectiveSizeDefinition}} <:
-               AbstractGeneticState
+mutable struct QTLSimGeneticState{D <: Union{Nothing, AbstractEffectiveSizeDefinition}} <:
+    AbstractGeneticState
     coupling::QTLSimGeneticCoupling{D}
     world::World
-    load::Union{Nothing,DeleteriousLoadState}
+    load::Union{Nothing, DeleteriousLoadState}
     donor_freqs::Vector{Float64}
     w0_del::Float64
     F::Float64
@@ -100,22 +100,28 @@ function _normalize_trait_arch(arch)
     return throw(ArgumentError("trait_arch must be nothing, DominanceArchitecture, EpistasisArchitecture, or TraitArchitecture"))
 end
 
-function _qtsim_genetic_coupling(p::Params;
-                                 load_spec::Union{Nothing,DeleteriousLoadSpec}=nothing,
-                                 initial_lethal_equivalents::Real=3.0,
-                                 initial_load_freqs::Union{Nothing,
-                                                           AbstractVector{<:Real}}=nothing,
-                                 trait_arch=nothing, donor_trait_offset::Real=0.0,
-                                 mating::Symbol=:random, kinship_method::Symbol=:blocks,
-                                 couple_trait_fitness::Bool=false,
-                                 couple_deleterious_load::Bool=true,
-                                 relative_fitness::Bool=true,
-                                 deleterious_mutation_rate::Real=1e-4,
-                                 initial_trait_sd::Union{Nothing,Real}=nothing,
-                                 max_genetic_pop::Integer=max(p.PopSize, 200),
-                                 ne_nc_ratio::Real=1.0,
-                                 ne_definition::Union{Nothing,
-                                                      AbstractEffectiveSizeDefinition}=nothing)
+function _qtsim_genetic_coupling(
+        p::Params;
+        load_spec::Union{Nothing, DeleteriousLoadSpec} = nothing,
+        initial_lethal_equivalents::Real = 3.0,
+        initial_load_freqs::Union{
+            Nothing,
+            AbstractVector{<:Real},
+        } = nothing,
+        trait_arch = nothing, donor_trait_offset::Real = 0.0,
+        mating::Symbol = :random, kinship_method::Symbol = :blocks,
+        couple_trait_fitness::Bool = false,
+        couple_deleterious_load::Bool = true,
+        relative_fitness::Bool = true,
+        deleterious_mutation_rate::Real = 1.0e-4,
+        initial_trait_sd::Union{Nothing, Real} = nothing,
+        max_genetic_pop::Integer = max(p.PopSize, 200),
+        ne_nc_ratio::Real = 1.0,
+        ne_definition::Union{
+            Nothing,
+            AbstractEffectiveSizeDefinition,
+        } = nothing
+    )
     checkparams(p)
     p.Ploidy == 2 ||
         throw(ArgumentError("QTLSimGeneticCoupling requires diploid Params (Ploidy == 2)"))
@@ -137,7 +143,7 @@ function _qtsim_genetic_coupling(p::Params;
     (isfinite(r_ne) && 0.0 < r_ne <= 1.0) ||
         throw(ArgumentError("ne_nc_ratio must lie in (0, 1], got $ne_nc_ratio"))
     if ne_definition isa ProportionalEffectiveSize
-        r_ne = clamp(ne_definition.rho, 1e-4, 1.0)
+        r_ne = clamp(ne_definition.rho, 1.0e-4, 1.0)
     end
 
     # Default deleterious architecture: many low-frequency partially recessive loci so
@@ -146,23 +152,25 @@ function _qtsim_genetic_coupling(p::Params;
         load_spec
     elseif couple_deleterious_load && B0 > 0.0
         n_loci = max(300, ceil(Int, 100.0 * B0))
-        DeleteriousLoadSpec(n_loci; s=0.25, h=0.02, mutation_rate=mu_d, recomb_mean=Inf)
+        DeleteriousLoadSpec(n_loci; s = 0.25, h = 0.02, mutation_rate = mu_d, recomb_mean = Inf)
     else
         nothing
     end
     freqs_clean = initial_load_freqs === nothing ? nothing :
-                  Float64.(collect(initial_load_freqs))
+        Float64.(collect(initial_load_freqs))
     ta = _normalize_trait_arch(trait_arch)
     tr_sd = initial_trait_sd === nothing ? sqrt(max(geneticVar(p), 0.0) / (2.0 * p.NoQTL)) :
-            Float64(initial_trait_sd)
+        Float64(initial_trait_sd)
 
-    return QTLSimGeneticCoupling{typeof(ne_definition)}(p, eff_load_spec, B0, freqs_clean,
-                                                        ta, Float64(donor_trait_offset),
-                                                        mating, kinship_method,
-                                                        couple_trait_fitness,
-                                                        couple_deleterious_load,
-                                                        relative_fitness, mu_d, tr_sd, cap,
-                                                        r_ne, ne_definition)
+    return QTLSimGeneticCoupling{typeof(ne_definition)}(
+        p, eff_load_spec, B0, freqs_clean,
+        ta, Float64(donor_trait_offset),
+        mating, kinship_method,
+        couple_trait_fitness,
+        couple_deleterious_load,
+        relative_fitness, mu_d, tr_sd, cap,
+        r_ne, ne_definition
+    )
 end
 
 function QTLSimGeneticCoupling(p::Params; kwargs...)
@@ -170,18 +178,20 @@ function QTLSimGeneticCoupling(p::Params; kwargs...)
 end
 
 function PopulationViability.baseline_coupling(c::QTLSimGeneticCoupling)
-    return QTLSimGeneticCoupling{typeof(c.ne_definition)}(c.params, nothing, 0.0, nothing,
-                                                          c.trait_arch,
-                                                          c.donor_trait_offset, c.mating,
-                                                          c.kinship_method,
-                                                          c.couple_trait_fitness, false,
-                                                          c.relative_fitness, 0.0,
-                                                          c.initial_trait_sd,
-                                                          c.max_genetic_pop, c.ne_nc_ratio,
-                                                          c.ne_definition)
+    return QTLSimGeneticCoupling{typeof(c.ne_definition)}(
+        c.params, nothing, 0.0, nothing,
+        c.trait_arch,
+        c.donor_trait_offset, c.mating,
+        c.kinship_method,
+        c.couple_trait_fitness, false,
+        c.relative_fitness, 0.0,
+        c.initial_trait_sd,
+        c.max_genetic_pop, c.ne_nc_ratio,
+        c.ne_definition
+    )
 end
 
-function _develop_state!(w::World, ta::Union{Nothing,TraitArchitecture})
+function _develop_state!(w::World, ta::Union{Nothing, TraitArchitecture})
     if ta === nothing
         develop!(w)
     else
@@ -190,11 +200,13 @@ function _develop_state!(w::World, ta::Union{Nothing,TraitArchitecture})
     return nothing
 end
 
-function _compute_individual_fitness!(w::World, load::Union{Nothing,DeleteriousLoadState},
-                                      c::QTLSimGeneticCoupling, w0_del::Float64)
+function _compute_individual_fitness!(
+        w::World, load::Union{Nothing, DeleteriousLoadState},
+        c::QTLSimGeneticCoupling, w0_del::Float64
+    )
     N = w.N
     w_del = (c.couple_deleterious_load && load !== nothing) ? deleterious_fitness(load) :
-            nothing
+        nothing
     i2ω2 = 0.5 / (w.ω * w.ω)
     fit_sum = 0.0
     inv_w0 = (c.relative_fitness && w0_del > 0.0) ? (1.0 / w0_del) : 1.0
@@ -249,13 +261,15 @@ function _refresh_summary!(st::QTLSimGeneticState)
     return st
 end
 
-function PopulationViability.init_genetic_state(c::QTLSimGeneticCoupling{D}, n0::Real,
-                                                rng::AbstractRNG) where {D}
+function PopulationViability.init_genetic_state(
+        c::QTLSimGeneticCoupling{D}, n0::Real,
+        rng::AbstractRNG
+    ) where {D}
     n_init = clamp(round(Int, c.ne_nc_ratio * Float64(n0)), 2, c.max_genetic_pop)
-    p_cap = Params(c.params; PopSize=c.max_genetic_pop)
+    p_cap = Params(c.params; PopSize = c.max_genetic_pop)
     # Use single-locus blocks (blocksize=1) so block identity is exact locus-level IBD
     # without crossover recutting inside multi-locus blocks.
-    w = World(p_cap; blocksize=1)
+    w = World(p_cap; blocksize = 1)
     w.N = n_init
     if c.initial_trait_sd > 0.0
         G0 = c.initial_trait_sd .* randn(rng, p_cap.NoQTL, 2, n_init)
@@ -266,15 +280,17 @@ function PopulationViability.init_genetic_state(c::QTLSimGeneticCoupling{D}, n0:
     _develop_state!(w, c.trait_arch)
 
     load = if c.load_spec !== nothing
-        init_deleterious_load(c.load_spec, n_init, rng; capacity=c.max_genetic_pop,
-                              freqs=c.initial_load_freqs,
-                              target_B=c.initial_load_freqs === nothing ?
-                                       c.initial_lethal_equivalents : nothing)
+        init_deleterious_load(
+            c.load_spec, n_init, rng; capacity = c.max_genetic_pop,
+            freqs = c.initial_load_freqs,
+            target_B = c.initial_load_freqs === nothing ?
+                c.initial_lethal_equivalents : nothing
+        )
     else
         nothing
     end
 
-    w0_del = load !== nothing ? max(1e-6, mean(deleterious_fitness(load))) : 1.0
+    w0_del = load !== nothing ? max(1.0e-6, mean(deleterious_fitness(load))) : 1.0
 
     # Independent outbred donor carries low background deleterious allele frequencies
     # so donor haplotypes mask recipient recessive homozygotes upon translocation.
@@ -286,8 +302,10 @@ function PopulationViability.init_genetic_state(c::QTLSimGeneticCoupling{D}, n0:
     end
 
     ne0 = Float64(n_init)
-    st = QTLSimGeneticState{D}(c, w, load, donor_freqs, w0_del, 0.0, ne0, Float64[ne0],
-                               1.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+    st = QTLSimGeneticState{D}(
+        c, w, load, donor_freqs, w0_del, 0.0, ne0, Float64[ne0],
+        1.0, 0.0, 0.0, 0.0, 0.0, 0.0
+    )
     _refresh_summary!(st)
     return st
 end
@@ -296,9 +314,11 @@ end
     return st.fitness_factor
 end
 
-function PopulationViability.apply_gene_flow!(st::QTLSimGeneticState, n_migrants::Real,
-                                              census_size::Real, rng::AbstractRNG;
-                                              outbreeding_penalty::Real=0.0)
+function PopulationViability.apply_gene_flow!(
+        st::QTLSimGeneticState, n_migrants::Real,
+        census_size::Real, rng::AbstractRNG;
+        outbreeding_penalty::Real = 0.0
+    )
     nm = round(Int, Float64(n_migrants))
     nm <= 0 && return 1.0
     w = st.world
@@ -360,7 +380,7 @@ function PopulationViability.apply_gene_flow!(st::QTLSimGeneticState, n_migrants
 end
 
 # Realised Crow-Kimura effective population size from parental gamete contributions.
-function _realised_crow_kimura_ne(N_parents::Int, parents::Vector{Tuple{Int,Int}})
+function _realised_crow_kimura_ne(N_parents::Int, parents::Vector{Tuple{Int, Int}})
     N_parents <= 1 && return 1.0
     ks = zeros(Int, N_parents)
     @inbounds for (p1, p2) in parents
@@ -381,8 +401,10 @@ function _realised_crow_kimura_ne(N_parents::Int, parents::Vector{Tuple{Int,Int}
     return clamp(num / den, 1.0, 4.0 * Float64(N_parents))
 end
 
-function PopulationViability.step_genetics!(st::QTLSimGeneticState, census_size::Real,
-                                            rng::AbstractRNG)
+function PopulationViability.step_genetics!(
+        st::QTLSimGeneticState, census_size::Real,
+        rng::AbstractRNG
+    )
     c = st.coupling
     w = st.world
     n_target = clamp(round(Int, c.ne_nc_ratio * Float64(census_size)), 0, c.max_genetic_pop)
@@ -421,7 +443,7 @@ function PopulationViability.step_genetics!(st::QTLSimGeneticState, census_size:
     end
     if n_pos < 2
         @inbounds for i in 1:n_parents
-            w.fitness[i] = max(w.fitness[i], 1e-6)
+            w.fitness[i] = max(w.fitness[i], 1.0e-6)
         end
         wsum = sum(view(w.fitness, 1:n_parents))
     end
@@ -441,7 +463,7 @@ function PopulationViability.step_genetics!(st::QTLSimGeneticState, census_size:
     w.wsum = acc
     w.weighted = true
 
-    parents = Vector{Tuple{Int,Int}}(undef, n_target)
+    parents = Vector{Tuple{Int, Int}}(undef, n_target)
     if c.mating === :minimum_kinship
         # Filter to viable parents (above lethal floor) then run minimum-kinship pairing
         viable = Int[i for i in 1:n_parents if w.fitness[i] > 0.0]
@@ -451,9 +473,11 @@ function PopulationViability.step_genetics!(st::QTLSimGeneticState, census_size:
         empty!(w.survivors)
         append!(w.survivors, viable)
         w.nsurv = length(viable)
-        res_mk = breed_minimum_kinship!(w, rng; method=c.kinship_method,
-                                        n_offspring=n_target, load=st.load, mutate=true,
-                                        swap=true)
+        res_mk = breed_minimum_kinship!(
+            w, rng; method = c.kinship_method,
+            n_offspring = n_target, load = st.load, mutate = true,
+            swap = true
+        )
         parents = res_mk.parents
     else
         w.Noff = n_target
@@ -465,7 +489,7 @@ function PopulationViability.step_genetics!(st::QTLSimGeneticState, census_size:
             tries = 1
             while p2 == p1
                 p2 = tries < 100 ? weighted_parent(w, rng) :
-                     weighted_parent_except(w, rng, p1)
+                    weighted_parent_except(w, rng, p1)
                 tries += 1
             end
             parents[j] = (p1, p2)
@@ -474,7 +498,7 @@ function PopulationViability.step_genetics!(st::QTLSimGeneticState, census_size:
             newenv!(w, j, esd, rng)
         end
         if st.load !== nothing
-            reproduce_load!(st.load, parents, rng; mutate=true)
+            reproduce_load!(st.load, parents, rng; mutate = true)
         end
         mutate!(w, rng)
         swapbuffers!(w)
@@ -511,28 +535,34 @@ function PopulationViability.step_genetics!(st::QTLSimGeneticState, census_size:
 end
 
 function PopulationViability.genetic_summary(st::QTLSimGeneticState)
-    return (; F=st.F, Ne=st.Ne, fitness_factor=st.fitness_factor,
-            realized_load=st.realized_load, masked_load=st.masked_load,
-            heterozygosity=st.heterozygosity, mean_trait=st.mean_trait,
-            trait_variance=st.trait_variance)
+    return (;
+        F = st.F, Ne = st.Ne, fitness_factor = st.fitness_factor,
+        realized_load = st.realized_load, masked_load = st.masked_load,
+        heterozygosity = st.heterozygosity, mean_trait = st.mean_trait,
+        trait_variance = st.trait_variance,
+    )
 end
 
 # ==============================================================================
 # High-Level Live Coupled Workflows
 # ==============================================================================
 
-const _VORTEX_KWS = (:n0, :horizon, :n_reps, :quasi_extinction_threshold,
-                     :affected_survival_stages, :conf, :store_trajectories, :rng)
+const _VORTEX_KWS = (
+    :n0, :horizon, :n_reps, :quasi_extinction_threshold,
+    :affected_survival_stages, :conf, :store_trajectories, :rng,
+)
 
-const _RESCUE_KWS = (:n0, :horizon, :n_reps, :quasi_extinction_threshold,
-                     :recovery_threshold, :pulse_size, :migrant_times, :frequency,
-                     :start_time, :trigger_n, :trigger_f, :cooldown, :max_events,
-                     :migrant_stage, :outbreeding_penalty, :affected_survival_stages, :conf,
-                     :rng)
+const _RESCUE_KWS = (
+    :n0, :horizon, :n_reps, :quasi_extinction_threshold,
+    :recovery_threshold, :pulse_size, :migrant_times, :frequency,
+    :start_time, :trigger_n, :trigger_f, :cooldown, :max_events,
+    :migrant_stage, :outbreeding_penalty, :affected_survival_stages, :conf,
+    :rng,
+)
 
 function _split_kwargs(kwargs, target_keys)
-    t_kw = Pair{Symbol,Any}[]
-    c_kw = Pair{Symbol,Any}[]
+    t_kw = Pair{Symbol, Any}[]
+    c_kw = Pair{Symbol, Any}[]
     for (k, v) in pairs(kwargs)
         if k in target_keys
             push!(t_kw, k => v)
@@ -543,17 +573,23 @@ function _split_kwargs(kwargs, target_keys)
     return (; t_kw...), (; c_kw...)
 end
 
-function _coupled_extinction_vortex(demography::StochasticPVAModel,
-                                    coupling::QTLSimGeneticCoupling; n0,
-                                    horizon::Integer=50, n_reps::Integer=100,
-                                    quasi_extinction_threshold::Real=1,
-                                    affected_survival_stages::Union{Nothing,
-                                                                    AbstractVector{<:Integer}}=nothing,
-                                    conf::Real=0.95, store_trajectories::Bool=false,
-                                    rng::AbstractRNG=Xoshiro(1))
-    spec = ExtinctionVortexSpec(demography; genetics=coupling, n0, horizon, n_reps,
-                                quasi_extinction_threshold, affected_survival_stages, conf,
-                                store_trajectories)
+function _coupled_extinction_vortex(
+        demography::StochasticPVAModel,
+        coupling::QTLSimGeneticCoupling; n0,
+        horizon::Integer = 50, n_reps::Integer = 100,
+        quasi_extinction_threshold::Real = 1,
+        affected_survival_stages::Union{
+            Nothing,
+            AbstractVector{<:Integer},
+        } = nothing,
+        conf::Real = 0.95, store_trajectories::Bool = false,
+        rng::AbstractRNG = Xoshiro(1)
+    )
+    spec = ExtinctionVortexSpec(
+        demography; genetics = coupling, n0, horizon, n_reps,
+        quasi_extinction_threshold, affected_survival_stages, conf,
+        store_trajectories
+    )
     return simulate_extinction_vortex(spec; rng)
 end
 
@@ -563,26 +599,32 @@ function _coupled_extinction_vortex(demography::StochasticPVAModel, p::Params; k
     return _coupled_extinction_vortex(demography, coupling; v_kw...)
 end
 
-function _coupled_genetic_rescue(demography::StochasticPVAModel,
-                                 coupling::QTLSimGeneticCoupling; n0, horizon::Integer=50,
-                                 n_reps::Integer=100, quasi_extinction_threshold::Real=1,
-                                 recovery_threshold::Union{Nothing,Real}=nothing,
-                                 pulse_size::Real=5,
-                                 migrant_times::AbstractVector{<:Integer}=Int[],
-                                 frequency::Integer=0, start_time::Integer=1,
-                                 trigger_n::Real=0.0, trigger_f::Real=1.0,
-                                 cooldown::Integer=1, max_events::Integer=horizon,
-                                 migrant_stage::Union{Nothing,Integer}=nothing,
-                                 outbreeding_penalty::Real=0.0,
-                                 affected_survival_stages::Union{Nothing,
-                                                                 AbstractVector{<:Integer}}=nothing,
-                                 conf::Real=0.95, rng::AbstractRNG=Xoshiro(1))
+function _coupled_genetic_rescue(
+        demography::StochasticPVAModel,
+        coupling::QTLSimGeneticCoupling; n0, horizon::Integer = 50,
+        n_reps::Integer = 100, quasi_extinction_threshold::Real = 1,
+        recovery_threshold::Union{Nothing, Real} = nothing,
+        pulse_size::Real = 5,
+        migrant_times::AbstractVector{<:Integer} = Int[],
+        frequency::Integer = 0, start_time::Integer = 1,
+        trigger_n::Real = 0.0, trigger_f::Real = 1.0,
+        cooldown::Integer = 1, max_events::Integer = horizon,
+        migrant_stage::Union{Nothing, Integer} = nothing,
+        outbreeding_penalty::Real = 0.0,
+        affected_survival_stages::Union{
+            Nothing,
+            AbstractVector{<:Integer},
+        } = nothing,
+        conf::Real = 0.95, rng::AbstractRNG = Xoshiro(1)
+    )
     ms = migrant_stage === nothing ? size(demography.U, 1) : Int(migrant_stage)
-    spec = GeneticRescueSpec(demography; genetics=coupling, n0, horizon, n_reps,
-                             quasi_extinction_threshold, recovery_threshold, pulse_size,
-                             migrant_times, frequency, start_time, trigger_n, trigger_f,
-                             cooldown, max_events, migrant_stage=ms, outbreeding_penalty,
-                             affected_survival_stages, conf)
+    spec = GeneticRescueSpec(
+        demography; genetics = coupling, n0, horizon, n_reps,
+        quasi_extinction_threshold, recovery_threshold, pulse_size,
+        migrant_times, frequency, start_time, trigger_n, trigger_f,
+        cooldown, max_events, migrant_stage = ms, outbreeding_penalty,
+        affected_survival_stages, conf
+    )
     return simulate_genetic_rescue(spec; rng)
 end
 

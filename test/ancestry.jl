@@ -3,16 +3,22 @@
 
 @testset "ancestry: block identity, pedigrees, coalescence times, tree-sequence tables (src/ancestry.jl)" begin
     L = lifecycle()
-    base = Params(PopSize = 24, NoQTL = 12, Ploidy = 2, NoGenerations = 30, RecombPoissonMean = 1.0,
-                  MutationRatePerGamete = 0.03, PhenotypeVar = 1.0, Heritability = 0.5, MutationScalar = 0.01)
-    samealleles(ped, w) = (s = samples(ped); G = genomes(w); P = size(G, 2);
-        all(alleles(ped, l)[s.node[P*(i-1)+c]] === G[l, c, i] for l in axes(G, 1), c in 1:P, i in 1:w.N))
+    base = Params(
+        PopSize = 24, NoQTL = 12, Ploidy = 2, NoGenerations = 30, RecombPoissonMean = 1.0,
+        MutationRatePerGamete = 0.03, PhenotypeVar = 1.0, Heritability = 0.5, MutationScalar = 0.01
+    )
+    samealleles(ped, w) = (
+        s = samples(ped); G = genomes(w); P = size(G, 2);
+        all(alleles(ped, l)[s.node[P * (i - 1) + c]] === G[l, c, i] for l in axes(G, 1), c in 1:P, i in 1:w.N)
+    )
 
     @testset "recording changes nothing; off by default and allocation-free" begin
         alloc(w, rng) = @allocated generation!(w, rng)
-        for p in (base, Params(base; Ploidy = 1), Params(base; CrossoverModel = :all, RecombPoissonMean = 3.0),
-                  Params(base; Selection = :fecundity), Params(base; Demography = :beverton_holt, GrowthRate = 2.0),
-                  Params(base; NoTraits = 2, MutCorr = 0.5))
+        for p in (
+                base, Params(base; Ploidy = 1), Params(base; CrossoverModel = :all, RecombPoissonMean = 3.0),
+                Params(base; Selection = :fecundity), Params(base; Demography = :beverton_holt, GrowthRate = 2.0),
+                Params(base; NoTraits = 2, MutCorr = 0.5),
+            )
             plain = World(p); a = run!(plain, MersenneTwister(4))
             @test plain.anc === nothing
             for every in (0, 7)
@@ -23,13 +29,19 @@
                 @test (every == 0) == (ped.nsimplified == 0)
                 @test pedigree_time(ped) == p.NoGenerations
                 p.NoTraits == 1 ? (@test samealleles(ped, w)) :      # every allele rebuilt from the pedigree, bit for bit
-                    (@test all(alleles(ped, l; trait = r)[samples(ped).node[2(i-1)+c]] === genomes(w)[r, l, c, i]
-                               for r in 1:2, l in 1:p.NoQTL, c in 1:2, i in 1:w.N))
+                    (
+                        @test all(
+                            alleles(ped, l; trait = r)[samples(ped).node[2(i - 1) + c]] === genomes(w)[r, l, c, i]
+                            for r in 1:2, l in 1:p.NoQTL, c in 1:2, i in 1:w.N
+                        )
+                    )
                 QTLSim.check_blocks(w)
             end
             # without a pedigree a generation still allocates nothing
             w = World(Params(p; NoGenerations = 10^6)); rng = MersenneTwister(1); init_env!(w, rng)
-            for _ in 1:300; generation!(w, rng); end
+            for _ in 1:300
+                generation!(w, rng)
+            end
             @test minimum(alloc(w, rng) for _ in 1:50) == 0
         end
     end
@@ -47,7 +59,7 @@
         QTLSim.inherit!(a, 1, 2, 1, 1); QTLSim.inherit!(a, 2, 2, 2, 1)
         swapbuffers!(w)
         @test collect(zip(ped.left, ped.right, ped.parent, ped.child)) ==
-              [(0, 2, 1, 5), (2, 4, 2, 5), (0, 4, 4, 6), (0, 4, 1, 7), (0, 4, 3, 8)]
+            [(0, 2, 1, 5), (2, 4, 2, 5), (0, 4, 4, 6), (0, 4, 1, 7), (0, 4, 3, 8)]
         @test samples(ped).node == [5, 6, 7, 8] && samples(ped).ind == [3, 3, 4, 4]
         @test (ped.ind_p1[3], ped.ind_p2[3]) == (1, 2)
         @test marginal_tree(ped, 2) == [0, 0, 0, 0, 1, 4, 1, 3]
@@ -78,8 +90,10 @@
             @test a.W == b.W && a.S == b.S
             @test sum(a.S) == p.NoQTL * (p.Ploidy == 2 ? 48 * 47 ÷ 2 - 24 : 24 * 23 ÷ 2)   # every pair once
             s0, s1 = samples(full).node, samples(simp).node
-            @test all(tmrca(full, l, s0[i], s0[j]) == tmrca(simp, l, s1[i], s1[j])
-                      for l in (1, 5, 12), i in 1:3:length(s0), j in 2:5:length(s0) if i != j)
+            @test all(
+                tmrca(full, l, s0[i], s0[j]) == tmrca(simp, l, s1[i], s1[j])
+                    for l in (1, 5, 12), i in 1:3:length(s0), j in 2:5:length(s0) if i != j
+            )
             before = pedigree_bytes(simp)
             simplify!(simp)
             @test pedigree_bytes(simp) <= before < pedigree_bytes(full)
@@ -100,7 +114,7 @@
         nsame = 0
         for l in 1:base.NoQTL
             lab = pedigree_ibd(ped, l)
-            for x in 1:length(lab), y in x+1:length(lab)
+            for x in 1:length(lab), y in (x + 1):length(lab)
                 same = shared_blocks(w, chr(x)..., chr(y)...)[l]
                 nsame += same
                 same == (lab[x] == lab[y]) || error("locus $l, chromosomes $x and $y: block $same, pedigree $(lab[x] == lab[y])")
@@ -115,9 +129,9 @@
         w = World(base); ped = record_pedigree!(w); run!(w, MersenneTwister(3))
         pool = w.pool
         nsame = nibd = 0
-        for k in 1:pool.nb, l in (k-1)*pool.B+1:min(k * pool.B, pool.L)
-            lab = pedigree_ibd(ped, l; block = (k-1)*pool.B+1:min(k * pool.B, pool.L))
-            for x in 1:length(lab), y in x+1:length(lab)
+        for k in 1:pool.nb, l in ((k - 1) * pool.B + 1):min(k * pool.B, pool.L)
+            lab = pedigree_ibd(ped, l; block = ((k - 1) * pool.B + 1):min(k * pool.B, pool.L))
+            for x in 1:length(lab), y in (x + 1):length(lab)
                 same = shared_blocks(w, chr(x)..., chr(y)...)[k]
                 nsame += same; nibd += lab[x] == lab[y]
                 same && lab[x] != lab[y] && error("block $k, locus $l: the same block without identity by descent")
@@ -156,10 +170,14 @@
         pc = pair_coalescence(ped)
         @test size(pc.S) == (p.NoGenerations + 1, k, k) && pc.S[:, 1, 2] == pc.S[:, 2, 1]
         @test sum(pc.S[:, 1, 2]) == p.NoQTL * 20 * 20 && sum(pc.W[:, 3]) == p.NoQTL * 10
-        @test all(samealleles_d -> samealleles_d, [begin
-                      G = genomes(s.demes[d]); n = smp.node[smp.deme .== d]
-                      all(alleles(ped, l)[n[2(i-1)+c]] === G[l, c, i] for l in 1:p.NoQTL, c in 1:2, i in 1:10)
-                  end for d in 1:k])
+        @test all(
+            samealleles_d -> samealleles_d, [
+                begin
+                    G = genomes(s.demes[d]); n = smp.node[smp.deme .== d]
+                    all(alleles(ped, l)[n[2(i - 1) + c]] === G[l, c, i] for l in 1:p.NoQTL, c in 1:2, i in 1:10)
+                end for d in 1:k
+            ]
+        )
         # the same run by hand, generation! on each deme and then migrate!, with simplification
         s2 = p ⊗ demes(k); ped2 = record_pedigree!(s2; simplify_every = 5)
         rng = MersenneTwister(6); foreach(w -> init_env!(w, rng), s2.demes)
@@ -198,12 +216,14 @@
             @test readlines(joinpath(dir, "populations.txt"))[2] == "0\teyJuYW1lIjoiZGVtZV8xIn0="   # {"name":"deme_1"}
             s = samples(ped).node
             @test sum(tb.nodes.is_sample) == length(s) && all(tb.nodes.time[s] .== 0)
-            @test all(table_tmrca(back, l, s[i] - 1, s[j] - 1) == tmrca(ped, l, s[i], s[j])
-                      for l in (1, 6, 12), i in 1:5:length(s), j in 3:7:length(s) if i != j)
+            @test all(
+                table_tmrca(back, l, s[i] - 1, s[j] - 1) == tmrca(ped, l, s[i], s[j])
+                    for l in (1, 6, 12), i in 1:5:length(s), j in 3:7:length(s) if i != j
+            )
             # a mutation's derived state is the allele of its node after it
             x = alleles(ped, Int(tb.sites.position[1]) + 1)
             last = Dict(tb.mutations.node[m] => tb.mutations.derived_state[m] for m in eachindex(tb.mutations.site) if tb.mutations.site[m] == 0)
-            @test all(parse(Float64, v) === x[n+1] for (n, v) in last)
+            @test all(parse(Float64, v) === x[n + 1] for (n, v) in last)
         end
         # broken tables are caught
         tb = tskit_tables(ped)

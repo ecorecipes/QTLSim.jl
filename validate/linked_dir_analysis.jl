@@ -8,7 +8,7 @@ function drview(tr)
     for (a, b) in ((:Tab, :T), (:Kab, :K), (:K3ab, :K3), (:yab, :y), (:yYab, :yY))
         r[a] = tr.rec[b]
     end
-    (; tr.seed, tr.extinct_gen, rec = r, tr.vgser, tr.L, tr.u, tr.PopSize)
+    return (; tr.seed, tr.extinct_gen, rec = r, tr.vgser, tr.L, tr.u, tr.PopSize)
 end
 
 # ---------------------------------------------------------------------------------------
@@ -23,13 +23,15 @@ function dir_series(tr)
     r = tr.rec
     t = Int.(r[:gen]) .- MOVE
     β = r[:beta]
-    (; t, yY = tot.(r[:yY]), H = tot.(r[:H]), K = tot.(r[:K]), C = r[:sumC],
-     dyY = β .* tot.(r[:dYY]), dH = β .* tot.(r[:dH]), dK = β .* tot.(r[:dK]),
-     dyYid = 2 .* β .* (tot.(r[:yC]) .+ tot.(r[:yJ])),
-     dyYT = 2 .* β .* tot.(r[:yC]), dyYJ = 2 .* β .* tot.(r[:yJ]),
-     dKprod = .-β .* (6 .* tot.(r[:TY]) .+ 4 .* tot.(r[:JY])), dKpbm = β .* tot.(r[:E5c]),
-     dT = β .* tot.(r[:dT]), KK3 = β .* (tot.(r[:K]) .+ tot.(r[:K3])),
-     dk3 = β .* tot.(r[:dk3]), k3 = r[:sk3], genic = r[:genic])
+    return (;
+        t, yY = tot.(r[:yY]), H = tot.(r[:H]), K = tot.(r[:K]), C = r[:sumC],
+        dyY = β .* tot.(r[:dYY]), dH = β .* tot.(r[:dH]), dK = β .* tot.(r[:dK]),
+        dyYid = 2 .* β .* (tot.(r[:yC]) .+ tot.(r[:yJ])),
+        dyYT = 2 .* β .* tot.(r[:yC]), dyYJ = 2 .* β .* tot.(r[:yJ]),
+        dKprod = .-β .* (6 .* tot.(r[:TY]) .+ 4 .* tot.(r[:JY])), dKpbm = β .* tot.(r[:E5c]),
+        dT = β .* tot.(r[:dT]), KK3 = β .* (tot.(r[:K]) .+ tot.(r[:K3])),
+        dk3 = β .* tot.(r[:dk3]), k3 = r[:sk3], genic = r[:genic],
+    )
 end
 
 const DTWINS = [(-60, -1), (0, 24), (25, 49), (50, 99), (100, 199)]
@@ -38,7 +40,7 @@ function dir_terms(set, R; io = stdout)
     rows = dr_rows(set)
     println(io, "\n== directional terms, set $set, R = $R: window mean of the per-generation change / window mean of the statistic ==")
     keys_ = [(:dyY, :yY), (:dyYid, :yY), (:dyYT, :yY), (:dyYJ, :yY), (:dH, :H), (:dK, :K), (:dKprod, :K), (:dKpbm, :K), (:dT, :C), (:KK3, :C)]
-    agg = Dict{Tuple{Symbol,Tuple{Int,Int}},Vector{Float64}}()
+    agg = Dict{Tuple{Symbol, Tuple{Int, Int}}, Vector{Float64}}()
     for rw in rows
         runs = load_dr(rw.id, R, set)
         isempty(runs) && continue
@@ -63,7 +65,7 @@ function dir_terms(set, R; io = stdout)
         end
         println(io)
     end
-    agg
+    return agg
 end
 
 # ---------------------------------------------------------------------------------------
@@ -73,15 +75,15 @@ end
 function bin_profile(g::LDGroups, P)
     ns = size(P, 1)
     w = [max(P[s, s], 0.0) for s in 1:ns]
-    tot_ = Dict{Int,Float64}()
+    tot_ = Dict{Int, Float64}()
     for s in 1:ns
         tot_[g.bofs[s]] = get(tot_, g.bofs[s], 0.0) + w[s]
     end
-    cnt = Dict{Int,Int}()
+    cnt = Dict{Int, Int}()
     for s in 1:ns
         cnt[g.bofs[s]] = get(cnt, g.bofs[s], 0) + 1
     end
-    [tot_[g.bofs[s]] > 0 ? w[s] / tot_[g.bofs[s]] : 1 / cnt[g.bofs[s]] for s in 1:ns]
+    return [tot_[g.bofs[s]] > 0 ? w[s] / tot_[g.bofs[s]] : 1 / cnt[g.bofs[s]] for s in 1:ns]
 end
 
 """
@@ -111,8 +113,8 @@ function levelBdir(tr, G::LDGroups, ρ2; dir = false, which = (:P, :K), kw = FIX
             chk && (P0 = copy(st.y.P[a]); H0 = copy(st.H[a]))
             yfix_step!(st, g, d0, a; c, Σ, ρ2 = ρ2r[a], kw0...)
             chk || continue
-            sc = max(maximum(abs, st.y.P[a]), 1e-300)
-            max(maximum(abs, st.y.P[a] .- P0), maximum(abs, st.H[a] .- H0)) <= 1e-9 * sc && break
+            sc = max(maximum(abs, st.y.P[a]), 1.0e-300)
+            max(maximum(abs, st.y.P[a] .- P0), maximum(abs, st.H[a] .- H0)) <= 1.0e-9 * sc && break
         end
     end
     mg = rec[:mgen]
@@ -120,7 +122,7 @@ function levelBdir(tr, G::LDGroups, ρ2; dir = false, which = (:P, :K), kw = FIX
     km = 0
     for k in 1:n
         d = drivers(rec, k)
-        while km < length(mg) && mg[km+1] <= rec[:gen][k]
+        while km < length(mg) && mg[km + 1] <= rec[:gen][k]
             km += 1
         end
         β = rec[:beta][k]
@@ -160,18 +162,20 @@ function levelBdir(tr, G::LDGroups, ρ2; dir = false, which = (:P, :K), kw = FIX
         end
         out.K[k] = Kt; out.C[k] = Ct; out.yY[k] = yt; out.H[k] = Ht
     end
-    out
+    return out
 end
 
-const DRIVEN = [(:Bps, (dir = false,)), (:BdP, (dir = true, which = (:P,))), (:BdK, (dir = true, which = (:K,))),
-                (:Bd, (dir = true, which = (:P, :K))), (:Bt, (dir = false, tk3 = true)), (:Bdt, (dir = true, which = (:P, :K), tk3 = true))]
+const DRIVEN = [
+    (:Bps, (dir = false,)), (:BdP, (dir = true, which = (:P,))), (:BdK, (dir = true, which = (:K,))),
+    (:Bd, (dir = true, which = (:P, :K))), (:Bt, (dir = false, tk3 = true)), (:Bdt, (dir = true, which = (:P, :K), tk3 = true)),
+]
 
 function driven_input(r, R, set; io = stdout, variants = DRIVEN)
     runs = load_dr(r.id, R, set)
     isempty(runs) && return nothing
     G = ld_groups(runs[1].L, runs[1].u); ρ2 = class_rho2(runs[1].L, runs[1].u)
-    ser = Dict{Symbol,Vector{Any}}()
-    cum = Dict{Symbol,Vector{Float64}}()
+    ser = Dict{Symbol, Vector{Any}}()
+    cum = Dict{Symbol, Vector{Float64}}()
     for tr0 in runs
         tr = drview(tr0)
         m = measured(tr)
@@ -181,7 +185,7 @@ function driven_input(r, R, set; io = stdout, variants = DRIVEN)
         g0 = k0 === nothing ? NaN : mean(m.genic[max(1, k0 - 19):k0])
         ok = k0 !== nothing && k100 !== nothing
         if ok
-            rg = k0+1:k100-1
+            rg = (k0 + 1):(k100 - 1)
             push!(get!(cum, :meas_loss, Float64[]), sum(2 .* m.beta[rg] .* m.C[rg]) / g0)
             push!(get!(cum, :meas_losssym, Float64[]), sum(2 .* m.beta[rg] .* m.Csym[rg]) / g0)
         end
@@ -190,10 +194,10 @@ function driven_input(r, R, set; io = stdout, variants = DRIVEN)
             for (s, x) in ((:yY, o.yY), (:K, o.K), (:C, o.C), (:H, o.H))
                 push!(get!(ser, Symbol(v, :_, s), []), (m.t, x))
             end
-            ok && push!(get!(cum, Symbol(v, :_loss), Float64[]), sum(2 .* m.beta[k0+1:k100-1] .* o.C[k0+1:k100-1]) / g0)
+            ok && push!(get!(cum, Symbol(v, :_loss), Float64[]), sum(2 .* m.beta[(k0 + 1):(k100 - 1)] .* o.C[(k0 + 1):(k100 - 1)]) / g0)
         end
     end
-    res = Dict{Symbol,Any}()
+    res = Dict{Symbol, Any}()
     for (s, v) in ser
         res[s] = Dict(w => winmean(v, w) for w in WINS)
     end
@@ -206,7 +210,7 @@ function driven_input(r, R, set; io = stdout, variants = DRIVEN)
         @printf(io, "  %s K %.2f/%.2f/%.2f", v, (res[Symbol(v, :_K)][w] / res[:K][w] for w in ((-60, -1), (50, 99), (100, 199)))...)
     end
     println(io)
-    res
+    return res
 end
 
 function summarize(all, variants; io = stdout, stats = (:yY, :H, :K))
@@ -229,7 +233,7 @@ function summarize(all, variants; io = stdout, stats = (:yY, :H, :K))
         u = [lr(x[2][Symbol(v, :_loss)], x[2][:meas_losssym]) for x in elig]
         @printf(io, "  loss %+.3f/%.3f\n", medf(u), mabs(u))
     end
-    elig
+    return elig
 end
 
 function dir_driven(set, R; io = stdout, variants = DRIVEN)
@@ -243,7 +247,7 @@ function dir_driven(set, R; io = stdout, variants = DRIVEN)
     foreach(b -> print(io, String(take!(b))), bufs)
     all_ = [(rows[i], resv[i]) for i in eachindex(rows) if resv[i] !== nothing]
     summarize(all_, first.(variants); io)
-    all_
+    return all_
 end
 
 # ---------------------------------------------------------------------------------------
@@ -254,7 +258,7 @@ include(joinpath(@__DIR__, "linked_dir_theory.jl"))
 function ddrivers(rec, k; avg = nothing)
     ks = avg === nothing ? (k:k) : avg
     ms(s) = Float64.(mean(rec[s][kk] for kk in ks))
-    dir_drivers(ms(:V), ms(:V2), ms(:sk4), ms(:ss2v))
+    return dir_drivers(ms(:V), ms(:V2), ms(:sk4), ms(:ss2v))
 end
 
 """
@@ -283,8 +287,8 @@ function levelBdag(tr, G::LDGroups, ρ2; incr = (:P, :m), tsrc = true, kw = FIXE
             chk && (P0 = copy(st.y.P[a]); H0 = copy(st.H[a]))
             yfix_step!(st, g, d0, a; c, Σ, ρ2 = ρ2r[a], kw0...)
             chk || continue
-            sc = max(maximum(abs, st.y.P[a]), 1e-300)
-            max(maximum(abs, st.y.P[a] .- P0), maximum(abs, st.H[a] .- H0)) <= 1e-9 * sc && break
+            sc = max(maximum(abs, st.y.P[a]), 1.0e-300)
+            max(maximum(abs, st.y.P[a] .- P0), maximum(abs, st.H[a] .- H0)) <= 1.0e-9 * sc && break
         end
     end
     s0 = Dict(a => deepcopy(sr[a]) for a in act)          # zeroth order (B′*)
@@ -315,7 +319,7 @@ function levelBdag(tr, G::LDGroups, ρ2; incr = (:P, :m), tsrc = true, kw = FIXE
         end
         out.K[k] = Kt; out.C[k] = Ct; out.yY[k] = yt; out.H[k] = Ht; out.QT[k] = qt
     end
-    out
+    return out
 end
 
 const DAG = [(:Bps, nothing), (:Bdag, (;)), (:BdT, (incr = (),))]
@@ -324,8 +328,8 @@ function dag_input(r, R, set; io = stdout, variants = DAG)
     runs = load_dr(r.id, R, set)
     isempty(runs) && return nothing
     G = ld_groups(runs[1].L, runs[1].u); ρ2 = class_rho2(runs[1].L, runs[1].u)
-    ser = Dict{Symbol,Vector{Any}}()
-    cum = Dict{Symbol,Vector{Float64}}()
+    ser = Dict{Symbol, Vector{Any}}()
+    cum = Dict{Symbol, Vector{Float64}}()
     for tr0 in runs
         tr = drview(tr0)
         m = measured(tr)
@@ -336,7 +340,7 @@ function dag_input(r, R, set; io = stdout, variants = DAG)
         g0 = k0 === nothing ? NaN : mean(m.genic[max(1, k0 - 19):k0])
         ok = k0 !== nothing && k100 !== nothing
         if ok
-            rg = k0+1:k100-1
+            rg = (k0 + 1):(k100 - 1)
             push!(get!(cum, :meas_loss, Float64[]), sum(2 .* m.beta[rg] .* m.C[rg]) / g0)
             push!(get!(cum, :meas_losssym, Float64[]), sum(2 .* m.beta[rg] .* m.Csym[rg]) / g0)
         end
@@ -347,7 +351,7 @@ function dag_input(r, R, set; io = stdout, variants = DAG)
                 push!(get!(ser, Symbol(v, :_, s), []), (m.t, x))
             end
             haskey(o, :QT) && push!(get!(ser, Symbol(v, :_QT), []), (m.t, o.QT))
-            ok && push!(get!(cum, Symbol(v, :_loss), Float64[]), sum(2 .* m.beta[k0+1:k100-1] .* o.C[k0+1:k100-1]) / g0)
+            ok && push!(get!(cum, Symbol(v, :_loss), Float64[]), sum(2 .* m.beta[(k0 + 1):(k100 - 1)] .* o.C[(k0 + 1):(k100 - 1)]) / g0)
         end
         if any(v -> v[1] === :A, variants) || true
             push!(get!(ser, :A_derived, []), (m.t, levelA(tr, G; mode = :derived)))
@@ -355,7 +359,7 @@ function dag_input(r, R, set; io = stdout, variants = DAG)
             push!(get!(ser, :A_spectrum, []), (m.t, levelA(tr, G; mode = :spectrum)))
         end
     end
-    res = Dict{Symbol,Any}()
+    res = Dict{Symbol, Any}()
     for (s, v) in ser
         res[s] = Dict(w => winmean(v, w) for w in WINS)
     end
@@ -368,7 +372,7 @@ function dag_input(r, R, set; io = stdout, variants = DAG)
         @printf(io, "  %s yY %.2f/%.2f H %.2f/%.2f K %.2f/%.2f", v, (res[Symbol(v, :_, s)][w] / res[s][w] for s in (:yY, :H, :K) for w in ((-60, -1), (50, 99)))...)
     end
     println(io)
-    res
+    return res
 end
 
 function dag_run(set, R; io = stdout, variants = DAG)
@@ -387,7 +391,7 @@ function dag_run(set, R; io = stdout, variants = DAG)
         u = [lr(x[2][Symbol(:A_, md)][w], x[2][:C][w]) for x in elig]
         @printf(io, "    %-9s %d..%d %+.3f / %.3f (n %d)\n", md, w..., medf(u), mabs(u), count(isfinite, u))
     end
-    all_
+    return all_
 end
 
 # ---------------------------------------------------------------------------------------
@@ -397,7 +401,7 @@ function k_candidates(tr)
     r = tr.rec
     t = Int.(r[:gen]) .- MOVE
     n = length(t)
-    out = Dict{Symbol,Vector{Float64}}(k => zeros(n) for k in (:dK, :w, :E5c, :prodA, :prodB, :vchg, :K, :dH, :H, :hb))
+    out = Dict{Symbol, Vector{Float64}}(k => zeros(n) for k in (:dK, :w, :E5c, :prodA, :prodB, :vchg, :K, :dH, :H, :hb))
     for k in 1:n
         β = r[:beta][k]
         V = Float64.(r[:V][k]); sk4 = Float64.(r[:sk4][k]); k3 = Float64.(r[:k3][k])
@@ -414,14 +418,14 @@ function k_candidates(tr)
         out[:vchg][k] = β * sum(K[a, b] * (sb[a] + sb[b]) for a in 1:NB, b in 1:NB)
         out[:hb][k] = out[:w][k] + out[:prodB][k]          # biallelic projection: w-terms + product terms
     end
-    (; t, out)
+    return (; t, out)
 end
 
 function k_explore(set, R; io = stdout)
     rows = dr_rows(set)
     println(io, "\n== exploratory: measured β Σ δK against candidate decompositions, set $set (÷ |window mean Σ K|) ==")
     cands = (:dK, :w, :E5c, :prodA, :prodB, :vchg, :hb)
-    agg = Dict{Tuple{Symbol,Tuple{Int,Int}},Vector{Float64}}()
+    agg = Dict{Tuple{Symbol, Tuple{Int, Int}}, Vector{Float64}}()
     for rw in rows
         runs = load_dr(rw.id, R, set)
         isempty(runs) && continue
@@ -446,14 +450,14 @@ function k_explore(set, R; io = stdout)
         end
         println(io)
     end
-    agg
+    return agg
 end
 
 # exploratory: the second moments R of u = T + J against the biallelic closure ⟨s²⟩_l P (not a verdict)
 function r_explore(set, R; io = stdout)
     rows = dr_rows(set)
     println(io, "\n== exploratory: R = Σ_l E[u uᵀ] (u = T + J), set $set: totals over groups and bins, window means over recorded generations ==")
-    agg = Dict{Tuple{Symbol,Tuple{Int,Int}},Vector{Float64}}()
+    agg = Dict{Tuple{Symbol, Tuple{Int, Int}}, Vector{Float64}}()
     ks = (:RTT_P, :RJJ_P, :RTJ_P, :s2P_P, :QT_P, :QJ_P)
     for rw in rows
         runs = load_dr(rw.id, R, set)
@@ -492,11 +496,11 @@ function r_explore(set, R; io = stdout)
         end
         println(io)
     end
-    agg
+    return agg
 end
 
 function dr_main(mode, args)
-    if mode == "terms"
+    return if mode == "terms"
         dir_terms(args[1], parse(Int, args[2]))
     elseif mode == "dev"
         t = @elapsed dag_run(args[1], parse(Int, args[2]))
@@ -518,8 +522,10 @@ end
 # ---------------------------------------------------------------------------------------
 # 6. the pre-specified verdicts on J (validate/linked_dir_criteria.md)
 
-const CONF = [(:Bps, nothing), (:Bdag, (;)), (:BdT, (incr = (),)),
-              (:Bd, (dir = true, which = (:P, :K))), (:Bdt, (dir = true, which = (:P, :K), tk3 = true))]
+const CONF = [
+    (:Bps, nothing), (:Bdag, (;)), (:BdT, (incr = (),)),
+    (:Bd, (dir = true, which = (:P, :K))), (:Bdt, (dir = true, which = (:P, :K), tk3 = true)),
+]
 
 inband(x) = isfinite(x) && 0.75 <= x <= 1.33
 passlr(u) = (md = medf(u); ma = mabs(u); isfinite(md) && abs(md) <= 0.3 && ma <= 0.4)
@@ -536,7 +542,7 @@ function dir_confirm(set, R; io = stdout)
     all_ = [(rows[i], resv[i]) for i in eachindex(rows) if resv[i] !== nothing]
     elig = summarize(all_, first.(CONF); io)
     @printf(io, "  P1 (level A), eligible: log(predicted ΣC / measured ΣC) median / median |.|:\n")
-    P1 = Dict{Tuple{Symbol,Tuple{Int,Int}},Vector{Float64}}()
+    P1 = Dict{Tuple{Symbol, Tuple{Int, Int}}, Vector{Float64}}()
     for md in AMODES, w in WINS[3:5]
         u = [lr(x[2][Symbol(:A_, md)][w], x[2][:C][w]) for x in elig]
         P1[(md, w)] = u
@@ -561,10 +567,12 @@ function dir_confirm(set, R; io = stdout)
             ul = [lr(x[2][Symbol(v, :_loss)], x[2][:meas_losssym]) for x in elig]
             oks = [passlr(u) for u in us]; okl = passlr(ul)
             n = count(oks) + okl
-            @printf(io, "  (d) ΣC 25..49 %+.3f/%.3f %s, 50..99 %+.3f/%.3f %s, 100..199 %+.3f/%.3f %s, loss %+.3f/%.3f %s -> %s\n",
-                    medf(us[1]), mabs(us[1]), oks[1] ? "ok" : "fails", medf(us[2]), mabs(us[2]), oks[2] ? "ok" : "fails",
-                    medf(us[3]), mabs(us[3]), oks[3] ? "ok" : "fails", medf(ul), mabs(ul), okl ? "ok" : "fails",
-                    n == 4 ? "PASS" : n >= 2 ? "PARTIAL" : "FAIL")
+            @printf(
+                io, "  (d) ΣC 25..49 %+.3f/%.3f %s, 50..99 %+.3f/%.3f %s, 100..199 %+.3f/%.3f %s, loss %+.3f/%.3f %s -> %s\n",
+                medf(us[1]), mabs(us[1]), oks[1] ? "ok" : "fails", medf(us[2]), mabs(us[2]), oks[2] ? "ok" : "fails",
+                medf(us[3]), mabs(us[3]), oks[3] ? "ok" : "fails", medf(ul), mabs(ul), okl ? "ok" : "fails",
+                n == 4 ? "PASS" : n >= 2 ? "PARTIAL" : "FAIL"
+            )
         end
     end
     if length(elig) < 6
@@ -573,20 +581,24 @@ function dir_confirm(set, R; io = stdout)
         acc = [abs(medf(P1[(:derived, w)])) <= 0.2 && mabs(P1[(:derived, w)]) <= 0.3 for w in WINS[3:5]]
         comp = all(mabs(P1[(:derived, w)]) < min(mabs(P1[(:nosel, w)]), mabs(P1[(:spectrum, w)])) for w in WINS[4:5])
         verdict = (all(acc) && comp) ? "PASS" : (count(acc) == 2 && comp) ? "PARTIAL" : "FAIL"
-        @printf(io, "(e) P1 (decay rate): accuracy %s, comparator condition %s -> %s\n",
-                join([a ? "ok" : "fails" for a in acc], "/"), comp ? "holds" : "fails", verdict)
+        @printf(
+            io, "(e) P1 (decay rate): accuracy %s, comparator condition %s -> %s\n",
+            join([a ? "ok" : "fails" for a in acc], "/"), comp ? "holds" : "fails", verdict
+        )
     end
     println(io, "Secondary (diagnosis), rules of (d):")
     for v in (:Bdt, :Bd)
         us = [[lr(x[2][Symbol(v, :_C)][w], x[2][:C][w]) for x in elig] for w in WINS[3:5]]
         ul = [lr(x[2][Symbol(v, :_loss)], x[2][:meas_losssym]) for x in elig]
         oks = [passlr(u) for u in us]; okl = passlr(ul); n = count(oks) + okl
-        @printf(io, "  %s: ΣC 25..49 %+.3f/%.3f, 50..99 %+.3f/%.3f, 100..199 %+.3f/%.3f, loss %+.3f/%.3f -> %s%s\n", v,
-                medf(us[1]), mabs(us[1]), medf(us[2]), mabs(us[2]), medf(us[3]), mabs(us[3]), medf(ul), mabs(ul),
-                n == 4 ? "PASS" : n >= 2 ? "PARTIAL" : "FAIL", v === :Bdt ? " (pre-specified)" : " (reported)")
+        @printf(
+            io, "  %s: ΣC 25..49 %+.3f/%.3f, 50..99 %+.3f/%.3f, 100..199 %+.3f/%.3f, loss %+.3f/%.3f -> %s%s\n", v,
+            medf(us[1]), mabs(us[1]), medf(us[2]), mabs(us[2]), medf(us[3]), mabs(us[3]), medf(ul), mabs(ul),
+            n == 4 ? "PASS" : n >= 2 ? "PARTIAL" : "FAIL", v === :Bdt ? " (pre-specified)" : " (reported)"
+        )
     end
-    all_
+    return all_
 end
 
 dr_main2(mode, args) = mode == "confirm" ? (t = @elapsed dir_confirm(args[1], parse(Int, args[2])); @printf("(analysis %.0f s wall)\n", t)) :
-                       error("unknown mode $mode")
+    error("unknown mode $mode")

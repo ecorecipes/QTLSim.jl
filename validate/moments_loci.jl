@@ -99,8 +99,10 @@ outside(k, s, pred, tol) = abs(k - pred) - 1.96s > tol * abs(pred)
 
 const NGEN, WINDOW = SMOKE ? (300, 100:10:290) : (20_000, 10_000:10:19_990)
 const MOVE, LW = SMOKE ? (100, 200:10:290) : (10_000, 15_000:10:19_990)
-base = Params(Ploidy = 2, PhenotypeVar = 1.0, Heritability = 0.5, MutationScalar = 0.01, RecombPoissonMean = 2.0,
-              NoGenerations = NGEN, Sample = 10)
+base = Params(
+    Ploidy = 2, PhenotypeVar = 1.0, Heritability = 0.5, MutationScalar = 0.01, RecombPoissonMean = 2.0,
+    NoGenerations = NGEN, Sample = 10
+)
 
 # one replicate: window means and, at the end, the zygotes' V_G and genic variance
 function kernel_run(p, seed; window = WINDOW, lagwindow = nothing)
@@ -108,8 +110,10 @@ function kernel_run(p, seed; window = WINDOW, lagwindow = nothing)
     o = run!(w, MersenneTwister(seed))
     o.extinct && error("a replicate went extinct: $(p.NoQTL) loci, N = $(p.PopSize)")
     ix = findall(in(window), o.gen)
-    out = (vg = mean(o.geno_var[ix]), nsurv = mean(o.nsurv[ix]),
-           lag = lagwindow === nothing ? NaN : mean((o.theta .- o.pheno_mean)[findall(in(lagwindow), o.gen)]))
+    out = (
+        vg = mean(o.geno_var[ix]), nsurv = mean(o.nsurv[ix]),
+        lag = lagwindow === nothing ? NaN : mean((o.theta .- o.pheno_mean)[findall(in(lagwindow), o.gen)]),
+    )
     if p.NoTraits > 1
         return merge(out, (G = mean(o.gmatrix[ix]),))
     end
@@ -117,7 +121,7 @@ function kernel_run(p, seed; window = WINDOW, lagwindow = nothing)
     loc = dropdims(sum(Gm; dims = 2); dims = 2)   # the loci's genotypes, (L, N)
     vend = var(vec(sum(loc; dims = 1)))
     genic = sum(var(view(loc, l, :)) for l in axes(loc, 1))
-    merge(out, (vend = vend, genic = genic, ld = vend - genic))
+    return merge(out, (vend = vend, genic = genic, ld = vend - genic))
 end
 
 function replicates(p, R, seed0; kw...)
@@ -125,17 +129,23 @@ function replicates(p, R, seed0; kw...)
     Threads.@threads :greedy for r in 1:R
         out[r] = kernel_run(p, SEED_OFFSET + seed0 + r; kw...)
     end
-    out
+    return out
 end
 
-cells = [(L, N, x, μ) for μ in (0.01, 1e-4) for N in (1000, 100) for L in (1, 10, 50, 100, 500)
-         for x in (L == 1 ? (:qtsim,) : (:qtsim, :all))]
+cells = [
+    (L, N, x, μ) for μ in (0.01, 1.0e-4) for N in (1000, 100) for L in (1, 10, 50, 100, 500)
+        for x in (L == 1 ? (:qtsim,) : (:qtsim, :all))
+]
 
 say("QTLSim validate/moments_loci.jl: the multilocus Gaussian moments against the kernel")
 say("Julia threads: ", Threads.nthreads(), "; replicates per cell R = $R; ", length(cells), " cells")
-say(@sprintf("V_E = %.2f, V_m = %.4f, ω = %.3f, V_s = %.2f; %d generations, window %d:%d:%d",
-             envVar(base), muteVar(base), initFitSD(base), selection_variance(base), NGEN,
-             first(WINDOW), step(WINDOW), last(WINDOW)))
+say(
+    @sprintf(
+        "V_E = %.2f, V_m = %.4f, ω = %.3f, V_s = %.2f; %d generations, window %d:%d:%d",
+        envVar(base), muteVar(base), initFitSD(base), selection_variance(base), NGEN,
+        first(WINDOW), step(WINDOW), last(WINDOW)
+    )
+)
 say()
 
 rows = []
@@ -150,8 +160,12 @@ for (i, (L, N, x, μ)) in enumerate(cells)
     agg, aggd = gaussian_vg_exact(p), run_moments(Params(p; NoGenerations = SMOKE ? 2000 : 200_000, Sample = 1000); loci = :aggregate, erosion = true).geno_var[end]
     ns = mean(r.nsurv for r in rs)
     hoc = house_of_cards_vg(p; nsurv = ns, ne = :falconer)
-    push!(rows, (; L, N, x, μ, vk = mean(vk), sk = se(vk), newd, new0, mo, agg, aggd, hoc,
-                 ldk = mean(r.ld for r in rs), ldse = se([r.ld for r in rs]), ldp = e.ld, t))
+    push!(
+        rows, (;
+            L, N, x, μ, vk = mean(vk), sk = se(vk), newd, new0, mo, agg, aggd, hoc,
+            ldk = mean(r.ld for r in rs), ldse = se([r.ld for r in rs]), ldp = e.ld, t,
+        )
+    )
     @printf("cell %2d/%d  L = %3d  N = %4d  %-6s μ = %-6g  %6.1f s  (%.0f s so far)\n", i, length(cells), L, N, x, μ, t, time() - t0)
 end
 say(@sprintf("%d cells in %.0f s", length(cells), time() - t0))
@@ -160,9 +174,13 @@ say()
 say("Equilibrium V_G: kernel (± SE) against the predictions; ratio = kernel/prediction")
 say("  L     N  crossover μ        kernel        ±SE   multilocus  ratio   no drift  ratio  aggregate  ratio  aggr+drift ratio   HoC    ratio")
 for r in rows
-    say(@sprintf("%4d %5d  %-7s %-7g %10.4f %8.4f  %10.4f %6.3f %10.4f %6.3f %10.4f %6.2f %10.4f %6.2f %8.4f %6.2f",
-                 r.L, r.N, r.x, r.μ, r.vk, r.sk, r.newd, r.vk / r.newd, r.new0, r.vk / r.new0, r.agg, r.vk / r.agg,
-                 r.aggd, r.vk / r.aggd, r.hoc, r.vk / r.hoc))
+    say(
+        @sprintf(
+            "%4d %5d  %-7s %-7g %10.4f %8.4f  %10.4f %6.3f %10.4f %6.3f %10.4f %6.2f %10.4f %6.2f %8.4f %6.2f",
+            r.L, r.N, r.x, r.μ, r.vk, r.sk, r.newd, r.vk / r.newd, r.new0, r.vk / r.new0, r.agg, r.vk / r.agg,
+            r.aggd, r.vk / r.aggd, r.hoc, r.vk / r.hoc
+        )
+    )
 end
 say()
 say("LD (V_G − genic variance, zygotes at the end): kernel against multilocus_equilibrium(p; drift = true, loci = :multilocus).ld")
@@ -174,32 +192,50 @@ end
 say()
 
 say("Criteria")
-check(all(abs(r.mo / r.newd - 1) < 1e-6 for r in rows),
-      "the moments lowering with erosion = true converges to gaussian_vg_loci(p; drift = true) in every cell")
+check(
+    all(abs(r.mo / r.newd - 1) < 1.0e-6 for r in rows),
+    "the moments lowering with erosion = true converges to gaussian_vg_loci(p; drift = true) in every cell"
+)
 G1 = [r for r in rows if r.μ == 0.01 && r.N == 1000 && r.L >= 10]
 for r in G1
-    check(!outside(r.vk, r.sk, r.newd, 0.10), @sprintf("G1: L = %d, N = %d, %s: kernel V_G %.4f within 10%% of the multilocus %.4f (ratio %.3f)",
-                                                       r.L, r.N, r.x, r.vk, r.newd, r.vk / r.newd))
+    check(
+        !outside(r.vk, r.sk, r.newd, 0.1), @sprintf(
+            "G1: L = %d, N = %d, %s: kernel V_G %.4f within 10%% of the multilocus %.4f (ratio %.3f)",
+            r.L, r.N, r.x, r.vk, r.newd, r.vk / r.newd
+        )
+    )
 end
 for r in [r for r in rows if r.μ == 0.01 && r.L >= 10]
     lk = log(r.vk)
-    check(abs(lk - log(r.newd)) < abs(lk - log(r.agg)) && abs(lk - log(r.newd)) < abs(lk - log(r.aggd)),
-          @sprintf("G2: L = %d, N = %d, %s: multilocus closer than the aggregate (ratios %.3f, %.2f, %.2f)",
-                   r.L, r.N, r.x, r.vk / r.newd, r.vk / r.agg, r.vk / r.aggd))
+    check(
+        abs(lk - log(r.newd)) < abs(lk - log(r.agg)) && abs(lk - log(r.newd)) < abs(lk - log(r.aggd)),
+        @sprintf(
+            "G2: L = %d, N = %d, %s: multilocus closer than the aggregate (ratios %.3f, %.2f, %.2f)",
+            r.L, r.N, r.x, r.vk / r.newd, r.vk / r.agg, r.vk / r.aggd
+        )
+    )
 end
 for r in G1
-    check(r.ldk < 0 && !outside(r.ldk, r.ldse, r.ldp, 0.25),
-          @sprintf("G3: L = %d, N = %d, %s: kernel LD %.4f ± %.4f within 25%% of %.4f", r.L, r.N, r.x, r.ldk, r.ldse, r.ldp))
+    check(
+        r.ldk < 0 && !outside(r.ldk, r.ldse, r.ldp, 0.25),
+        @sprintf("G3: L = %d, N = %d, %s: kernel LD %.4f ± %.4f within 25%% of %.4f", r.L, r.N, r.x, r.ldk, r.ldse, r.ldp)
+    )
 end
-hoc = [r for r in rows if r.μ == 1e-4 && r.L >= 10]
+hoc = [r for r in rows if r.μ == 1.0e-4 && r.L >= 10]
 nconf = count(r -> r.vk / r.newd < 0.85, hoc)
-say(@sprintf("  expectation (not a criterion): house of cards (μ = 1e-4, L ≥ 10), kernel < 85%% of the multilocus prediction in %d of %d cells: %s",
-             nconf, length(hoc), nconf == length(hoc) ? "confirmed" : "refuted"))
+say(
+    @sprintf(
+        "  expectation (not a criterion): house of cards (μ = 1e-4, L ≥ 10), kernel < 85%% of the multilocus prediction in %d of %d cells: %s",
+        nconf, length(hoc), nconf == length(hoc) ? "confirmed" : "refuted"
+    )
+)
 say()
 
 # --- S: the steady lag ----------------------------------------------------------------
-pS = Params(base; NoQTL = 50, PopSize = 1000, MutationRatePerGamete = 0.01, MoveFitnessSDGen = MOVE,
-            MoveType = :continuous, MoveFitnessSD = 0.01)
+pS = Params(
+    base; NoQTL = 50, PopSize = 1000, MutationRatePerGamete = 0.01, MoveFitnessSDGen = MOVE,
+    MoveType = :continuous, MoveFitnessSD = 0.01
+)
 t = @elapsed rS = replicates(pS, R, 900_000; window = LW, lagwindow = LW)
 lk, ls = mean(r.lag for r in rS), se([r.lag for r in rS])
 vkS = mean(r.vg for r in rS)
@@ -209,13 +245,21 @@ VS = gaussian_vg_loci(pS; drift = true)
 λk = steady_lag(pS; VG = vkS)
 say(@sprintf("S, steady lag behind a continuous move of 0.01 per generation (%.0f s)", t))
 say(@sprintf("  kernel lag %.5f ± %.5f, kernel V_G %.4f (stationary prediction %.4f)", lk, ls, vkS, VS))
-say(@sprintf("  steady_lag with the multilocus V_G %.5f (ratio %.3f); moments lowering %.5f (ratio %.3f); with the kernel's V_G %.5f (ratio %.3f)",
-             λth, lk / λth, λmo, lk / λmo, λk, lk / λk))
-say(@sprintf("  for contrast, steady_lag with gaussian_vg_exact %.5f (ratio %.3f)", steady_lag(pS; VG = gaussian_vg_exact(pS)),
-             lk / steady_lag(pS; VG = gaussian_vg_exact(pS))))
-check(!outside(lk, ls, λth, 0.10), "S: kernel lag within 10% of steady_lag with gaussian_vg_loci(p; drift = true)")
-check(!outside(lk, ls, λmo, 0.10), "S: kernel lag within 10% of the moments lowering's")
-check(!outside(lk, ls, λk, 0.10), "S: kernel lag within 10% of steady_lag with the kernel's V_G")
+say(
+    @sprintf(
+        "  steady_lag with the multilocus V_G %.5f (ratio %.3f); moments lowering %.5f (ratio %.3f); with the kernel's V_G %.5f (ratio %.3f)",
+        λth, lk / λth, λmo, lk / λmo, λk, lk / λk
+    )
+)
+say(
+    @sprintf(
+        "  for contrast, steady_lag with gaussian_vg_exact %.5f (ratio %.3f)", steady_lag(pS; VG = gaussian_vg_exact(pS)),
+        lk / steady_lag(pS; VG = gaussian_vg_exact(pS))
+    )
+)
+check(!outside(lk, ls, λth, 0.1), "S: kernel lag within 10% of steady_lag with gaussian_vg_loci(p; drift = true)")
+check(!outside(lk, ls, λmo, 0.1), "S: kernel lag within 10% of the moments lowering's")
+check(!outside(lk, ls, λk, 0.1), "S: kernel lag within 10% of steady_lag with the kernel's V_G")
 say()
 
 # --- T: two traits --------------------------------------------------------------------
@@ -234,10 +278,16 @@ say("  kernel                      ", fmt(Gk), "  (SE ", fmt(Gse), ")")
 say("  gaussian_G_loci, drift      ", fmt(Gp))
 say("  gaussian_G_loci, no drift   ", fmt(G0))
 say("  gaussian_G (aggregate)      ", fmt(Ga))
-say(@sprintf("  kernel/multilocus: G11 %.3f, G12 %.3f, G22 %.3f; correlation %.3f vs %.3f; g_max angle %.1f°",
-             Gk[1, 1] / Gp[1, 1], Gk[1, 2] / Gp[1, 2], Gk[2, 2] / Gp[2, 2], corr(Gk), corr(Gp), ang))
-check(all(abs(Gk[i, j] - Gp[i, j]) - 1.96Gse[i, j] <= 0.10 * sqrt(Gp[i, i] * Gp[j, j]) for i in 1:2, j in 1:2),
-      "T: every entry of G within 0.10·√(G_ii G_jj)")
+say(
+    @sprintf(
+        "  kernel/multilocus: G11 %.3f, G12 %.3f, G22 %.3f; correlation %.3f vs %.3f; g_max angle %.1f°",
+        Gk[1, 1] / Gp[1, 1], Gk[1, 2] / Gp[1, 2], Gk[2, 2] / Gp[2, 2], corr(Gk), corr(Gp), ang
+    )
+)
+check(
+    all(abs(Gk[i, j] - Gp[i, j]) - 1.96Gse[i, j] <= 0.1 * sqrt(Gp[i, i] * Gp[j, j]) for i in 1:2, j in 1:2),
+    "T: every entry of G within 0.10·√(G_ii G_jj)"
+)
 check(abs(corr(Gk) - corr(Gp)) <= 0.05, "T: genetic correlation within 0.05")
 check(ang <= 10, "T: g_max within 10°")
 say()

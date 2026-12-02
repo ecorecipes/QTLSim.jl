@@ -38,7 +38,7 @@ function span_matrix(G::LDGroups, a)
         ρs, ρt = G.ρ[a, s], G.ρ[a, t]
         S[s, t] = opp ? min(1.0, ρs + ρt) : max(ρs, ρt)
     end
-    S
+    return S
 end
 
 """
@@ -50,8 +50,10 @@ mutable struct LSState
     H::Vector{Matrix{Float64}}
     span::Vector{Matrix{Float64}}
 end
-LSState(G::LDGroups) = (nb = size(G.n, 1); ns = size(G.n, 2);
-    LSState(LDState(G), [zeros(ns, ns) for _ in 1:nb], [span_matrix(G, a) for a in 1:nb]))
+LSState(G::LDGroups) = (
+    nb = size(G.n, 1); ns = size(G.n, 2);
+    LSState(LDState(G), [zeros(ns, ns) for _ in 1:nb], [span_matrix(G, a) for a in 1:nb])
+)
 
 """
 One sampling stage of rate ε for group a: P ← (1 − 3ε)P + ε(H + Σ_B V_a), H ← (1 − 5ε)H + 2ε(P + Pᵀ),
@@ -68,7 +70,7 @@ function sample_stage!(st::LSState, Σ, Va, ε, a; couple = true)
         P .= (1 - ε)^2 .* P .+ ε .* Σ .* Va
     end
     m .*= (1 - ε)
-    st
+    return st
 end
 
 """
@@ -76,8 +78,10 @@ One generation of the y and H moments for group a (level B′): selection on y (
 `y_step!`), `hsel` on H, survival stage (ε = 1/(2n) − 1/(2N)), gametes (single crossover:
 P ← RPR, H ← H ∘ (1 − ρ_{st})), offspring stage (ε = 1/(2N)), mutation (P only).
 """
-function yH_step!(st::LSState, G::LDGroups, d::LDDrivers, a; select = true, couple = true, hsel = :none, Tvec = nothing,
-                  c = class_c(G, d, a), Σ = class_cov(G, d, a))
+function yH_step!(
+        st::LSState, G::LDGroups, d::LDDrivers, a; select = true, couple = true, hsel = :none, Tvec = nothing,
+        c = class_c(G, d, a), Σ = class_cov(G, d, a)
+    )
     m, P = st.y.m[a], st.y.P[a]
     H = st.H[a]
     na = max(G.nb[a], 1)
@@ -111,13 +115,13 @@ function yH_step!(st::LSState, G::LDGroups, d::LDDrivers, a; select = true, coup
     H .*= (1 .- st.span[a])
     sample_stage!(st, Σ, d.V[a], 1 / (2d.N), a; couple)
     P .+= Σ .* ((d.Vm / 2) * na / G.L / (2d.N))
-    st
+    return st
 end
 
 """
 Stationary y and H moments for fixed drivers (iterate `yH_step!`).
 """
-function yH_stationary!(st::LSState, G::LDGroups, d::LDDrivers; maxit = 40000, tol = 1e-8, kw...)
+function yH_stationary!(st::LSState, G::LDGroups, d::LDDrivers; maxit = 40000, tol = 1.0e-8, kw...)
     for a in axes(G.n, 1)
         G.nb[a] == 0 && continue
         c = class_c(G, d, a); Σ = class_cov(G, d, a)
@@ -126,11 +130,11 @@ function yH_stationary!(st::LSState, G::LDGroups, d::LDDrivers; maxit = 40000, t
             chk && (P0 = copy(st.y.P[a]); H0 = copy(st.H[a]))
             yH_step!(st, G, d, a; c, Σ, kw...)
             chk || continue
-            sc = max(maximum(abs, st.y.P[a]), 1e-300)
+            sc = max(maximum(abs, st.y.P[a]), 1.0e-300)
             max(maximum(abs, st.y.P[a] .- P0), maximum(abs, st.H[a] .- H0)) <= tol * sc && break
         end
     end
-    st
+    return st
 end
 
 """
@@ -144,10 +148,10 @@ product Cv): returns (P, H). Solves the 2×2 linear map exactly.
 """
 function pair_fixed_point(ρ, εs, εo, Cv)
     # one stage: [P; H] ← A(ε)[P; H] + ε[Cv; 0]
-    A(ε) = [1-3ε ε; 4ε 1-5ε]
-    Rm = [(1 - ρ)^2 0; 0 1-ρ]
+    A(ε) = [1 - 3ε ε; 4ε 1 - 5ε]
+    Rm = [(1 - ρ)^2 0; 0 1 - ρ]
     M = A(εo) * Rm * A(εs)
     b = A(εo) * Rm * [εs * Cv; 0] .+ [εo * Cv; 0]
     x = (I - M) \ b
-    (P = x[1], H = x[2])
+    return (P = x[1], H = x[2])
 end

@@ -63,11 +63,11 @@
 # Gauss–Legendre nodes and weights on [−1, 1] (Golub–Welsch)
 function gauss_legendre(K::Integer)
     A = zeros(K, K)
-    for i in 1:K-1
-        A[i, i+1] = A[i+1, i] = i / sqrt(4i^2 - 1)
+    for i in 1:(K - 1)
+        A[i, i + 1] = A[i + 1, i] = i / sqrt(4i^2 - 1)
     end
     E = eigen(Symmetric(A))
-    E.values, 2 .* E.vectors[1, :] .^ 2
+    return E.values, 2 .* E.vectors[1, :] .^ 2
 end
 
 const _GL32 = gauss_legendre(32)
@@ -79,7 +79,7 @@ function _glint(f, lo::Real, hi::Real)
     for i in eachindex(x)
         s += w[i] * f(m + h * x[i])
     end
-    s * h
+    return s * h
 end
 
 """
@@ -94,7 +94,7 @@ function sojourn_mass(γ::Real)
     γ <= 0 && return 1.0
     f(x) = exp(-γ * x * (1 - x))
     b = min(0.5, 40 / γ)            # the integrand falls from 1 by e⁻⁴⁰ within 40/γ of 0
-    2 * (_glint(f, 0.0, b) + (b < 0.5 ? _glint(f, b, 0.5) : 0.0))
+    return 2 * (_glint(f, 0.0, b) + (b < 0.5 ? _glint(f, b, 0.5) : 0.0))
 end
 
 """
@@ -110,24 +110,24 @@ by the normal distribution function (`e^{γ y(1−y)} = e^{γ/4} e^{−γ(y−½
 [`equilibrium_genomes`](@ref)'s sampler.
 """
 function sojourn_ratio(γ::Real, x::Real)
-    γ < 1e-10 && return 1.0
+    γ < 1.0e-10 && return 1.0
     r = sqrt(2γ)
     z1 = r / 2
     den = 1 - 2 * ccdf(Normal(), z1)
-    1 - x < 1e-12 && return r * pdf(Normal(), z1) / den          # the limit x → 1
+    1 - x < 1.0e-12 && return r * pdf(Normal(), z1) / den          # the limit x → 1
     num = ccdf(Normal(), r * (x - 0.5)) - ccdf(Normal(), z1)
-    min(1.0, exp(-γ * x * (1 - x)) * num / (den * (1 - x)))
+    return min(1.0, exp(-γ * x * (1 - x)) * num / (den * (1 - x)))
 end
 
 # E[h(|t|)] for t ~ N(0, 1), for h smooth on a logarithmic scale of t: Gauss–Legendre panels
-const _EFFECT_BREAKS = (0.0, 1e-4, 1e-3, 1e-2, 0.03, 0.1, 0.3, 0.6, 1.0, 1.5, 2.0, 3.0, 4.5, 6.0, 8.0, 10.0)
+const _EFFECT_BREAKS = (0.0, 1.0e-4, 1.0e-3, 1.0e-2, 0.03, 0.1, 0.3, 0.6, 1.0, 1.5, 2.0, 3.0, 4.5, 6.0, 8.0, 10.0)
 function _effect_mean(h)
     s = 0.0
     f(t) = h(t) * 2 * pdf(Normal(), t)
-    for i in 1:length(_EFFECT_BREAKS)-1
-        s += _glint(f, _EFFECT_BREAKS[i], _EFFECT_BREAKS[i+1])
+    for i in 1:(length(_EFFECT_BREAKS) - 1)
+        s += _glint(f, _EFFECT_BREAKS[i], _EFFECT_BREAKS[i + 1])
     end
-    s
+    return s
 end
 
 # what the initialisation from theory covers
@@ -141,7 +141,7 @@ function check_init(p::Params)
     # a fixed reaction norm leaves the phenotypes unchanged while the optimum is at 0, but its
     # cost lowers the mean fitness, which the stationary spectrum does not include
     (p.Plasticity != 0 && isfinite(p.PlasticityCostSD)) && bad("does not cover a cost of plasticity (PlasticityCostSD = $(p.PlasticityCostSD))")
-    p
+    return p
 end
 
 """
@@ -176,12 +176,12 @@ function stationary_spectrum(p::Params)
     function state(V)
         S = p.Drift ? Inf : Ω + V + VE
         Wbar = p.Drift ? 1.0 : QTSIM_FITNESS_PEAK * sqrt(Ω / S)
-        (; S, Wbar, n = max(N * Wbar, 1.0))
+        return (; S, Wbar, n = max(N * Wbar, 1.0))
     end
     γ(a2, V, s) = isinf(s.S) ? 0.0 : 2 * s.n * (a2 + V / L) / s.S
     function f(V)
         s = state(V)
-        4 * s.n * L * μ * α2 * _effect_mean(t -> t^2 * sojourn_mass(γ(α2 * t^2, V, s)))
+        return 4 * s.n * L * μ * α2 * _effect_mean(t -> t^2 * sojourn_mass(γ(α2 * t^2, V, s)))
     end
     lo, hi = 0.0, 2.0 * N * muteVar(p) * 1.001 + floatmin()     # f ≤ 4nLμα² = 2nV_m ≤ 2N V_m
     V = hi
@@ -189,13 +189,13 @@ function stationary_spectrum(p::Params)
         for _ in 1:200
             V = (lo + hi) / 2
             f(V) > V ? (lo = V) : (hi = V)
-            hi - lo <= 1e-14 * hi && break
+            hi - lo <= 1.0e-14 * hi && break
         end
     else
         V = 0.0
     end
     s = state(V)
-    (; VG = V, nparents = s.n, S = s.S, Wbar = s.Wbar, gene = V / (2L), α2, theta = 4 * s.n * L * μ, L, chromosomes = 2N)
+    return (; VG = V, nparents = s.n, S = s.S, Wbar = s.Wbar, gene = V / (2L), α2, theta = 4 * s.n * L * μ, L, chromosomes = 2N)
 end
 
 # γ = 2n(a² + 2c)/S of a site of effect a in the stationary spectrum st
@@ -212,12 +212,12 @@ when neutral.
 """
 function stationary_sites(st)
     m = st.chromosomes
-    (st.α2 > 0 && spectrum_gamma(st, st.α2) > 0) || return st.theta * sum(1 / k for k in 1:m-1)
+    (st.α2 > 0 && spectrum_gamma(st, st.α2) > 0) || return st.theta * sum(1 / k for k in 1:(m - 1))
     # Σ_k Bin(k; m, x) = 1 − (1−x)^m − x^m, against the density theta·ratio/x: integrate in ln x
     acc(x) = _effect_mean(t -> sojourn_ratio(spectrum_gamma(st, st.α2 * t^2), x))
     g(u) = (x = exp(u); (1 - (1 - x)^m - x^m) * acc(x))
-    edges = range(log(1e-6 / m), 0.0; length = 49)
-    st.theta * sum(_glint(g, edges[i], edges[i+1]) for i in 1:48)
+    edges = range(log(1.0e-6 / m), 0.0; length = 49)
+    return st.theta * sum(_glint(g, edges[i], edges[i + 1]) for i in 1:48)
 end
 
 """
@@ -228,7 +228,7 @@ spectrum `st` = [`stationary_spectrum`](@ref)`(p)`, per unit effect and frequenc
 over the `L` loci: `st.theta · g(a) · sojourn_ratio(γ(a), x)/x`. For checks.
 """
 function stationary_density(st, a::Real, x::Real)
-    st.theta * pdf(Normal(0.0, sqrt(st.α2)), a) * sojourn_ratio(spectrum_gamma(st, a^2), x) / x
+    return st.theta * pdf(Normal(0.0, sqrt(st.α2)), a) * sojourn_ratio(spectrum_gamma(st, a^2), x) / x
 end
 
 """
@@ -246,16 +246,18 @@ function stationary_mean_var(p::Params, st = stationary_spectrum(p); VG::Real = 
     # S is the spectrum's ω² + V_P at its own V_G; a much larger VG (the genic target under
     # strong selection) would give b = VG/S ≥ 2 and a negative variance: use the S of that VG
     VG / S >= 2 && (S = st.S - st.VG + VG)
-    S / (st.nparents * (2 - VG / S))
+    return S / (st.nparents * (2 - VG / S))
 end
 
 # the genic variance the sampler aims at
 function init_target(p::Params, st, target)
     target isa Real && return float(target)
-    target === :spectrum && return st.VG
+    target === :spectrum && return float(st.VG)
     target === :genic || throw(ArgumentError("target is :genic, :spectrum or a variance; got :$target"))
-    (p.Drift || st.VG <= 0) && return st.VG              # neutral: no LD expected
-    multilocus_equilibrium(p; drift = true).genic
+    (p.Drift || st.VG <= 0) && return float(st.VG)       # neutral: no LD expected
+    g = multilocus_equilibrium(p; drift = true).genic
+    g isa Real || throw(ArgumentError("init_target requires one trait; NoTraits = $(p.NoTraits)"))
+    return float(g)
 end
 
 """
@@ -308,7 +310,7 @@ function sample_equilibrium(p::Params, rng::AbstractRNG; target = :genic, mean =
     Vt >= 0 || throw(ArgumentError("the target genic variance must be non-negative, got $Vt"))
     κ = sqrt(Vt / st.VG)
     m = 2N
-    cum = cumsum(1 / k for k in 1:m-1)
+    cum = cumsum(1 / k for k in 1:(m - 1))
     sd = sqrt(st.α2)
     idx = collect(1:m)
     sites = 0
@@ -334,7 +336,7 @@ function sample_equilibrium(p::Params, rng::AbstractRNG; target = :genic, mean =
     end
     z = mean isa Real ? float(mean) : sqrt(stationary_mean_var(p, st; VG = Vt)) * randn(rng)
     G .+= (z - sum(G) / N) / (2L)
-    (; G, sites, scale = κ)
+    return (; G, sites, scale = κ)
 end
 
 """
@@ -349,7 +351,7 @@ equilibrium, by default [`QTLSim.first_event`](@ref).
 function protocol_start(p::Params; burnin::Integer, at::Integer = first_event(p))
     burnin >= 0 || throw(ArgumentError("burnin must be non-negative, got $burnin"))
     at >= 0 || throw(ArgumentError("at must be a generation, got $at"))
-    max(0, at - burnin)
+    return max(0, at - burnin)
 end
 
 """
@@ -363,7 +365,7 @@ function first_event(p::Params)
     t = p.NoGenerations
     p.MoveFitnessSDGen != -1 && (t = min(t, p.MoveFitnessSDGen))
     p.ChangeFitnessGen != -1 && (t = min(t, p.ChangeFitnessGen))
-    t
+    return t
 end
 
 """
@@ -385,12 +387,14 @@ The optimum starts at 0 and the width at the initial one, as in `World(p)`. Supp
 one diploid trait, fixed size, viability selection (see `equilibrium_genomes`). How much
 burn-in is needed depends on the regime: `validate/init_equilibrium.jl`.
 """
-function equilibrium_world(p::Params, rng::AbstractRNG; burnin::Integer, at::Integer = first_event(p),
-                           target = :genic, mean = :stationary, spectrum = stationary_spectrum(p))
+function equilibrium_world(
+        p::Params, rng::AbstractRNG; burnin::Integer, at::Integer = first_event(p),
+        target = :genic, mean = :stationary, spectrum = stationary_spectrum(p)
+    )
     g0 = protocol_start(p; burnin, at)
     w = World(p)
     setgenomes!(w, equilibrium_genomes(p, rng; target, mean, spectrum))
     init_env!(w, rng)
     w.gen = g0
-    w
+    return w
 end

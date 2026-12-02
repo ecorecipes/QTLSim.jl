@@ -65,7 +65,7 @@ struct XuShen
             throw(ArgumentError("XuShen needs r, ω2, VM, K, ne > 0; got r = $r, ω2 = $ω2, VM = $VM, K = $K, ne = $ne"))
         (isfinite(r) && isfinite(ω2) && isfinite(VM) && isfinite(ne)) ||
             throw(ArgumentError("XuShen: only K may be infinite"))
-        new(r, ω2, VM, K, ne)
+        return new(r, ω2, VM, K, ne)
     end
 end
 XuShen(; r::Real = 0.2, ω2::Real = 50.0, VM::Real = 0.1, K::Real = 1000.0, ne::Real = 1.0) = XuShen(r, ω2, VM, K, ne)
@@ -101,7 +101,7 @@ to `V_M N` as `N → 0`.
 function xu_shen_balance_variance(m::XuShen, N::Real)
     N > 0 || throw(ArgumentError("N must be positive, got $N"))
     c = m.ne * m.ω2
-    2m.VM / (1 / N + sqrt(1 / N^2 + 4m.VM / c))
+    return 2m.VM / (1 / N + sqrt(1 / N^2 + 4m.VM / c))
 end
 
 # N₁(V), the size needed to hold variance V (S3), its derivative (S6a), f(V) and h(V) (S1)
@@ -119,7 +119,7 @@ function _xs_bisect(g, a::Float64, b::Float64)
         (mid <= a || mid >= b) && break
         g(mid) > 0 ? (a = mid) : (b = mid)
     end
-    (a + b) / 2
+    return (a + b) / 2
 end
 
 """
@@ -146,12 +146,12 @@ function xu_shen_critical_rate(m::XuShen)
     end
     h = isinf(m.K) ? 2V^2 / m.ω2 * (m.r - V / (2m.ω2)) : _xs_h(m, V)
     v = sqrt(max(h, 0.0))
-    (; v, V, Δ = v * m.ω2 / V, N = isinf(m.K) ? Inf : _xs_N1(m, V))
+    return (; v, V, Δ = v * m.ω2 / V, N = isinf(m.K) ? Inf : _xs_N1(m, V))
 end
 
 function _xs_finiteK(m::XuShen)
     isfinite(m.K) || throw(ArgumentError("this needs a finite K (with K = Inf the population size has no equilibrium)"))
-    nothing
+    return nothing
 end
 
 """
@@ -187,7 +187,7 @@ function xu_shen_equilibria(m::XuShen, v::Real)
     end
     Vhi = v > 0 ? _xs_bisect(x -> _xs_h(m, x) - v2, c.V, V0) : V0     # h decreasing on (V_c, V0)
     (isempty(out) || Vhi > out[1].V) && push!(out, eq(Vhi))
-    out
+    return out
 end
 
 """
@@ -201,7 +201,7 @@ function xu_shen_equilibrium(m::XuShen, v::Real)
     for e in xu_shen_equilibria(m, v)
         e.stable && return (; e.Δ, e.V, e.N)
     end
-    nothing
+    return nothing
 end
 
 # --- the Jacobian and local stability (Supplement S2) ------------------------------------
@@ -219,9 +219,11 @@ not depend on the rate `v`). At an equilibrium it is Xu and Shen's (2026) matrix
 where `Δ/ω² = v/V` and the last entry is `−N/K`.
 """
 function xu_shen_jacobian(m::XuShen, Δ::Real, V::Real, N::Real)
-    [-V/m.ω2 -Δ/m.ω2 0.0
-     0.0 (-2V / (m.ne * m.ω2)-1 / N) V/N^2
-     -N*Δ/m.ω2 -N/(2m.ω2) (m.r - (V + Δ^2) / (2m.ω2)-2N / m.K)]
+    return [
+        -V / m.ω2 -Δ / m.ω2 0.0
+        0.0 (-2V / (m.ne * m.ω2) - 1 / N) V / N^2
+        -N * Δ / m.ω2 -N / (2m.ω2) (m.r - (V + Δ^2) / (2m.ω2) - 2N / m.K)
+    ]
 end
 
 """
@@ -251,7 +253,7 @@ function xu_shen_stability(m::XuShen, Δ::Real, V::Real, N::Real)
     a2 = J[1, 1] * J[2, 2] - J[1, 2] * J[2, 1] + J[1, 1] * J[3, 3] - J[1, 3] * J[3, 1] + J[2, 2] * J[3, 3] - J[2, 3] * J[3, 2]
     a3 = -det(J)
     hurwitz = a1 * a2 - a3
-    (; a1, a2, a3, hurwitz, stable = a1 > 0 && a3 > 0 && hurwitz > 0, eigenvalues = eigvals(J))
+    return (; a1, a2, a3, hurwitz, stable = a1 > 0 && a3 > 0 && hurwitz > 0, eigenvalues = eigvals(J))
 end
 
 # --- trajectories -------------------------------------------------------------------------
@@ -261,13 +263,13 @@ end
 # Shampine and Reichelt (1997, SIAM J. Sci. Comput. 18:1–22; "ode23s"), on y = (Δ, V, ln N)
 # with the exact Jacobian. ln N keeps N positive and makes the tolerance on N relative.
 
-@inline function _xs_rhs(m::XuShen, y::NTuple{3,Float64}, v::Float64)
+@inline function _xs_rhs(m::XuShen, y::NTuple{3, Float64}, v::Float64)
     Δ, V, ℓ = y
-    (v - V * Δ / m.ω2, m.VM - V^2 / (m.ne * m.ω2) - V * exp(-ℓ), m.r - (V + Δ^2) / (2m.ω2) - exp(ℓ) / m.K)
+    return (v - V * Δ / m.ω2, m.VM - V^2 / (m.ne * m.ω2) - V * exp(-ℓ), m.r - (V + Δ^2) / (2m.ω2) - exp(ℓ) / m.K)
 end
 
 # W = I − hd·J in (Δ, V, ln N), inverted by the adjugate; row-major 9-tuple
-@inline function _xs_winv(m::XuShen, y::NTuple{3,Float64}, hd::Float64)
+@inline function _xs_winv(m::XuShen, y::NTuple{3, Float64}, hd::Float64)
     Δ, V, ℓ = y
     e = exp(-ℓ)
     a11, a12, a13 = 1 + hd * V / m.ω2, hd * Δ / m.ω2, 0.0
@@ -277,9 +279,9 @@ end
     c21, c22, c23 = a23 * a31 - a21 * a33, a11 * a33 - a13 * a31, a13 * a21 - a11 * a23
     c31, c32, c33 = a21 * a32 - a22 * a31, a12 * a31 - a11 * a32, a11 * a22 - a12 * a21
     d = a11 * c11 + a12 * c21 + a13 * c31
-    (c11 / d, c12 / d, c13 / d, c21 / d, c22 / d, c23 / d, c31 / d, c32 / d, c33 / d)
+    return (c11 / d, c12 / d, c13 / d, c21 / d, c22 / d, c23 / d, c31 / d, c32 / d, c33 / d)
 end
-@inline _xs_mul(A::NTuple{9,Float64}, x::NTuple{3,Float64}) =
+@inline _xs_mul(A::NTuple{9, Float64}, x::NTuple{3, Float64}) =
     (A[1] * x[1] + A[2] * x[2] + A[3] * x[3], A[4] * x[1] + A[5] * x[2] + A[6] * x[3], A[7] * x[1] + A[8] * x[2] + A[9] * x[3])
 
 const _XS_D = 1 / (2 + sqrt(2.0))
@@ -288,11 +290,13 @@ const _XS_E32 = 6 + sqrt(2.0)
 # one phase at a constant rate v, from y at time t for at most a time T. Stops when
 # ln N < lnext (:extinct), when within `radius` of `target` (:converged; relative distances,
 # target = nothing for no test), or at T (:time). `rec`, if not nothing, records each accepted step.
-function _xs_run(m::XuShen, y::NTuple{3,Float64}, t::Float64, v::Float64, T::Float64; rtol::Float64, lnext::Float64,
-                 maxstep::Float64, target, radius::Float64, rec)
-    scΔ, scV = 1e-3 * sqrt(m.ω2), 1e-6 * xu_shen_vmax(m)
+function _xs_run(
+        m::XuShen, y::NTuple{3, Float64}, t::Float64, v::Float64, T::Float64; rtol::Float64, lnext::Float64,
+        maxstep::Float64, target, radius::Float64, rec
+    )
+    scΔ, scV = 1.0e-3 * sqrt(m.ω2), 1.0e-6 * xu_shen_vmax(m)
     tend = t + T
-    h = min(1e-3, T, maxstep)
+    h = min(1.0e-3, T, maxstep)
     F0 = _xs_rhs(m, y, v)
     nrej = 0
     while t < tend
@@ -310,8 +314,10 @@ function _xs_run(m::XuShen, y::NTuple{3,Float64}, t::Float64, v::Float64, T::Flo
         F2 = _xs_rhs(m, yn, v)
         k3 = _xs_mul(Wi, F2 .- _XS_E32 .* (k2 .- F1) .- 2.0 .* (k1 .- F0))
         er = (h / 6) .* (k1 .- 2.0 .* k2 .+ k3)
-        err = max(abs(er[1]) / (rtol * (scΔ + max(abs(y[1]), abs(yn[1])))), abs(er[2]) / (rtol * (scV + max(abs(y[2]), abs(yn[2])))),
-                  abs(er[3]) / rtol)
+        err = max(
+            abs(er[1]) / (rtol * (scΔ + max(abs(y[1]), abs(yn[1])))), abs(er[2]) / (rtol * (scV + max(abs(y[2]), abs(yn[2])))),
+            abs(er[3]) / rtol
+        )
         if isfinite(err) && err <= 1 && yn[2] > 0
             t += h
             y, F0 = yn, F2
@@ -324,11 +330,11 @@ function _xs_run(m::XuShen, y::NTuple{3,Float64}, t::Float64, v::Float64, T::Flo
         end
     end
     y[3] < lnext && return (y, t, :extinct)
-    (y, t, :time)
+    return (y, t, :time)
 end
 
 "The default extinction threshold of the Xu–Shen trajectories: a population is extinct once `N` falls below it."
-const XU_SHEN_NEXT = 1e-3
+const XU_SHEN_NEXT = 1.0e-3
 
 """
     xu_shen_trajectory(m, Δ0, V0, N0; v, phases = (), tmax = 1e5, Next = QTLSim.XU_SHEN_NEXT,
@@ -364,8 +370,10 @@ unstable one of the saddle included, so steps are kept below half the time scale
 population growth (otherwise a trajectory started next to the boundary can sit on the
 saddle).
 """
-function xu_shen_trajectory(m::XuShen, Δ0::Real, V0::Real, N0::Real; v::Real, phases = (), tmax::Real = 1e5,
-                            Next::Real = XU_SHEN_NEXT, rtol::Real = 1e-7, maxstep::Real = 0.5 / m.r, save::Bool = true)
+function xu_shen_trajectory(
+        m::XuShen, Δ0::Real, V0::Real, N0::Real; v::Real, phases = (), tmax::Real = 1.0e5,
+        Next::Real = XU_SHEN_NEXT, rtol::Real = 1.0e-7, maxstep::Real = 0.5 / m.r, save::Bool = true
+    )
     _xs_finiteK(m)
     (V0 > 0 && N0 > 0) || throw(ArgumentError("V0 and N0 must be positive, got V0 = $V0, N0 = $N0"))
     (v >= 0 && Next > 0 && rtol > 0 && tmax > 0) || throw(ArgumentError("need v ≥ 0 and Next, rtol, tmax > 0"))
@@ -373,14 +381,16 @@ function xu_shen_trajectory(m::XuShen, Δ0::Real, V0::Real, N0::Real; v::Real, p
     rec = save ? (t, y) -> (push!(ts, t); push!(Δs, y[1]); push!(Vs, y[2]); push!(Ns, exp(y[3])); nothing) : nothing
     y = (float(Δ0), float(V0), log(float(N0)))
     t = 0.0
-    save && rec(t, y)
+    rec !== nothing && rec(t, y)
     lnext = log(float(Next))
     status = :time
     for (v1, T) in phases
         (v1 >= 0 && T >= 0) || throw(ArgumentError("phases are (rate ≥ 0, duration ≥ 0) pairs, got ($v1, $T)"))
         T == 0 && continue
-        y, t, status = _xs_run(m, y, t, float(v1), float(T); rtol = float(rtol), lnext, maxstep = float(maxstep),
-                               target = nothing, radius = 0.0, rec)
+        y, t, status = _xs_run(
+            m, y, t, float(v1), float(T); rtol = float(rtol), lnext, maxstep = float(maxstep),
+            target = nothing, radius = 0.0, rec
+        )
         status === :extinct && break
     end
     eqs = xu_shen_equilibria(m, v)
@@ -390,11 +400,13 @@ function xu_shen_trajectory(m::XuShen, Δ0::Real, V0::Real, N0::Real; v::Real, p
         target, radius = nothing, 0.0
         if equilibrium !== nothing
             target = (equilibrium.Δ, equilibrium.V, log(equilibrium.N))
-            radius = 1e-3
+            radius = 1.0e-3
             if length(eqs) == 2
                 s = eqs[1]
-                gap = max(abs(s.Δ - equilibrium.Δ) / max(equilibrium.Δ, 0.01 * sqrt(m.ω2)), abs(s.V - equilibrium.V) / equilibrium.V,
-                          abs(log(s.N / equilibrium.N)))
+                gap = max(
+                    abs(s.Δ - equilibrium.Δ) / max(equilibrium.Δ, 0.01 * sqrt(m.ω2)), abs(s.V - equilibrium.V) / equilibrium.V,
+                    abs(log(s.N / equilibrium.N))
+                )
                 radius = min(radius, 0.01 * gap)
             end
         end
@@ -402,7 +414,7 @@ function xu_shen_trajectory(m::XuShen, Δ0::Real, V0::Real, N0::Real; v::Real, p
     end
     fate = status === :extinct ? :extinct : status === :converged ? :persists : :undecided
     save || (push!(ts, t); push!(Δs, y[1]); push!(Vs, y[2]); push!(Ns, exp(y[3])))
-    (; t = ts, Δ = Δs, V = Vs, N = Ns, fate, equilibrium)
+    return (; t = ts, Δ = Δs, V = Vs, N = Ns, fate, equilibrium)
 end
 
 """
@@ -417,7 +429,7 @@ keywords (`phases`, `Next`, `rtol`, `tmax`) it takes. Throws if the fate is unde
 function xu_shen_persists(m::XuShen, Δ0::Real, V0::Real, N0::Real; v::Real, kw...)
     fate = xu_shen_trajectory(m, Δ0, V0, N0; v, save = false, kw...).fate
     fate === :undecided && error("xu_shen_persists: undecided at tmax from (Δ0, V0, N0) = ($Δ0, $V0, $N0) at v = $v; raise tmax")
-    fate === :persists
+    return fate === :persists
 end
 
 # persistence inside the searches: a start still undecided at tmax sits on the boundary to
@@ -434,7 +446,7 @@ function _xs_threshold(ok, lo::Float64, hi::Float64; steps::Int = 50)
         mid = (a + b) / 2
         ok(exp(mid)) ? (b = mid) : (a = mid)
     end
-    exp((a + b) / 2)
+    return exp((a + b) / 2)
 end
 
 """
@@ -450,10 +462,12 @@ at or above the critical rate. Keywords of [`xu_shen_trajectory`](@ref) (`Next`,
 (on the boundary to rounding, where the trajectory rests on the saddle) counts as not
 persisting.
 """
-function xu_shen_boundary(m::XuShen, N0::Real; Δ0::Real, v::Real, Vmin::Real = 1e-6 * xu_shen_vmax(m),
-                          Vmax::Real = 4 * xu_shen_vmax(m), kw...)
+function xu_shen_boundary(
+        m::XuShen, N0::Real; Δ0::Real, v::Real, Vmin::Real = 1.0e-6 * xu_shen_vmax(m),
+        Vmax::Real = 4 * xu_shen_vmax(m), kw...
+    )
     xu_shen_equilibrium(m, v) === nothing && return Inf
-    _xs_threshold(V0 -> _xs_ok(m, Δ0, V0, N0; v, kw...), float(Vmin), float(Vmax))
+    return _xs_threshold(V0 -> _xs_ok(m, Δ0, V0, N0; v, kw...), float(Vmin), float(Vmax))
 end
 
 """
@@ -467,11 +481,11 @@ number fixes it. Returns `Nmin` if the population persists from there (the defau
 lowest value on Figure 4a's axis), and `Inf` if it does not from `Nmax` or if `v` is at or
 above the critical rate.
 """
-function xu_shen_critical_size(m::XuShen; Δ0::Real, v::Real, V0 = :balance, Nmin::Real = 1.0, Nmax::Real = 1e6, kw...)
+function xu_shen_critical_size(m::XuShen; Δ0::Real, v::Real, V0 = :balance, Nmin::Real = 1.0, Nmax::Real = 1.0e6, kw...)
     V0 === :balance || V0 isa Real || throw(ArgumentError("V0 is :balance or a number, got $V0"))
     xu_shen_equilibrium(m, v) === nothing && return Inf
     V(N) = V0 === :balance ? xu_shen_balance_variance(m, N) : float(V0)
-    _xs_threshold(N0 -> _xs_ok(m, Δ0, V(N0), N0; v, kw...), float(Nmin), float(Nmax))
+    return _xs_threshold(N0 -> _xs_ok(m, Δ0, V(N0), N0; v, kw...), float(Nmin), float(Nmax))
 end
 
 """
@@ -488,14 +502,14 @@ function xu_shen_max_rate(m::XuShen; v0::Real, δ::Real = 0.0, steps::Integer = 
     e === nothing && throw(ArgumentError("no viable equilibrium at v0 = $v0 (critical rate $(xu_shen_critical_rate(m).v))"))
     vc = xu_shen_critical_rate(m).v
     ok(v1) = _xs_ok(m, e.Δ + δ, e.V, e.N; v = v1, kw...)
-    ok((1 - 1e-6) * vc) && return vc
+    ok((1 - 1.0e-6) * vc) && return vc
     ok(0.0) || return 0.0
     a, b = 0.0, vc
     for _ in 1:steps
         mid = (a + b) / 2
         ok(mid) ? (a = mid) : (b = mid)
     end
-    (a + b) / 2
+    return (a + b) / 2
 end
 
 """
@@ -506,7 +520,7 @@ The preprint's third scenario (Figure 4d): a population at the stable equilibriu
 longest `T` after which it still persists, by bisection; `Inf` if it persists after `Tmax`
 (as it does for `v1` below the critical rate).
 """
-function xu_shen_max_duration(m::XuShen; v0::Real, v1::Real, Tmax::Real = 1e5, steps::Integer = 40, kw...)
+function xu_shen_max_duration(m::XuShen; v0::Real, v1::Real, Tmax::Real = 1.0e5, steps::Integer = 40, kw...)
     e = xu_shen_equilibrium(m, v0)
     e === nothing && throw(ArgumentError("no viable equilibrium at v0 = $v0 (critical rate $(xu_shen_critical_rate(m).v))"))
     ok(T) = _xs_ok(m, e.Δ, e.V, e.N; v = v0, phases = ((v1, T),), kw...)
@@ -516,5 +530,5 @@ function xu_shen_max_duration(m::XuShen; v0::Real, v1::Real, Tmax::Real = 1e5, s
         mid = (a + b) / 2
         ok(mid) ? (a = mid) : (b = mid)
     end
-    (a + b) / 2
+    return (a + b) / 2
 end

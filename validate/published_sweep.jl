@@ -37,19 +37,21 @@ include(joinpath(@__DIR__, "gsl_locked.jl"))     # QTSIM, SIMDIR, ROOT, read_qts
 using XLSX, HypothesisTests, Statistics, Random, Printf
 include(joinpath(@__DIR__, "published_table.jl"))   # load_master, match_row
 
-const CAP   = length(ARGS) >= 1 ? parse(Int, ARGS[1]) : 2000
+const CAP = length(ARGS) >= 1 ? parse(Int, ARGS[1]) : 2000
 const SCALE = length(ARGS) >= 2 ? parse(Float64, ARGS[2]) : 1.0
-const MAXL  = length(ARGS) >= 3 ? parse(Int, ARGS[3]) : typemax(Int)   # skip strata with more loci
+const MAXL = length(ARGS) >= 3 ? parse(Int, ARGS[3]) : typemax(Int)   # skip strata with more loci
 const MASTER = joinpath(ROOT, "Repository", "Results", "Master Output file.xlsx")
 const MOVE_GEN = 10000
 # The table numbers generations from 1: its "at 10000" columns are QTSim's output
 # line for (0-based) generation 9999, the last generation before the optimum moves.
 const REF_GEN = MOVE_GEN - 1
 # (stratum dir, NoQTL, u, sample size, crossover models to run)
-const STRATA = [("QT0100-Possion3.0", 100, 3, 150, (:qtsim, :all)), ("QT0100-Possion5.0", 100, 5, 150, (:qtsim, :all)),
-                ("QT0500-Possion3.0", 500, 3,  90, (:qtsim, :all)), ("QT0500-Possion5.0", 500, 5,  90, (:qtsim, :all)),
-                ("QT1000-Possion3.0", 1000, 3, 45, (:qtsim, :all)), ("QT1000-Possion5.0", 1000, 5, 45, (:qtsim, :all)),
-                ("QT5000-Possion3.0", 5000, 3, 12, (:qtsim,)),      ("QT5000-Possion5.0", 5000, 5, 12, (:qtsim,))]
+const STRATA = [
+    ("QT0100-Possion3.0", 100, 3, 150, (:qtsim, :all)), ("QT0100-Possion5.0", 100, 5, 150, (:qtsim, :all)),
+    ("QT0500-Possion3.0", 500, 3, 90, (:qtsim, :all)), ("QT0500-Possion5.0", 500, 5, 90, (:qtsim, :all)),
+    ("QT1000-Possion3.0", 1000, 3, 45, (:qtsim, :all)), ("QT1000-Possion5.0", 1000, 5, 45, (:qtsim, :all)),
+    ("QT5000-Possion3.0", 5000, 3, 12, (:qtsim,)), ("QT5000-Possion5.0", 5000, 5, 12, (:qtsim,)),
+]
 
 # --- QTSim run on an unmodified shipped file -------------------------------
 function qtsim_shipped(path)
@@ -61,25 +63,29 @@ function qtsim_shipped(path)
         f = split(ln, '\t'); length(f) < 5 && continue
         push!(g, parse(Int, f[1])); push!(pm, parse(Float64, f[2])); push!(gv, parse(Float64, f[4])); push!(ns, parse(Int, f[5]))
     end
-    (gen=g, pm=pm, gv=gv, ns=ns, extinct=ext, tdie = ext ? last(g) + 1 : -1)   # shipped files use Sample 1
+    return (gen = g, pm = pm, gv = gv, ns = ns, extinct = ext, tdie = ext ? last(g) + 1 : -1)   # shipped files use Sample 1
 end
 
 # --- one Julia run ---------------------------------------------------------
 function julia_run(q::Params, model::Symbol, seed::Int)
-    kw = Dict{Symbol,Any}(k => getfield(q, k) for k in fieldnames(Params))
+    kw = Dict{Symbol, Any}(k => getfield(q, k) for k in fieldnames(Params))
     kw[:NoGenerations] = MOVE_GEN + CAP; kw[:Sample] = REF_GEN; kw[:CrossoverModel] = model
-    o = simulate(Params(; kw...); seed=seed)
+    o = simulate(Params(; kw...); seed = seed)
     i = findfirst(==(REF_GEN), o.gen)
-    (gv = i === nothing ? NaN : o.geno_var[i], ns = i === nothing ? -1 : o.nsurv[i],
-     pm = i === nothing ? NaN : o.pheno_mean[i], tdie = o.extinct ? o.extinct_gen : -1)
+    return (
+        gv = i === nothing ? NaN : o.geno_var[i], ns = i === nothing ? -1 : o.nsurv[i],
+        pm = i === nothing ? NaN : o.pheno_mean[i], tdie = o.extinct ? o.extinct_gen : -1,
+    )
 end
 
 function sweep_main()
     isfile(QTSIM) || error(qtsim_missing())
     t0 = time()
     tab = load_master(MASTER)
-    @printf("published table: %d runs loaded (%.0f s); CAP=%d generations after the move; SCALE=%.2f; %d threads\n",
-            length(tab.L), time() - t0, CAP, SCALE, Threads.nthreads())
+    @printf(
+        "published table: %d runs loaded (%.0f s); CAP=%d generations after the move; SCALE=%.2f; %d threads\n",
+        length(tab.L), time() - t0, CAP, SCALE, Threads.nthreads()
+    )
 
     # sample files per stratum and match them to table rows
     rng = MersenneTwister(20261104)
@@ -92,7 +98,7 @@ function sweep_main()
             (q.NoQTL == L && q.RecombPoissonMean == u) || error("$dir/$f does not match its stratum")
             r = match_row(tab, L, u, q)
             r == 0 && (println("  no unique table row for $dir/$f; skipped"); continue)
-            push!(jobs, (dir=dir, file=f, L=L, u=u, q=q, row=r, models=models))
+            push!(jobs, (dir = dir, file = f, L = L, u = u, q = q, row = r, models = models))
         end
     end
     println("matched $(length(jobs)) sampled input files to table rows")
@@ -105,7 +111,7 @@ function sweep_main()
         for f in sort(filter(endswith(".txt"), readdir(joinpath(SIMDIR, dir))))
             q, _ = read_qtsim_opts(joinpath(SIMDIR, dir, f)); r = match_row(tab, L, u, q)
             (r > 0 && tab.surv[r] == 0 && tab.T[r] < 300) || continue
-            push!(anchors, (dir=dir, file=f, L=L, u=u, q=q, row=r)); nfound += 1
+            push!(anchors, (dir = dir, file = f, L = L, u = u, q = q, row = r)); nfound += 1
             nfound == 2 && break
         end
     end
@@ -119,27 +125,33 @@ function sweep_main()
         ok = i !== nothing && f6(o.pm[i]) == f6(tab.pm[a.row]) && f6(o.gv[i]) == f6(tab.gv[a.row]) && o.ns[i] == tab.ns[a.row]
         off = tab.T[a.row] - (o.tdie - MOVE_GEN); push!(offsets, off)
         anchor_ok &= ok
-        @printf("  %s/%s row %-6d pre-move (mean, V_G, survivors) %s; dies at gen %d, table says %d after the move (offset %+d)\n",
-                a.dir, a.file, a.row, ok ? "IDENTICAL" : "DIFFERENT", o.tdie, tab.T[a.row], off)
+        @printf(
+            "  %s/%s row %-6d pre-move (mean, V_G, survivors) %s; dies at gen %d, table says %d after the move (offset %+d)\n",
+            a.dir, a.file, a.row, ok ? "IDENTICAL" : "DIFFERENT", o.tdie, tab.T[a.row], off
+        )
     end
     off = length(unique(offsets)) == 1 ? offsets[1] : error("inconsistent extinction-time offsets $offsets")
-    println(anchor_ok ? "  ⇒ the local QTSim reproduces the published per-run values exactly; table time = (dying generation − $MOVE_GEN) + $off" :
-                        "  ⇒ MISMATCH: the local QTSim does not reproduce the published rows")
+    println(
+        anchor_ok ? "  ⇒ the local QTSim reproduces the published per-run values exactly; table time = (dying generation − $MOVE_GEN) + $off" :
+            "  ⇒ MISMATCH: the local QTSim does not reproduce the published rows"
+    )
 
     # 2–3. Julia kernel on the sample, both crossover models
     tasks = [(k, m) for (k, j) in enumerate(jobs) for m in j.models]
-    out = Dict{Tuple{Int,Symbol},Any}(); lk = ReentrantLock(); done = Threads.Atomic{Int}(0)
+    out = Dict{Tuple{Int, Symbol}, Any}(); lk = ReentrantLock(); done = Threads.Atomic{Int}(0)
     println("\nrunning $(length(tasks)) Julia simulations …")
     Threads.@threads :dynamic for t in tasks
         k, m = t
         res = julia_run(jobs[k].q, m, 1_000_003 * k + (m === :all ? 7 : 0))
-        lock(lk) do; out[(k, m)] = res; end
+        lock(lk) do;
+            out[(k, m)] = res
+        end
         d = Threads.atomic_add!(done, 1) + 1
         d % 50 == 0 && @printf("  %d/%d done (%.0f min)\n", d, length(tasks), (time() - t0) / 60)
     end
 
     Tc_pub(j) = min(tab.T[j.row], CAP)
-    Tc_jl(r)  = r.tdie < 0 ? CAP : min(r.tdie - MOVE_GEN + off, CAP)
+    Tc_jl(r) = r.tdie < 0 ? CAP : min(r.tdie - MOVE_GEN + off, CAP)
     premove(r) = 0 <= r.tdie < MOVE_GEN          # died before the optimum moved
     npre = count(premove, values(out))
     npre > 0 && println("  $npre Julia run(s) died before the move; excluded from the extinction comparison")
@@ -147,14 +159,22 @@ function sweep_main()
     # per-run results first, so a failure in the summaries below loses nothing
     csv = joinpath(@__DIR__, "published_sweep_results.csv")
     open(csv, "w") do io
-        println(io, "dir,file,row,NoQTL,u,d_env,PhenotypeVar,Heritability,MutationScalar,InitFitnessSD,",
-                    "pub_gv10000,pub_ns10000,pub_T,jl_qtsim_gv10000,jl_qtsim_ns10000,jl_qtsim_Tcens,jl_all_gv10000,jl_all_ns10000,jl_all_Tcens")
+        println(
+            io, "dir,file,row,NoQTL,u,d_env,PhenotypeVar,Heritability,MutationScalar,InitFitnessSD,",
+            "pub_gv10000,pub_ns10000,pub_T,jl_qtsim_gv10000,jl_qtsim_ns10000,jl_qtsim_Tcens,jl_all_gv10000,jl_all_ns10000,jl_all_Tcens"
+        )
         for (k, j) in enumerate(jobs)
             q = j.q; a = get(out, (k, :qtsim), nothing); b = get(out, (k, :all), nothing)
             fmt(r) = r === nothing ? ",," : "$(r.gv),$(r.ns),$(Tc_jl(r))"
-            println(io, join((j.dir, j.file, j.row, j.L, j.u, q.MoveFitnessSD, q.PhenotypeVar, q.Heritability,
-                              q.MutationScalar, q.InitFitnessSD, tab.gv[j.row], tab.ns[j.row], tab.T[j.row]), ","),
-                    ",", fmt(a), ",", fmt(b))
+            println(
+                io, join(
+                    (
+                        j.dir, j.file, j.row, j.L, j.u, q.MoveFitnessSD, q.PhenotypeVar, q.Heritability,
+                        q.MutationScalar, q.InitFitnessSD, tab.gv[j.row], tab.ns[j.row], tab.T[j.row],
+                    ), ","
+                ),
+                ",", fmt(a), ",", fmt(b)
+            )
         end
     end
     println("per-run results written to ", relpath(csv, ROOT))
@@ -168,9 +188,11 @@ function sweep_main()
         length(ks2) < 3 && continue
         lr = [log(out[(k, m)].gv / tab.gv[jobs[k].row]) for k in ks2]
         dn = [out[(k, m)].ns - tab.ns[jobs[k].row] for k in ks2]
-        @printf("  %-18s %-6s %4d  %+.3f ± %.3f (p=%.2f)%-8s %+6.1f ± %4.1f (p=%.2f)\n", name, m, length(ks2),
-                mean(lr), std(lr) / sqrt(length(lr)), pvalue(OneSampleTTest(lr)), "",
-                mean(dn), std(dn) / sqrt(length(dn)), pvalue(OneSampleTTest(Float64.(dn))))
+        @printf(
+            "  %-18s %-6s %4d  %+.3f ± %.3f (p=%.2f)%-8s %+6.1f ± %4.1f (p=%.2f)\n", name, m, length(ks2),
+            mean(lr), std(lr) / sqrt(length(lr)), pvalue(OneSampleTTest(lr)), "",
+            mean(dn), std(dn) / sqrt(length(dn)), pvalue(OneSampleTTest(Float64.(dn)))
+        )
     end
 
     println("\n── 3. extinction after the move, censored at $CAP generations (paired by input) ──")
@@ -181,23 +203,27 @@ function sweep_main()
         tp = [Tc_pub(jobs[k]) for k in ks2]; tj = [Tc_jl(out[(k, m)]) for k in ks2]
         d = log.(tj) .- log.(tp)
         p = (length(d) < 10 || all(iszero, d)) ? NaN : pvalue(ApproximateSignedRankTest(d))
-        @printf("  %-18s %-6s %4d  %7.0f / %-12.0f %5.1f%% / %-14s p=%.2f\n", name, m, length(ks2),
-                median(tp), median(tj), 100mean(tp .>= CAP), @sprintf("%.1f%%", 100mean(tj .>= CAP)), p)
+        @printf(
+            "  %-18s %-6s %4d  %7.0f / %-12.0f %5.1f%% / %-14s p=%.2f\n", name, m, length(ks2),
+            median(tp), median(tj), 100mean(tp .>= CAP), @sprintf("%.1f%%", 100mean(tj .>= CAP)), p
+        )
     end
 
     println("\n── headline: median time to extinction (censored at $CAP) by standardised rate d_env/√V_P ──")
     xs = [jobs[k].q.MoveFitnessSD / sqrt(jobs[k].q.PhenotypeVar) for k in eachindex(jobs)]
-    edges = quantile(xs, range(0, 1; length=9))
+    edges = quantile(xs, range(0, 1; length = 9))
     @printf("  %-17s %4s  %10s  %12s  %10s\n", "d_env/√V_P bin", "n", "published", "Julia :qtsim", "Julia :all")
     for b in 1:8
-        ks = [k for k in eachindex(jobs) if (b == 1 ? xs[k] >= edges[b] : xs[k] > edges[b]) && xs[k] <= edges[b+1]]
+        ks = [k for k in eachindex(jobs) if (b == 1 ? xs[k] >= edges[b] : xs[k] > edges[b]) && xs[k] <= edges[b + 1]]
         isempty(ks) && continue
         med(m) = (v = [Tc_jl(out[(k, m)]) for k in ks if haskey(out, (k, m)) && !premove(out[(k, m)])]; isempty(v) ? "-" : @sprintf("%.0f", median(v)))
-        @printf("  %.4f–%-9.4f %4d  %10.0f  %12s  %10s\n", edges[b], edges[b+1], length(ks),
-                median([Tc_pub(jobs[k]) for k in ks]), med(:qtsim), med(:all))
+        @printf(
+            "  %.4f–%-9.4f %4d  %10.0f  %12s  %10s\n", edges[b], edges[b + 1], length(ks),
+            median([Tc_pub(jobs[k]) for k in ks]), med(:qtsim), med(:all)
+        )
     end
 
-    @printf("\ntotal %.0f min\n", (time() - t0) / 60)
+    return @printf("\ntotal %.0f min\n", (time() - t0) / 60)
 end
 
 sweep_main()

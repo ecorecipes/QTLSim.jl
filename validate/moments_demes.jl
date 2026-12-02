@@ -64,14 +64,16 @@ const L = lifecycle()
 const G = L.generation
 const RATE = 0.01
 const GENS = 4000
-const CENSUS = collect(2000:10:GENS-10)
+const CENSUS = collect(2000:10:(GENS - 10))
 
 const out = IOBuffer()
 say(args...) = (s = string(args...); println(s); println(out, s))
 const failures = String[]
 
-base(N) = Params(Ploidy = 2, NoQTL = 50, PhenotypeVar = 2.0, Heritability = 0.5, MutationScalar = 1e-3,
-                 MutationRatePerGamete = 0.02, PopSize = N, NoGenerations = GENS, Sample = 10, InitFitnessSD = 5.0)
+base(N) = Params(
+    Ploidy = 2, NoQTL = 50, PhenotypeVar = 2.0, Heritability = 0.5, MutationScalar = 1.0e-3,
+    MutationRatePerGamete = 0.02, PopSize = N, NoGenerations = GENS, Sample = 10, InitFitnessSD = 5.0
+)
 
 function scenarios()
     sc = []
@@ -79,10 +81,14 @@ function scenarios()
         N = 100
         push!(sc, (name = k == 5 ? "A neutral k=5" : "D0 neutral k=10", k, N, neutral = true, θ = zeros(k), tag = "neutral$tag"))
         push!(sc, (name = k == 5 ? "B common optimum k=5" : "D common optimum k=10", k, N, neutral = false, θ = zeros(k), tag = "common$tag"))
-        push!(sc, (name = k == 5 ? "C local optima k=5" : "E local optima k=10", k, N, neutral = false,
-                   θ = collect(range(-2.0, 2.0, k)), tag = "local$tag"))
+        push!(
+            sc, (
+                name = k == 5 ? "C local optima k=5" : "E local optima k=10", k, N, neutral = false,
+                θ = collect(range(-2.0, 2.0, k)), tag = "local$tag",
+            )
+        )
     end
-    sc
+    return sc
 end
 
 params(s) = s.neutral ? Params(base(s.N); Drift = true) : base(s.N)
@@ -93,18 +99,22 @@ function runmeta(s, seed)
     st = p ⊗ demes(k)
     idx = IdDict(w => i for (i, w) in enumerate(st.demes))
     mg = zeros(k, length(CENSUS)); vg = zeros(k, length(CENSUS))
-    rec = operator(:record, function (w, rng)
-        j = searchsortedfirst(CENSUS, w.gen)
-        if j <= length(CENSUS) && CENSUS[j] == w.gen
-            gt = view(w.genotype, 1:w.N); a = idx[w]
-            mg[a, j] = mean(gt); vg[a, j] = var(gt)
+    rec = operator(
+        :record, function (w, rng)
+            j = searchsortedfirst(CENSUS, w.gen)
+            if j <= length(CENSUS) && CENSUS[j] == w.gen
+                gt = view(w.genotype, 1:w.N); a = idx[w]
+                mg[a, j] = mean(gt); vg[a, j] = var(gt)
+            end
+            return w
         end
-        w
-    end)
-    o = run_composed(st, Xoshiro(seed); cycle = cycle(s), record = false, images = Dict(:record => rec),
-                     migration_rate = RATE)
+    )
+    o = run_composed(
+        st, Xoshiro(seed); cycle = cycle(s), record = false, images = Dict(:record => rec),
+        migration_rate = RATE
+    )
     any(o.extinct_gen .>= 0) && error("a deme died in $(s.name)")
-    (within = mean(vg), among = mean(var(view(mg, :, j)) for j in axes(mg, 2)))
+    return (within = mean(vg), among = mean(var(view(mg, :, j)) for j in axes(mg, 2)))
 end
 
 qst_of(within, among, k, N) = (σ2 = (k - 1) / k * (among - within / N); σ2 / (σ2 + 2within))
@@ -125,7 +135,7 @@ function predict(s)
         end
         old = [mean(ws), mean(as), qst_of(mean(ws), mean(as), s.k, s.N)]
     end
-    (; new, old, mo)
+    return (; new, old, mo)
 end
 
 function main()
@@ -133,8 +143,12 @@ function main()
     say("Julia threads: ", Threads.nthreads(), "; replicates per scenario R = ", R)
     p0 = base(100)
     P = backward_migration(island_migration(5, RATE), 100)
-    say(@sprintf("N = 100 per deme, %d loci, V_E = %g, V_m = %g, ω = %g, forward rate %g (backward m = %.4f at k = 5)",
-                 p0.NoQTL, envVar(p0), muteVar(p0), p0.InitFitnessSD, RATE, 1 - P[1, 1]))
+    say(
+        @sprintf(
+            "N = 100 per deme, %d loci, V_E = %g, V_m = %g, ω = %g, forward rate %g (backward m = %.4f at k = 5)",
+            p0.NoQTL, envVar(p0), muteVar(p0), p0.InitFitnessSD, RATE, 1 - P[1, 1]
+        )
+    )
     say("census generations $(first(CENSUS)):10:$(last(CENSUS)) of $GENS")
     sc = scenarios()
     jobs = [(i, r) for i in eachindex(sc) for r in 1:R]
@@ -147,7 +161,7 @@ function main()
     end
     say(@sprintf("%d kernel runs in %.0f s", length(jobs), time() - t0))
     brng = Xoshiro(20261107)
-    qst = Dict{String,Tuple{Float64,Float64,Float64}}()      # tag => (kernel, SE, moments)
+    qst = Dict{String, Tuple{Float64, Float64, Float64}}()      # tag => (kernel, SE, moments)
     labels = ["V_W (within demes)", "var of deme means", "Q_ST"]
     for (i, s) in enumerate(sc)
         rs = [res[j] for j in eachindex(jobs) if jobs[j][1] == i]
@@ -157,10 +171,16 @@ function main()
         sims = [mean(w), mean(a), qst_of(mean(w), mean(a), s.k, s.N)]
         ses = [std(w) / sqrt(n), std(a) / sqrt(n), std(boot)]
         pr = predict(s)
-        say("\n", s.name, s.neutral ? " (Drift = true)" : "", "; optima ", s.θ == zeros(s.k) ? "all 0" : "range(-2, 2, $(s.k))",
-            "; ", n, " replicates")
-        say(@sprintf("  %-20s %10s %10s %9s %21s %8s %10s %8s", "statistic", "moments", "kernel", "SE", "95% CI",
-                     s.neutral ? "z" : "rel.err", "old", "verdict"))
+        say(
+            "\n", s.name, s.neutral ? " (Drift = true)" : "", "; optima ", s.θ == zeros(s.k) ? "all 0" : "range(-2, 2, $(s.k))",
+            "; ", n, " replicates"
+        )
+        say(
+            @sprintf(
+                "  %-20s %10s %10s %9s %21s %8s %10s %8s", "statistic", "moments", "kernel", "SE", "95% CI",
+                s.neutral ? "z" : "rel.err", "old", "verdict"
+            )
+        )
         for j in 1:3
             d = sims[j] - pr.new[j]
             if s.neutral
@@ -168,13 +188,17 @@ function main()
                 ok = abs(z) < 4
                 stat = @sprintf("%8.2f", z)
             else
-                tol = j == 1 ? 0.10 : 0.15
+                tol = j == 1 ? 0.1 : 0.15
                 ok = abs(d) - 1.96ses[j] <= tol * pr.new[j]
                 stat = @sprintf("%+7.1f%%", 100d / pr.new[j])
             end
             ok || push!(failures, "$(s.name) $(labels[j])")
-            say(@sprintf("  %-20s %10.5g %10.5g %9.2g [%9.4g, %9.4g] %8s %10.5g %8s", labels[j], pr.new[j], sims[j], ses[j],
-                         sims[j] - 1.96ses[j], sims[j] + 1.96ses[j], stat, pr.old[j], ok ? "ok" : "FAIL"))
+            say(
+                @sprintf(
+                    "  %-20s %10.5g %10.5g %9.2g [%9.4g, %9.4g] %8s %10.5g %8s", labels[j], pr.new[j], sims[j], ses[j],
+                    sims[j] - 1.96ses[j], sims[j] + 1.96ses[j], stat, pr.old[j], ok ? "ok" : "FAIL"
+                )
+            )
         end
         qst[s.tag] = (sims[3], ses[3], pr.new[3])
         if !s.neutral && s.θ != zeros(s.k)
@@ -193,8 +217,12 @@ function main()
             mok = want === :above ? qm > fm : qm < fm
             ok = sep && mok
             ok || push!(failures, "signature $tag $want F_ST")
-            say(@sprintf("  %-10s Q_ST %s F_ST: kernel %.4f ± %.4f vs %.4f ± %.4f; moments %.4f vs %.4f  %s",
-                         tag, want === :above ? ">" : "<", qk, 1.96qse, fk, 1.96fse, qm, fm, ok ? "ok" : "FAIL"))
+            say(
+                @sprintf(
+                    "  %-10s Q_ST %s F_ST: kernel %.4f ± %.4f vs %.4f ± %.4f; moments %.4f vs %.4f  %s",
+                    tag, want === :above ? ">" : "<", qk, 1.96qse, fk, 1.96fse, qm, fm, ok ? "ok" : "FAIL"
+                )
+            )
         end
     end
     say("")
@@ -204,7 +232,7 @@ function main()
         say("FAIL: ", join(failures, "; "))
     end
     write(LOG, String(take!(out)))
-    isempty(failures) || exit(1)
+    return isempty(failures) || exit(1)
 end
 
 main()

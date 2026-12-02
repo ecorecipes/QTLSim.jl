@@ -79,7 +79,7 @@ The variance of one mutation's effect on the trait, `α² = V_m/(Ploidy·L·μ)`
 """
 function mutation_effect_variance(p::Params)
     p.MutationRatePerGamete > 0 || throw(ArgumentError("no mutations (MutationRatePerGamete = 0): α² is undefined"))
-    muteVar(p) / (p.Ploidy * p.NoQTL * p.MutationRatePerGamete)
+    return muteVar(p) / (p.Ploidy * p.NoQTL * p.MutationRatePerGamete)
 end
 
 """
@@ -114,7 +114,7 @@ metapopulation each have their own `α²`.
 """
 function moments_loci(p::Params, loci::Symbol = :auto)
     loci === :auto || return loci
-    auto_closure(closure_context(p))
+    return auto_closure(closure_context(p))
 end
 
 # α² for the rare-alleles closure, 0 for the multilocus Gaussian model
@@ -124,7 +124,7 @@ function rare_alleles_effect(p::Params, loci::Symbol)
         throw(ArgumentError("loci is :auto, :multilocus, :rare_alleles, :rare_local or :aggregate; got :$loci"))
     loci === :multilocus && return 0.0
     p.NoTraits == 1 || return mutation_effect_covariance(p)      # several traits: src/rare_alleles_traits.jl
-    mutation_effect_variance(p)
+    return mutation_effect_variance(p)
 end
 
 """
@@ -158,7 +158,7 @@ function house_of_gauss_vg(p::Params; nsurv::Real = p.PopSize, drift::Bool = tru
     ng = drift ? p.Ploidy * effective_size(p.PopSize, nsurv; scheme = ne) : Inf
     b = α2 / (2Vs) + 1 / ng
     c = 2μ * α2 / (b + sqrt(b^2 + 4μ * α2 / Vs))
-    nu * c
+    return nu * c
 end
 
 # The variance from which the emulators and `half_survival_rate` start their burn-in at a

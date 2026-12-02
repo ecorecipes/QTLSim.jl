@@ -88,10 +88,10 @@ function pair_classes(p::Params)
     hit === nothing || return (copy(hit[1]), copy(hit[2]))
     c = _pair_classes(p)
     lock(() -> (_PAIR_CLASSES[key] = c), _PAIR_CLASSES_LOCK)
-    (copy(c[1]), copy(c[2]))
+    return (copy(c[1]), copy(c[2]))
 end
 
-const _PAIR_CLASSES = Dict{Tuple{Int,Float64,Symbol},Tuple{Vector{Float64},Vector{Float64}}}()
+const _PAIR_CLASSES = Dict{Tuple{Int, Float64, Symbol}, Tuple{Vector{Float64}, Vector{Float64}}}()
 const _PAIR_CLASSES_LOCK = ReentrantLock()
 
 function _pair_classes(p::Params)
@@ -100,7 +100,7 @@ function _pair_classes(p::Params)
     ρpairs, wpairs = pair_splits(L, p.RecombPoissonMean, p.CrossoverModel)
     # bins of 2% in ρ; pairs never split form a class of their own
     key(r) = r <= 0 ? typemin(Int) : floor(Int, log(r) / log(1.02))
-    acc = Dict{Int,Tuple{Float64,Float64}}()
+    acc = Dict{Int, Tuple{Float64, Float64}}()
     for (r, w) in zip(ρpairs, wpairs)
         a = get(acc, key(r), (0.0, 0.0))
         acc[key(r)] = (a[1] + w, a[2] + w * r)
@@ -109,7 +109,7 @@ function _pair_classes(p::Params)
     ω = [1 / L; [acc[k][1] for k in ks]]
     ρ = [0.0; [acc[k][2] / acc[k][1] for k in ks]]
     ω[2:end] .*= (1 - 1 / L) / sum(ω[2:end])          # exactly 1 − 1/L in all
-    (ω, ρ)
+    return (ω, ρ)
 end
 
 # the split probability of every pair class of distinct loci and its weight among them:
@@ -117,31 +117,33 @@ end
 function pair_splits(L::Integer, mean::Real, model::Symbol)
     model in (:qtsim, :all) || throw(ArgumentError("model is :qtsim or :all; got :$model"))
     pois = Poisson(mean)
-    Ks = [K for K in 1:L-1 if pdf(pois, K) > 1e-17 || K <= mean]
+    Ks = [K for K in 1:(L - 1) if pdf(pois, K) > 1.0e-17 || K <= mean]
     if model === :all
         ρ = zeros(L - 1)
-        for K in Ks, d in 1:L-1
+        for K in Ks, d in 1:(L - 1)
             h = Hypergeometric(d, L - 1 - d, K)
             ρ[d] += pdf(pois, K) * sum(pdf(h, x) for x in 1:2:min(d, K); init = 0.0)
         end
-        return ρ, [(L - d) / (L * (L - 1) / 2) for d in 1:L-1]
+        return ρ, [(L - d) / (L * (L - 1) / 2) for d in 1:(L - 1)]
     end
     # P(min ≥ c) for K points, then pair (i, j) (0-based i < j) is split iff min ∈ i:j−1
     S = zeros(L)                                   # Σ_K pK P(min ≥ c), c = 0:L−1
     for K in Ks
         w = pdf(pois, K)
-        for c in 0:L-1
+        for c in 0:(L - 1)
             s = 1.0
-            for i in 0:K-1; s *= max(L - 1 - c - i, 0) / (L - 1 - i); end
-            S[c+1] += w * s
+            for i in 0:(K - 1)
+                s *= max(L - 1 - c - i, 0) / (L - 1 - i)
+            end
+            S[c + 1] += w * s
         end
     end
     ρ = Float64[]; wt = Float64[]
     np = L * (L - 1) / 2
-    for i in 0:L-2, j in i+1:L-1
-        push!(ρ, S[i+1] - S[j+1]); push!(wt, 1 / np)
+    for i in 0:(L - 2), j in (i + 1):(L - 1)
+        push!(ρ, S[i + 1] - S[j + 1]); push!(wt, 1 / np)
     end
-    ρ, wt
+    return ρ, wt
 end
 
 """
@@ -156,7 +158,7 @@ function hap_init(V, N::Real, ploidy::Integer, nclass::Integer = 2)
     T0 = ploidy == 2 ? V ./ 2 : V .* 1
     Q0 = ploidy == 2 ? -T0 ./ (2N - 2) : -T0 ./ (N - 1)
     z = zero(T0)
-    ([k == 1 ? T0 : z for k in 1:nclass], [z for _ in 1:nclass], [k == 1 ? Q0 : z for k in 1:nclass])
+    return ([k == 1 ? T0 : z for k in 1:nclass], [z for _ in 1:nclass], [k == 1 ? Q0 : z for k in 1:nclass])
 end
 
 hap_cmean(T, R, Q, N::Real, ploidy::Integer) = ploidy == 2 ? Q + (T + R - 2Q) / (2N) : Q + (T - Q) / N
@@ -165,7 +167,7 @@ hap_cmean(T, R, Q, N::Real, ploidy::Integer) = ploidy == 2 ? Q + (T + R - 2Q) / 
 function hap_vpop(st, N::Real, ploidy::Integer)
     T, R, Q = sum(st[1]), sum(st[2]), sum(st[3])
     C = hap_cmean(T, R, Q, N, ploidy)
-    ploidy == 2 ? 2T + 2R - 4C : T - C
+    return ploidy == 2 ? 2T + 2R - 4C : T - C
 end
 
 "The genic part (class 1) of the within-population genetic variance."
@@ -183,8 +185,10 @@ closure of src/rare_alleles.jl: the genic part also loses `β²α²/(2s)` of its
 `clonal = true` (the default for haploids, whose offspring are clones) the closure acts
 on every class with `β = 1` ([`QTLSim.hap_clonal`](@ref)).
 """
-function hap_select(st, sinv, N::Real, ω::AbstractVector, ploidy::Integer; α2 = 0.0, clonal::Bool = ploidy == 1,
-                    gain = nothing)
+function hap_select(
+        st, sinv, N::Real, ω::AbstractVector, ploidy::Integer; α2 = 0.0, clonal::Bool = ploidy == 1,
+        gain = nothing
+    )
     T, R, Q = st
     Tf, Rf, Qf = sum(T), sum(R), sum(Q)
     C = hap_cmean(Tf, Rf, Qf, N, ploidy)
@@ -205,15 +209,27 @@ function hap_select(st, sinv, N::Real, ω::AbstractVector, ploidy::Integer; α2 
         # ½(𝓡 c + c 𝓡ᵀ) (src/rare_alleles_traits.jl). A genome that does not recombine
         # (`clonal`: haploid clones) is one unit: every class loses the closure's share of
         # its own variance, with β = 1.
-        if _rare(α2) && (clonal || k == 1)
+        if clonal || k == 1
             # `gain` (`loci = :rare_local`, src/local_alleles.jl): a rare mutant feels
             # [s⁻¹ − 2Λ]₊ in place of s⁻¹, Λ the gain from lags that differ among demes
-            if clonal
-                σ2 -= rare_loss(α2, gain === nothing ? sinv : local_sinv(sinv, gain), T[k] - Ck)
-            else
-                Hg = ploidy == 2 ? T[k] + R[k] - 2Ck : T[k] - Ck      # the genic part of H
-                rs = gain === nothing || iszero(gain) ? rare_sinv(H, Hg, sinv) : psd_part(rare_sinv(H, Hg, _sym(sinv - 2 * gain)))
-                σ2 -= rare_loss(α2, rs, T[k] - Ck)
+            if α2 isa Real && sinv isa Real && _rare(α2)
+                if clonal
+                    σ2 -= rare_loss(α2, gain === nothing ? sinv : local_sinv(sinv, gain), T[k] - Ck)
+                else
+                    Hg = ploidy == 2 ? T[k] + R[k] - 2Ck : T[k] - Ck      # the genic part of H
+                    rs = gain === nothing || iszero(gain) ? rare_sinv(H, Hg, sinv) : psd_part(rare_sinv(H, Hg, _sym(sinv - 2 * gain)))
+                    σ2 -= rare_loss(α2, rs, T[k] - Ck)
+                end
+            elseif α2 isa AbstractMatrix && sinv isa AbstractMatrix && _rare(α2)
+                if clonal
+                    σ2 -= rare_loss(α2, gain === nothing ? sinv : local_sinv(sinv, gain), T[k] - Ck)
+                else
+                    Hg = ploidy == 2 ? T[k] + R[k] - 2Ck : T[k] - Ck      # the genic part of H
+                    rs = gain === nothing || iszero(gain) ? rare_sinv(H, Hg, sinv) : psd_part(rare_sinv(H, Hg, _sym(sinv - 2 * gain)))
+                    σ2 -= rare_loss(α2, rs, T[k] - Ck)
+                end
+            elseif _rare(α2)
+                throw(ArgumentError("α2 ($(typeof(α2))) and sinv ($(typeof(sinv))) must both be scalar or both be matrices"))
             end
         end
         if ploidy == 2
@@ -223,7 +239,7 @@ function hap_select(st, sinv, N::Real, ω::AbstractVector, ploidy::Integer; α2 
             Tn[k], Rn[k], Qn[k] = Cn + σ2, R[k], Cn - σ2 / (N - 1)
         end
     end
-    (Tn, Rn, Qn), B
+    return (Tn, Rn, Qn), B
 end
 
 """
@@ -235,14 +251,16 @@ the pair classes: the haplotype moments of the offspring. See src/multilocus.jl.
 function hap_reproduce(st, n::Real, ρ::AbstractVector, ploidy::Integer)
     T, R, Q = st
     ploidy == 1 && return (T, R, [T[k] / n + (1 - 1 / n) * Q[k] for k in eachindex(T)])
-    ([(1 - ρ[k]) * T[k] + ρ[k] * R[k] for k in eachindex(T)], copy(Q),
-     [(T[k] + R[k]) / (2n) + (1 - 1 / n) * Q[k] for k in eachindex(T)])
+    return (
+        [(1 - ρ[k]) * T[k] + ρ[k] * R[k] for k in eachindex(T)], copy(Q),
+        [(T[k] + R[k]) / (2n) + (1 - 1 / n) * Q[k] for k in eachindex(T)],
+    )
 end
 
 "Mutation adds `M/ploidy` to each haplotype, locus by locus (the genic class)."
 function hap_mutate(st, M, ploidy::Integer)
     T = copy(st[1]); T[1] = T[1] + M / ploidy
-    (T, st[2], st[3])
+    return (T, st[2], st[3])
 end
 
 
@@ -251,7 +269,7 @@ end
 # 1 for a haploid (clones)
 function gaussian_units(p::Params)
     p.Ploidy == 1 && return 1
-    pair_recombination(p) > 0 ? 2p.NoQTL : 2
+    return pair_recombination(p) > 0 ? 2p.NoQTL : 2
 end
 
 """
@@ -311,20 +329,51 @@ to `:rare_local` for several (for one population the closure of src/rare_alleles
 iterated as two traits under the fitness covariance: without drift its elevation entry is
 `run_moments`' at `ε = 0`, its slope entry is not the reaction norm's.
 """
-function multilocus_equilibrium(p::Params; drift::Bool = false, loci::Symbol = :auto, tol::Real = 1e-14, maxiter::Integer = 10^7)
-    p.Drift && throw(ArgumentError("no equilibrium without selection (Drift = true)"))
-    nt, L, h = p.NoTraits, p.NoQTL, p.Ploidy
-    α2 = rare_alleles_effect(p, loci)
-    ω, ρ = pair_classes(p)
-    VE = envVar(p)
-    if nt == 1
-        M, Ω, Id = muteVar(p), initFitSD(p)^2, 1.0
-        V0 = gaussian_vg_loci(p)
-    else
-        M, Ω = mutational_covariance(p), selection_covariance(p)
-        Id = Matrix{Float64}(I, nt, nt)
-        V0 = gaussian_G_loci(p)
+function _multilocus_equilibrium_one(
+        p::Params, M::Float64, Ω::Float64, V0::Float64, α2::Float64,
+        ω::Vector{Float64}, ρ::Vector{Float64}, VE::Float64,
+        drift::Bool, tol::Real, maxiter::Integer
+    )
+    h = p.Ploidy
+    N = float(p.PopSize)
+    st = hap_init(V0, drift ? N : Inf, h, length(ω))
+    VG, Wbar, n = V0, 1.0, Inf
+    c = QTSIM_FITNESS_PEAK
+    for _ in 1:maxiter
+        Nd = drift ? max(N, 2.0) : Inf
+        V = hap_vpop(st, Nd, h)
+        P = V + VE
+        ωe2 = p.StandardisePhenotype ? Ω * P : Ω
+        s = ωe2 + P
+        sinv = 1 / s
+        Wbar = c * sqrt(ωe2 / s)
+        W2 = c^2 * sqrt(ωe2 / (ωe2 + 2P))
+        st, _ = hap_select(st, sinv, Nd, ω, h; α2, clonal = hap_clonal(h, ρ))
+        npar = p.Selection === :fecundity ? N * Wbar^2 / W2 : N * Wbar
+        n = drift ? max(npar, 1.0) : Inf
+        st = hap_reproduce(st, n, ρ, h)
+        st = hap_mutate(st, M, h)
+        nw = N * Wbar
+        N = p.Demography === :fixed ? float(p.PopSize) : min(p.PopSize, p.GrowthRate * nw / (1 + (p.GrowthRate - 1) * nw / p.PopSize))
+        N < 1 && throw(ArgumentError("the population cannot persist at the optimum"))
+        Vn = hap_vpop(st, drift ? max(N, 2.0) : Inf, h)
+        done = abs(Vn - VG) <= tol * abs(Vn)
+        VG = Vn
+        done && break
     end
+    Nd = drift ? max(N, 2.0) : Inf
+    g = hap_genic(st, Nd, h)
+    k = drift ? Nd / (Nd - 1) : 1.0
+    return (VG = VG * k, genic = g * k, ld = (VG - g) * k, N, nparents = n, Wbar)
+end
+
+function _multilocus_equilibrium_traits(
+        p::Params, M::Matrix{Float64}, Ω::Matrix{Float64},
+        Id::Matrix{Float64}, V0::Matrix{Float64}, α2::Matrix{Float64},
+        ω::Vector{Float64}, ρ::Vector{Float64}, VE::Float64,
+        drift::Bool, tol::Real, maxiter::Integer
+    )
+    h = p.Ploidy
     N = float(p.PopSize)
     st = hap_init(V0, drift ? N : Inf, h, length(ω))
     VG, Wbar, n = V0, 1.0, Inf
@@ -333,18 +382,10 @@ function multilocus_equilibrium(p::Params; drift::Bool = false, loci::Symbol = :
         Nd = drift ? max(N, 2.0) : Inf
         V = hap_vpop(st, Nd, h)
         P = V + VE * Id
-        if nt == 1
-            ωe2 = p.StandardisePhenotype ? Ω * P : Ω
-            s = ωe2 + P
-            sinv = 1 / s
-            Wbar = c * sqrt(ωe2 / s)
-            W2 = c^2 * sqrt(ωe2 / (ωe2 + 2P))
-        else
-            s = Ω + P
-            sinv = inv(s)
-            Wbar = c * sqrt(det(Ω) / det(s))
-            W2 = c^2 * sqrt(det(Ω) / det(Ω + 2P))
-        end
+        s = Ω + P
+        sinv = inv(s)
+        Wbar = c * sqrt(det(Ω) / det(s))
+        W2 = c^2 * sqrt(det(Ω) / det(Ω + 2P))
         st, _ = hap_select(st, sinv, Nd, ω, h; α2, clonal = hap_clonal(h, ρ))
         npar = p.Selection === :fecundity ? N * Wbar^2 / W2 : N * Wbar
         n = drift ? max(npar, 1.0) : Inf
@@ -361,7 +402,27 @@ function multilocus_equilibrium(p::Params; drift::Bool = false, loci::Symbol = :
     Nd = drift ? max(N, 2.0) : Inf
     g = hap_genic(st, Nd, h)
     k = drift ? Nd / (Nd - 1) : 1.0
-    (VG = VG * k, genic = g * k, ld = (VG - g) * k, N, nparents = n, Wbar)
+    return (VG = VG * k, genic = g * k, ld = (VG - g) * k, N, nparents = n, Wbar)
+end
+
+function multilocus_equilibrium(p::Params; drift::Bool = false, loci::Symbol = :auto, tol::Real = 1.0e-14, maxiter::Integer = 10^7)
+    p.Drift && throw(ArgumentError("no equilibrium without selection (Drift = true)"))
+    nt = p.NoTraits
+    α2 = rare_alleles_effect(p, loci)
+    ω, ρ = pair_classes(p)
+    VE = envVar(p)
+    if nt == 1
+        M, Ω = muteVar(p), initFitSD(p)^2
+        V0 = gaussian_vg_closed(gaussian_units(p) * M, selection_variance(p))
+        α2_one = α2 isa Real ? Float64(α2) : throw(ArgumentError("expected scalar α² for one trait"))
+        return _multilocus_equilibrium_one(p, M, Ω, V0, α2_one, ω, ρ, VE, drift, tol, maxiter)
+    else
+        M, Ω = mutational_covariance(p), selection_covariance(p)
+        Id = Matrix{Float64}(I, nt, nt)
+        V0 = gaussian_G(gaussian_units(p) .* M, selection_variance_matrix(p))
+        α2_mat = α2 isa AbstractMatrix ? Matrix{Float64}(α2) : zeros(Float64, nt, nt)
+        return _multilocus_equilibrium_traits(p, M, Ω, Id, V0, α2_mat, ω, ρ, VE, drift, tol, maxiter)
+    end
 end
 
 """

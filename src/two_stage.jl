@@ -40,8 +40,10 @@ Returns `(; result, inband, probe, probe_P2000, evals, fallback)`: the screen's 
 result at `k`, the decision, the probed rate (`NaN` if none) and its `P2000`, the number of
 screen evaluations, and the beta solver's fallback generation (−1 if none, or if no beta).
 """
-function two_stage_screen(p::Params; band::Real = TWO_STAGE_BAND, screen = TWO_STAGE_SCREEN, burnin::Integer = 2000,
-                          horizon::Integer = 2000, tail::Integer = 240_000)
+function two_stage_screen(
+        p::Params; band::Real = TWO_STAGE_BAND, screen = TWO_STAGE_SCREEN, burnin::Integer = 2000,
+        horizon::Integer = 2000, tail::Integer = 240_000
+    )
     band >= 0 || throw(ArgumentError("band must be non-negative, got $band"))
     e = emulate(p; loci = :spectrum, spectrum = screen, burnin, horizon, tail)
     fb = get(e, :fallback, -1)
@@ -53,34 +55,48 @@ function two_stage_screen(p::Params; band::Real = TWO_STAGE_BAND, screen = TWO_S
     ep = emulate(Params(p; MoveFitnessSD = k); loci = :spectrum, spectrum = screen, burnin, horizon, tail)
     fp = get(ep, :fallback, -1)
     fb = fb < 0 ? fp : fp < 0 ? fb : min(fb, fp)
-    (; result = e, inband = (ep.P2000 > 0.5) != alive, probe = k, probe_P2000 = ep.P2000, evals = 2, fallback = fb)
+    return (; result = e, inband = (ep.P2000 > 0.5) != alive, probe = k, probe_P2000 = ep.P2000, evals = 2, fallback = fb)
 end
 
 # emulate(p; loci = :two_stage, …)
-function two_stage_emulate(p::Params; band::Real = TWO_STAGE_BAND, screen = TWO_STAGE_SCREEN, blocks::Integer = 160,
-                           replicates::Integer = 40, seed = nothing, rng::Union{Nothing,AbstractRNG} = nothing,
-                           burnin::Integer = 2000, horizon::Integer = 2000, tail::Integer = 240_000,
-                           partition::Symbol = :map, within::Symbol = :gaussian)
+function two_stage_emulate(
+        p::Params; band::Real = TWO_STAGE_BAND, screen = TWO_STAGE_SCREEN, blocks::Integer = 160,
+        replicates::Integer = 40, seed = nothing, rng::Union{Nothing, AbstractRNG} = nothing,
+        burnin::Integer = 2000, horizon::Integer = 2000, tail::Integer = 240_000,
+        partition::Symbol = :map, within::Symbol = :gaussian
+    )
     seed === nothing && rng === nothing && throw(ArgumentError("loci = :two_stage needs a `seed` or an `rng` (for the block model)"))
     s = two_stage_screen(p; band, screen, burnin, horizon, tail)
     e = s.result
-    sv = (; inband = s.inband, screen_P2000 = e.P2000, screen_T = e.T === missing ? NaN : Float64(e.T),
-          screen_probe = s.probe, screen_probe_P2000 = s.probe_P2000, screen_evals = s.evals, screen_fallback = s.fallback)
+    sv = (;
+        inband = s.inband, screen_P2000 = e.P2000, screen_T = e.T === missing ? NaN : Float64(e.T),
+        screen_probe = s.probe, screen_probe_P2000 = s.probe_P2000, screen_evals = s.evals, screen_fallback = s.fallback,
+    )
     if !s.inband
-        return merge((; e.P2000, e.T, e.P240k, e.hazard, e.VG_move, e.Wbar_move, e.VG_end, e.lag_end, e.extinct,
-                      alive = -1, replicates = 0, stage = 1), sv)
+        return merge(
+            (;
+                e.P2000, e.T, e.P240k, e.hazard, e.VG_move, e.Wbar_move, e.VG_end, e.lag_end, e.extinct,
+                alive = -1, replicates = 0, stage = 1,
+            ), sv
+        )
     end
     b = blocks_emulate(p; blocks, replicates, seed, rng, burnin, horizon, tail, partition, within)
-    merge((; b.P2000, b.T, b.P240k, b.hazard, b.VG_move, b.Wbar_move, b.VG_end, b.lag_end, b.extinct,
-           b.alive, b.replicates, stage = 2), sv)
+    return merge(
+        (;
+            b.P2000, b.T, b.P240k, b.hazard, b.VG_move, b.Wbar_move, b.VG_end, b.lag_end, b.extinct,
+            b.alive, b.replicates, stage = 2,
+        ), sv
+    )
 end
 
 # emulated_half_survival_rate(p; loci = :two_stage, …): the screen's k50 (bracketed as the
 # deterministic emulator's), then the block model's, bisected from a bracket of ±band around it
-function two_stage_half_survival_rate(p::Params; band::Real = TWO_STAGE_BAND, screen = TWO_STAGE_SCREEN, blocks::Integer = 160,
-                                      replicates::Integer = 40, seed = nothing, burnin::Integer = 2000, horizon::Integer = 2000,
-                                      partition::Symbol = :map, within::Symbol = :gaussian, rtol_screen::Real = 1e-3,
-                                      rtol::Real = 1e-3)
+function two_stage_half_survival_rate(
+        p::Params; band::Real = TWO_STAGE_BAND, screen = TWO_STAGE_SCREEN, blocks::Integer = 160,
+        replicates::Integer = 40, seed = nothing, burnin::Integer = 2000, horizon::Integer = 2000,
+        partition::Symbol = :map, within::Symbol = :gaussian, rtol_screen::Real = 1.0e-3,
+        rtol::Real = 1.0e-3
+    )
     seed === nothing && throw(ArgumentError("loci = :two_stage needs a `seed` (for the block model)"))
     band > 0 && isfinite(band) || throw(ArgumentError("the half-survival rate needs a finite band > 0, got $band"))
     s = emulated_half_survival_rate(p; loci = :spectrum, spectrum = screen, burnin, horizon, rtol = rtol_screen)
@@ -88,8 +104,12 @@ function two_stage_half_survival_rate(p::Params; band::Real = TWO_STAGE_BAND, sc
     if !(0 < ks < Inf)                     # the screen finds no root (dies before the move, or survives at 64kc)
         return (; k50 = ks, k50_screen = ks, kc = s.kc, stage = 1, evals_screen = s.evals, evals_blocks = 0, bracketed = false)
     end
-    b = blocks_half_survival_rate(p; blocks, replicates, seed, burnin, horizon, partition, within, rtol,
-                                  bracket = (ks * exp(-band), ks * exp(band)))
-    (; k50 = b.k50, k50_screen = ks, kc = isnan(s.kc) ? b.kc : s.kc, stage = 2, evals_screen = s.evals, evals_blocks = b.evals,
-     bracketed = b.bracketed)
+    b = blocks_half_survival_rate(
+        p; blocks, replicates, seed, burnin, horizon, partition, within, rtol,
+        bracket = (ks * exp(-band), ks * exp(band))
+    )
+    return (;
+        k50 = b.k50, k50_screen = ks, kc = isnan(s.kc) ? b.kc : s.kc, stage = 2, evals_screen = s.evals, evals_blocks = b.evals,
+        bracketed = b.bracketed,
+    )
 end

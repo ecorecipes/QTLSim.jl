@@ -19,25 +19,29 @@
 # equilibrium spectrum (empty when VG = 0, the kernel's zero genomes)
 function spectrum_state(p::Params, cycle, VG; kw...)
     mf = mutate_fields(cycle)
-    mf === nothing && throw(ArgumentError("loci = :spectrum needs one law of mutation effects; the mutate steps of the " *
-                                          "life cycle carry different MutationScalar or MutationRatePerGamete"))
+    mf === nothing && throw(
+        ArgumentError(
+            "loci = :spectrum needs one law of mutation effects; the mutate steps of the " *
+                "life cycle carry different MutationScalar or MutationRatePerGamete"
+        )
+    )
     q = isempty(mf) ? p : Params(p; mf...)
     VG > 0 || return QTLSim.AlleleSpectrum(q; kw...)
     sp = QTLSim.spectrum_scale!(QTLSim.spectrum_equilibrium(q; kw...).spectrum, VG)
     sp.nsteps = 0                               # the run's generations from here (solver = :beta: fallback 0 = in the equilibrium)
     sp.fallback >= 0 && (sp.fallback = 0)
-    sp
+    return sp
 end
 
 # solver = :beta: the result of a run carries `spectrum_fallback` (QTLSim.spectrum_fallback); the
 # default (grid) result is unchanged
 spectrum_result(res, cov) = cov isa QTLSim.AlleleSpectrum && cov.requested === :beta ?
-                            merge(res, (; spectrum_fallback = QTLSim.spectrum_fallback(cov))) : res
+    merge(res, (; spectrum_fallback = QTLSim.spectrum_fallback(cov))) : res
 
 function cov_select!(m::Moments, sp::QTLSim.AlleleSpectrum)
     S = m.sinv == 0 ? Inf : 1 / m.sinv
     m.zs = m.zbar + QTLSim.spectrum_select(sp, m.θ - m.zbar - m.shift, S)
-    m
+    return m
 end
 
 cov_reproduce!(m::Moments, sp::QTLSim.AlleleSpectrum, npar) = (QTLSim.spectrum_step!(sp, npar); m)

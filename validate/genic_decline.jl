@@ -45,8 +45,10 @@ const GD_CENSUS = 25                                   # allele census every GD_
 const NBIN = 10                                        # position bins
 
 # counterfactual inputs (CF): six discovery inputs with a clear early decline, 500–5000 loci, both u
-const CF_IDS = ["QT0500-Possion3.0/Input-04943.txt", "QT1000-Possion3.0/Input-00854.txt", "QT1000-Possion5.0/Input-14110.txt",
-                "QT1000-Possion5.0/Input-07594.txt", "QT5000-Possion3.0/Input-12000.txt", "QT5000-Possion5.0/Input-05562.txt"]
+const CF_IDS = [
+    "QT0500-Possion3.0/Input-04943.txt", "QT1000-Possion3.0/Input-00854.txt", "QT1000-Possion5.0/Input-14110.txt",
+    "QT1000-Possion5.0/Input-07594.txt", "QT5000-Possion3.0/Input-12000.txt", "QT5000-Possion5.0/Input-05562.txt",
+]
 gd_rows(set) = set == "CF" ? filter(r -> r.id in CF_IDS, read_inputs_csv()) : inset(read_inputs_csv(), set)
 
 function gd_params(id, variant)
@@ -77,7 +79,7 @@ function loadchr!(buf, pool, chr, c, i)
     @inbounds for k in 1:pool.nb
         copyto!(buf, (k - 1) * B + 1, pool.vals, QTLSim.blockoffset(pool, chr[k, c, i]) + 1, QTLSim.blocklen(pool, k))
     end
-    buf
+    return buf
 end
 
 function pass!(P::Pass, pool, chr, N, wts::AbstractMatrix; setref = false)
@@ -101,7 +103,7 @@ function pass!(P::Pass, pool, chr, N, wts::AbstractMatrix; setref = false)
             end
         end
     end
-    P
+    return P
 end
 
 # per-locus gene mean and variance under weight m
@@ -150,17 +152,21 @@ function census(w)
         end
         top1 += min(best, 2v)
     end
-    (; nseg_loci = nloc, alleles_per_seg = nloc > 0 ? nal / nloc : NaN, frac_multi = v3 / vtot,
-     frac_3common = v2common / vtot, top1 = top1 / vtot, fold = fold ./ max(sum(fold), eps()))
+    return (;
+        nseg_loci = nloc, alleles_per_seg = nloc > 0 ? nal / nloc : NaN, frac_multi = v3 / vtot,
+        frac_3common = v2common / vtot, top1 = top1 / vtot, fold = fold ./ max(sum(fold), eps()),
+    )
 end
 
 # ---------------------------------------------------------------------------------------
 # the instrumented kernel run
 
-const COLS = [:gen, :N, :nsurv, :theta, :zbar, :VG, :VP, :Wbar, :beta,
-              :GA, :Gpi, :GW, :GS, :GO, :Leff,
-              :within, :k3, :own2, :phi, :own2LD, :hitch, :nonlin,
-              :Esurv, :Erepro, :k3fav, :kurt, :lin3, :own3, :quad, :ownq, :sym3]
+const COLS = [
+    :gen, :N, :nsurv, :theta, :zbar, :VG, :VP, :Wbar, :beta,
+    :GA, :Gpi, :GW, :GS, :GO, :Leff,
+    :within, :k3, :own2, :phi, :own2LD, :hitch, :nonlin,
+    :Esurv, :Erepro, :k3fav, :kurt, :lin3, :own3, :quad, :ownq, :sym3,
+]
 
 function gd_run(p, seed; from = GD_FROM, to = GD_TO, census_every = GD_CENSUS)
     q = kernel_params(p)
@@ -187,7 +193,7 @@ function gd_run(p, seed; from = GD_FROM, to = GD_TO, census_every = GD_CENSUS)
     binof(l) = min(NBIN, fld((l - 1) * NBIN, L) + 1)
     extinct_gen = -1
     GOprev = NaN
-    for it in w.gen:q.NoGenerations-1
+    for it in w.gen:(q.NoGenerations - 1)
         it >= to && break
         w.gen = it
         rec = it >= from
@@ -268,11 +274,13 @@ function gd_run(p, seed; from = GD_FROM, to = GD_TO, census_every = GD_CENSUS)
             own2LD = -2 * (1 + φ)^2 * so2
             nonlin = (Gπ - GA) - within - (own2LD + hitch)    # = −2Σ[Δx̄² − (o + k)²]
             z = view(w.phenotype, 1:N)
-            vals = (gen = it, N = N, nsurv = w.nsurv, theta = w.θ, zbar = mean(z), VG = var(g), VP = var(z),
-                    Wbar = mean(view(w.fitness, 1:N)), beta = β, GA = GA, Gpi = Gπ, GW = GW, GS = GS, GO = NaN,
-                    Leff = sv2 > 0 ? (GA / 2)^2 / sv2 : NaN,
-                    within = within, k3 = k3, own2 = -2so2, phi = φ, own2LD = own2LD, hitch = hitch, nonlin = nonlin,
-                    Esurv = Es, Erepro = NaN, k3fav = k3fav, kurt = sm4, lin3 = lin3, own3 = own3, quad = quad, ownq = ownq, sym3 = (lin3 - own3) - (sk33 > 0 ? sk3o / sk33 : 0.0) * own3)
+            vals = (
+                gen = it, N = N, nsurv = w.nsurv, theta = w.θ, zbar = mean(z), VG = var(g), VP = var(z),
+                Wbar = mean(view(w.fitness, 1:N)), beta = β, GA = GA, Gpi = Gπ, GW = GW, GS = GS, GO = NaN,
+                Leff = sv2 > 0 ? (GA / 2)^2 / sv2 : NaN,
+                within = within, k3 = k3, own2 = -2so2, phi = φ, own2LD = own2LD, hitch = hitch, nonlin = nonlin,
+                Esurv = Es, Erepro = NaN, k3fav = k3fav, kurt = sm4, lin3 = lin3, own3 = own3, quad = quad, ownq = ownq, sym3 = (lin3 - own3) - (sk33 > 0 ? sk3o / sk33 : 0.0) * own3,
+            )
             for c in COLS
                 push!(out[c], Float64(vals[c]))
             end
@@ -295,7 +303,7 @@ function gd_run(p, seed; from = GD_FROM, to = GD_TO, census_every = GD_CENSUS)
         QTLSim.mutate!(w, rng)
         QTLSim.swapbuffers!(w)
     end
-    (; seed, extinct_gen, cols = out, bins, census = cens, vgser)
+    return (; seed, extinct_gen, cols = out, bins, census = cens, vgser)
 end
 
 gd_file(id, r, variant) = joinpath(GD_RAW, replace(id, "/" => "__", ".txt" => "") * (variant == "" ? "" : "@" * variant) * "#$r.jls")
@@ -314,7 +322,7 @@ function gd_kernel(set, R, variant)
         d = Threads.atomic_add!(done, 1) + 1
         d % 10 == 0 && @printf("  %d/%d  %.0f s\n", d, length(jobs), time() - t0)
     end
-    @printf("done: %d runs, %.0f s wall\n", length(jobs), time() - t0)
+    return @printf("done: %d runs, %.0f s wall\n", length(jobs), time() - t0)
 end
 
 # bitwise identity with simulate (same seed): V_G of every instrumented generation
@@ -323,12 +331,15 @@ function gd_check(; id = "QT1000-Possion3.0/Input-09697.txt", j = 89, r = 1)
         p = gd_params(id, variant)
         t = @elapsed tr = gd_run(p, KSEED + 100j + r; to = MOVE + 60)
         o = simulate(kernel_params(p); seed = KSEED + 100j + r, init = :equilibrium, burnin = KBURN)
-        k = [findfirst(==(g), o.gen) for g in GD_FROM:GD_FROM+length(tr.vgser)-1]
+        k = [findfirst(==(g), o.gen) for g in GD_FROM:(GD_FROM + length(tr.vgser) - 1)]
         same = all(o.geno_var[k] .== tr.vgser)
-        @printf("check %s variant \"%s\": %d generations, V_G bitwise identical to simulate: %s (%.1f s)\n",
-                id, variant, length(tr.vgser), same, t)
+        @printf(
+            "check %s variant \"%s\": %d generations, V_G bitwise identical to simulate: %s (%.1f s)\n",
+            id, variant, length(tr.vgser), same, t
+        )
         same || error("instrumentation changed the run")
     end
+    return
 end
 
 # ---------------------------------------------------------------------------------------
@@ -342,7 +353,7 @@ function load_gd(id, R, variant)
         f = gd_file(id, k, variant)
         isfile(f) && push!(out, deserialize(f))
     end
-    out
+    return out
 end
 
 # per-run per-generation accounting terms (genic units per generation), aligned on t = gen − MOVE
@@ -351,22 +362,26 @@ function terms(x)
     n = length(c[:gen])
     t = Int.(c[:gen]) .- MOVE
     GA = c[:GA]
-    mut = [k < n ? GA[k+1] - c[:GO][k] : NaN for k in 1:n]
-    (; t, GA, sel = c[:Gpi] .- GA, within = c[:within], k3 = c[:k3], stab = c[:within] .- c[:k3],
-     own2LD = c[:own2LD], hitch = c[:hitch], nonlin = c[:nonlin],
-     env = c[:GW] .- c[:Gpi], bern = c[:GS] .- c[:GW], Esurv = c[:Esurv],
-     repro = c[:GO] .- c[:GS], Erepro = c[:Erepro], mut, phi = c[:phi], Leff = c[:Leff],
-     VG = c[:VG], nsurv = c[:nsurv], N = c[:N], beta = c[:beta], lag = c[:theta] .- c[:zbar], k3fav = c[:k3fav],
-     own3 = c[:own3], other3 = c[:lin3] .- c[:own3], quad = c[:quad], ownq = c[:ownq], bgq = c[:quad] .- c[:ownq],
-     rest3 = c[:within] .- c[:lin3] .- c[:quad], sym3 = c[:sym3], prop3 = c[:lin3] .- c[:own3] .- c[:sym3])
+    mut = [k < n ? GA[k + 1] - c[:GO][k] : NaN for k in 1:n]
+    return (;
+        t, GA, sel = c[:Gpi] .- GA, within = c[:within], k3 = c[:k3], stab = c[:within] .- c[:k3],
+        own2LD = c[:own2LD], hitch = c[:hitch], nonlin = c[:nonlin],
+        env = c[:GW] .- c[:Gpi], bern = c[:GS] .- c[:GW], Esurv = c[:Esurv],
+        repro = c[:GO] .- c[:GS], Erepro = c[:Erepro], mut, phi = c[:phi], Leff = c[:Leff],
+        VG = c[:VG], nsurv = c[:nsurv], N = c[:N], beta = c[:beta], lag = c[:theta] .- c[:zbar], k3fav = c[:k3fav],
+        own3 = c[:own3], other3 = c[:lin3] .- c[:own3], quad = c[:quad], ownq = c[:ownq], bgq = c[:quad] .- c[:ownq],
+        rest3 = c[:within] .- c[:lin3] .- c[:quad], sym3 = c[:sym3], prop3 = c[:lin3] .- c[:own3] .- c[:sym3],
+    )
 end
 
-const TERMS = [:sel, :within, :k3, :stab, :own2LD, :hitch, :nonlin, :env, :bern, :Esurv, :repro, :Erepro, :mut,
-               :own3, :other3, :quad, :ownq, :bgq, :rest3, :sym3, :prop3]
+const TERMS = [
+    :sel, :within, :k3, :stab, :own2LD, :hitch, :nonlin, :env, :bern, :Esurv, :repro, :Erepro, :mut,
+    :own3, :other3, :quad, :ownq, :bgq, :rest3, :sym3, :prop3,
+]
 
 # mean over runs alive and generations in window of term / G_A(−1) (relative to the genic variance before the move)
 function window_means(runs, f; rel = true)
-    res = Dict{Tuple{Int,Int},Float64}()
+    res = Dict{Tuple{Int, Int}, Float64}()
     for (a, b) in WINDOWS
         s = 0.0; n = 0
         for x in runs
@@ -383,21 +398,23 @@ function window_means(runs, f; rel = true)
         end
         res[(a, b)] = n > 0 ? s / n : NaN
     end
-    res
+    return res
 end
 
 # genic variance at t relative to its mean over −50..−1, mean over runs alive at t
 function genic_ratio(runs, ts)
-    [begin
-        v = Float64[]
-        for x in runs
-            T = terms(x)
-            k0 = findfirst(==(-1), T.t); k = findfirst(==(t), T.t)
-            (k0 === nothing || k === nothing) && continue
-            push!(v, T.GA[k] / mean(T.GA[max(1, k0 - 49):k0]))
-        end
-        (isempty(v) ? NaN : mean(v), length(v))
-    end for t in ts]
+    return [
+        begin
+            v = Float64[]
+            for x in runs
+                T = terms(x)
+                k0 = findfirst(==(-1), T.t); k = findfirst(==(t), T.t)
+                (k0 === nothing || k === nothing) && continue
+                push!(v, T.GA[k] / mean(T.GA[max(1, k0 - 49):k0]))
+            end
+            (isempty(v) ? NaN : mean(v), length(v))
+        end for t in ts
+    ]
 end
 
 # cumulative contribution of each term over 0..t−1, relative to G(−1..−50), mean over runs alive at t
@@ -409,11 +426,11 @@ function cumulative(runs, t)
         (k0 === nothing || kt === nothing) && continue
         g0 = mean(T.GA[max(1, k0 - 49):k0])
         for f in TERMS
-            v = getfield(T, f)[k0+1:kt-1]
+            v = getfield(T, f)[(k0 + 1):(kt - 1)]
             push!(acc[f], sum(filter(isfinite, v)) / g0)
         end
     end
-    Dict(f => (isempty(v) ? NaN : mean(v)) for (f, v) in acc)
+    return Dict(f => (isempty(v) ? NaN : mean(v)) for (f, v) in acc)
 end
 
 function gd_analyse(set, R, variant; io = stdout)
@@ -424,8 +441,10 @@ function gd_analyse(set, R, variant; io = stdout)
         isempty(runs) && continue
         p = gd_params(r.id, variant)
         gr = genic_ratio(runs, (50, 100, 200, 299))
-        @printf(io, "\n%s [%s] L=%d u=%g  runs %d; genic/genic(pre): +50 %.3f (n%d) +100 %.3f (n%d) +200 %.3f (n%d) +299 %.3f (n%d)\n",
-                r.id, r.set, p.NoQTL, p.RecombPoissonMean, length(runs), gr[1]..., gr[2]..., gr[3]..., gr[4]...)
+        @printf(
+            io, "\n%s [%s] L=%d u=%g  runs %d; genic/genic(pre): +50 %.3f (n%d) +100 %.3f (n%d) +200 %.3f (n%d) +299 %.3f (n%d)\n",
+            r.id, r.set, p.NoQTL, p.RecombPoissonMean, length(runs), gr[1]..., gr[2]..., gr[3]..., gr[4]...
+        )
         wm = Dict(f => window_means(runs, f) for f in TERMS)
         @printf(io, "  %-10s", "window")
         for f in TERMS
@@ -442,25 +461,34 @@ function gd_analyse(set, R, variant; io = stdout)
         for t in (100, 200)
             cu = cumulative(runs, t)
             tot = sum(cu[f] for f in (:sel, :env, :bern, :repro, :mut))
-            @printf(io, "  cumulative 0..%d: total %+.3f = sel %+.3f [within %+.3f (k3 %+.3f stab %+.3f), own2LD %+.3f, hitch %+.3f, nonlin %+.3f] + env %+.3f + bern %+.3f (E %+.3f) + repro %+.3f (E %+.3f) + mut %+.3f\n",
-                    t, tot, cu[:sel], cu[:within], cu[:k3], cu[:stab], cu[:own2LD], cu[:hitch], cu[:nonlin],
-                    cu[:env], cu[:bern], cu[:Esurv], cu[:repro], cu[:Erepro], cu[:mut])
+            @printf(
+                io, "  cumulative 0..%d: total %+.3f = sel %+.3f [within %+.3f (k3 %+.3f stab %+.3f), own2LD %+.3f, hitch %+.3f, nonlin %+.3f] + env %+.3f + bern %+.3f (E %+.3f) + repro %+.3f (E %+.3f) + mut %+.3f\n",
+                t, tot, cu[:sel], cu[:within], cu[:k3], cu[:stab], cu[:own2LD], cu[:hitch], cu[:nonlin],
+                cu[:env], cu[:bern], cu[:Esurv], cu[:repro], cu[:Erepro], cu[:mut]
+            )
             @printf(io, "      other3 = κ3-proportional %+.3f + sign-symmetric %+.3f\n", cu[:prop3], cu[:sym3])
-            @printf(io, "      within %+.3f = own3 %+.3f + other3 %+.3f + quad %+.3f (own kurtosis %+.3f, background %+.3f) + rest %+.3f\n",
-                    cu[:within], cu[:own3], cu[:other3], cu[:quad], cu[:ownq], cu[:bgq], cu[:rest3])
+            @printf(
+                io, "      within %+.3f = own3 %+.3f + other3 %+.3f + quad %+.3f (own kurtosis %+.3f, background %+.3f) + rest %+.3f\n",
+                cu[:within], cu[:own3], cu[:other3], cu[:quad], cu[:ownq], cu[:bgq], cu[:rest3]
+            )
         end
         # other diagnostics: φ, L_eff, census
         phi = window_means(runs, :phi; rel = false); le = window_means(runs, :Leff; rel = false)
-        @printf(io, "  φ (systematic LD in the response): pre %.3f, 0..24 %.3f, 50..99 %.3f; L_eff pre %.1f, 50..99 %.1f, 100..199 %.1f\n",
-                phi[(-200, -1)], phi[(0, 24)], phi[(50, 99)], le[(-200, -1)], le[(50, 99)], le[(100, 199)])
+        @printf(
+            io, "  φ (systematic LD in the response): pre %.3f, 0..24 %.3f, 50..99 %.3f; L_eff pre %.1f, 50..99 %.1f, 100..199 %.1f\n",
+            phi[(-200, -1)], phi[(0, 24)], phi[(50, 99)], le[(-200, -1)], le[(50, 99)], le[(100, 199)]
+        )
         for tc in (MOVE - 100, MOVE, MOVE + 100)
             cs = [c for x in runs for (g, c) in x.census if g == tc]
             isempty(cs) && continue
-            @printf(io, "  census t=%+d (n%d): seg loci %.0f, alleles/seg locus %.2f, var at ≥3-allele loci %.3f, at loci with ≥3 alleles ≥5%% %.3f, top allele share %.3f, folded var by freq %s\n",
-                    tc - MOVE, length(cs), mean(c.nseg_loci for c in cs), mean(c.alleles_per_seg for c in cs), mean(c.frac_multi for c in cs),
-                    mean(c.frac_3common for c in cs), mean(c.top1 for c in cs), join([@sprintf("%.2f", v) for v in mean(c.fold for c in cs)], "/"))
+            @printf(
+                io, "  census t=%+d (n%d): seg loci %.0f, alleles/seg locus %.2f, var at ≥3-allele loci %.3f, at loci with ≥3 alleles ≥5%% %.3f, top allele share %.3f, folded var by freq %s\n",
+                tc - MOVE, length(cs), mean(c.nseg_loci for c in cs), mean(c.alleles_per_seg for c in cs), mean(c.frac_multi for c in cs),
+                mean(c.frac_3common for c in cs), mean(c.top1 for c in cs), join([@sprintf("%.2f", v) for v in mean(c.fold for c in cs)], "/")
+            )
         end
     end
+    return
 end
 
 # ---------------------------------------------------------------------------------------
@@ -484,7 +512,7 @@ function driven_partition(p, x; ld = :none)
         QTLSim.spectrum_select(sp, λ, S)
         r1, r2 = QTLSim._ld_factors(sp, g)
         cc = g / (2sp.L); dg = 0.0
-        for i in 2:length(sp.p)-1
+        for i in 2:(length(sp.p) - 1)
             pi = sp.p[i]; pq = pi * (1 - pi)
             for j in eachindex(sp.a)
                 e = QTLSim.spectrum_seff(sp.a[j], pi, λ, S, cc, r1, r2)
@@ -499,7 +527,7 @@ function driven_partition(p, x; ld = :none)
         g2 = QTLSim.spectrum_vg(sp)
         out[:mut][k] = g2 - g1; out[:total][k] = g2 - g
     end
-    out
+    return out
 end
 
 function gd_driven(set, R; io = stdout)
@@ -510,7 +538,7 @@ function gd_driven(set, R; io = stdout)
         isempty(runs) && continue
         p = gd_params(r.id, "")
         for ld in (:none, :dynamic)
-            res = Dict(t => Dict{Symbol,Vector{Float64}}() for t in (50, 100, 200))
+            res = Dict(t => Dict{Symbol, Vector{Float64}}() for t in (50, 100, 200))
             for x in runs
                 d = driven_partition(p, x; ld)
                 T = terms(x)
@@ -518,14 +546,16 @@ function gd_driven(set, R; io = stdout)
                 g0k = mean(T.GA[max(1, k0 - 49):k0]); g0s = mean(d[:g][max(1, k0 - 49):k0])
                 for t in (50, 100, 200)
                     kt = findfirst(==(t), T.t); kt === nothing && continue
-                    rg = k0+1:kt-1
+                    rg = (k0 + 1):(kt - 1)
                     push!(get!(res[t], :sp_ratio, Float64[]), d[:g][kt] / g0s)
                     push!(get!(res[t], :k_ratio, Float64[]), T.GA[kt] / g0k)
                     for (s, v) in ((:sp_sel, d[:sel]), (:sp_barton, d[:barton]), (:sp_drift, d[:drift]), (:sp_mut, d[:mut]))
                         push!(get!(res[t], s, Float64[]), sum(v[rg]) / g0s)
                     end
-                    for (s, v) in ((:k_det, T.within .+ T.own2LD .+ T.nonlin), (:k_hitch, T.hitch),
-                                   (:k_noise, T.env .+ T.bern .+ T.repro), (:k_mut, T.mut))
+                    for (s, v) in (
+                            (:k_det, T.within .+ T.own2LD .+ T.nonlin), (:k_hitch, T.hitch),
+                            (:k_noise, T.env .+ T.bern .+ T.repro), (:k_mut, T.mut),
+                        )
                         push!(get!(res[t], s, Float64[]), sum(filter(isfinite, v[rg])) / g0k)
                     end
                 end
@@ -534,13 +564,16 @@ function gd_driven(set, R; io = stdout)
             for t in (50, 100, 200)
                 isempty(res[t]) && continue
                 m(s) = mean(res[t][s])
-                @printf(io, "  +%d n%d genic k %.3f / sp %.3f | sel k %+.3f sp %+.3f | hitch k %+.3f barton sp %+.3f | drift k %+.3f sp %+.3f | mut k %+.3f sp %+.3f;",
-                        t, length(res[t][:k_ratio]), m(:k_ratio), m(:sp_ratio), m(:k_det), m(:sp_sel), m(:k_hitch), m(:sp_barton),
-                        m(:k_noise), m(:sp_drift), m(:k_mut), m(:sp_mut))
+                @printf(
+                    io, "  +%d n%d genic k %.3f / sp %.3f | sel k %+.3f sp %+.3f | hitch k %+.3f barton sp %+.3f | drift k %+.3f sp %+.3f | mut k %+.3f sp %+.3f;",
+                    t, length(res[t][:k_ratio]), m(:k_ratio), m(:sp_ratio), m(:k_det), m(:sp_sel), m(:k_hitch), m(:sp_barton),
+                    m(:k_noise), m(:sp_drift), m(:k_mut), m(:sp_mut)
+                )
             end
             println(io)
         end
     end
+    return
 end
 
 # ---------------------------------------------------------------------------------------
@@ -577,7 +610,7 @@ function transient_c!(tr::Transient, sp, b, n, V, S; sel = false)
         c += sp.ω[k] * b * (2tr.R[k] + b * tr.Q[k])
         tr.R[k] = λc * (tr.R[k] + b * tr.Q[k])
     end
-    max(c, 0.0)
+    return max(c, 0.0)
 end
 
 """
@@ -614,7 +647,7 @@ function driven_linked(p, x; mode = :barton, ld = :none)
         end
         QTLSim.spectrum_mutate!(sp, c[:N][k])
     end
-    out
+    return out
 end
 
 const LINK_MODES = (:none, :barton, :transient_sel, :transient)
@@ -631,14 +664,14 @@ function gd_linked(set, R; io = stdout, ts = (50, 100, 200), ld = :none)
         for x in runs
             T = terms(x)
             k0 = findfirst(==(-1), T.t)
-            gk = mean(T.GA[k0-49:k0])
+            gk = mean(T.GA[(k0 - 49):k0])
             sims = Dict(m => driven_linked(p, x; mode = m, ld) for m in LINK_MODES)
             for t in ts
                 kt = findfirst(==(t), T.t); kt === nothing && continue
                 push!(acc[(:kernel, t)], T.GA[kt] / gk)
                 for m in LINK_MODES
                     s = sims[m]
-                    push!(acc[(m, t)], s[kt] / mean(s[k0-49:k0]))
+                    push!(acc[(m, t)], s[kt] / mean(s[(k0 - 49):k0]))
                 end
             end
         end
@@ -662,7 +695,7 @@ function gd_linked(set, R; io = stdout, ts = (50, 100, 200), ld = :none)
         end
         println(io)
     end
-    allres
+    return allres
 end
 
 if abspath(PROGRAM_FILE) == @__FILE__

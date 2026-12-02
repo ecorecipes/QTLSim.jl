@@ -47,15 +47,17 @@ end
 # a symmetric square root of a positive semidefinite matrix, which may be singular
 function psd_sqrt(A::AbstractMatrix)
     F = eigen(Symmetric(Matrix{Float64}(A)))
-    F.vectors * (sqrt.(max.(F.values, 0.0)) .* F.vectors')
+    return F.vectors * (sqrt.(max.(F.values, 0.0)) .* F.vectors')
 end
 
 function TraitState(p::Params, N::Integer)
     n = p.NoTraits
     Mper = mutational_covariance(p) ./ (p.Ploidy * p.NoQTL * p.MutationRatePerGamete)
-    TraitState(n, zeros(n, N), zeros(n, N), zeros(n, N), zeros(n, N), zeros(n),
-               inv(Symmetric(selection_shape(p))) |> Matrix, psd_sqrt(Mper), move_direction(p),
-               zeros(n), zeros(n), zeros(n), zeros(n), psd_sqrt(move_noise_covariance(p)), fluct_direction(p))
+    return TraitState(
+        n, zeros(n, N), zeros(n, N), zeros(n, N), zeros(n, N), zeros(n),
+        inv(Symmetric(selection_shape(p))) |> Matrix, psd_sqrt(Mper), move_direction(p),
+        zeros(n), zeros(n), zeros(n), zeros(n), psd_sqrt(move_noise_covariance(p)), fluct_direction(p)
+    )
 end
 
 """
@@ -112,7 +114,7 @@ mutable struct World
     p::Params
     gen::Int
     pool::BlockPool
-    chr::Array{Int32,3}     # parents: block ids, (nb, Ploidy, PopSize)
+    chr::Array{Int32, 3}     # parents: block ids, (nb, Ploidy, PopSize)
     env::Vector{Float64}
     genotype::Vector{Float64}
     phenotype::Vector{Float64}
@@ -121,7 +123,7 @@ mutable struct World
     nsurv::Int
     θ::Float64
     ω::Float64
-    schr::Array{Int32,3}    # offspring: block ids
+    schr::Array{Int32, 3}    # offspring: block ids
     senv::Vector{Float64}
     extinct::Bool
     N::Int
@@ -132,15 +134,17 @@ mutable struct World
     weighted::Bool       # the survivors mate in proportion to their fitness (Selection = :fecundity)
     wsum::Float64        # then: the sum of their fitnesses, ΣW
     cumw::Vector{Float64}   # and the cumulative sums of the fitnesses of 1:N
-    traits::Union{Nothing,TraitState}   # NoTraits > 1: the traits (genotype etc. then hold trait 1)
-    anc::Union{Nothing,Ancestry{World}} # the pedigree being recorded (record_pedigree!), or nothing
+    traits::Union{Nothing, TraitState}   # NoTraits > 1: the traits (genotype etc. then hold trait 1)
+    anc::Union{Nothing, Ancestry{World}} # the pedigree being recorded (record_pedigree!), or nothing
     plastic::Float64     # the plastic part (b/B)·θ_{t−τ} of every phenotype, once select has expressed it (Plasticity ≠ 0)
     cues::Vector{Float64}   # the optima of the last CueLag + 1 generations, the latest first (a reaction norm's cue)
     cuegen::Int          # the generation whose optimum was last entered in `cues`
 end
 
-function World(p::Params; blocksize::Integer = default_blocksize(p.NoQTL),
-               pool::Union{BlockPool,Nothing} = nothing)
+function World(
+        p::Params; blocksize::Integer = default_blocksize(p.NoQTL),
+        pool::Union{BlockPool, Nothing} = nothing
+    )
     checkparams(p)
     N, L, P = p.PopSize, p.NoQTL, p.Ploidy
     if pool === nothing
@@ -151,19 +155,21 @@ function World(p::Params; blocksize::Integer = default_blocksize(p.NoQTL),
     end
     nb, n = pool.nb, pool.n
     # every slot of both buffers starts on one block of zeros per block position
-    chr = Array{Int32,3}(undef, nb, P, N)
+    chr = Array{Int32, 3}(undef, nb, P, N)
     for k in 1:nb
         id = newblock!(pool)
-        fill!(view(pool.vals, blockoffset(pool, id) .+ (1:n*blocklen(pool, k))), 0.0)
+        fill!(view(pool.vals, blockoffset(pool, id) .+ (1:(n * blocklen(pool, k)))), 0.0)
         fill!(view(pool.sums, (Int(id) - 1) * n .+ (1:n)), 0.0)
         pool.refs[id] = Int32(2 * P * N)
         chr[k, :, :] .= id
     end
-    World(p, 0, pool, chr, zeros(N),
-          zeros(N), zeros(N), zeros(N),
-          sizehint!(Int[], N), 0, 0.0, initFitSD(p),
-          copy(chr), zeros(N), false, N, N, 0.0, 0.0, sizehint!(Int[], 16), false, 0.0, zeros(N),
-          p.NoTraits == 1 ? nothing : TraitState(p, N), nothing, 0.0, sizehint!(Float64[], p.CueLag + 1), -1)
+    return World(
+        p, 0, pool, chr, zeros(N),
+        zeros(N), zeros(N), zeros(N),
+        sizehint!(Int[], N), 0, 0.0, initFitSD(p),
+        copy(chr), zeros(N), false, N, N, 0.0, 0.0, sizehint!(Int[], 16), false, 0.0, zeros(N),
+        p.NoTraits == 1 ? nothing : TraitState(p, N), nothing, 0.0, sizehint!(Float64[], p.CueLag + 1), -1
+    )
 end
 
 """
@@ -183,7 +189,7 @@ function shared_copy(w::World)
         dst[i] = retain!(w.pool, src[i])
         release!(w.pool, old)
     end
-    v
+    return v
 end
 
 """
@@ -199,13 +205,15 @@ function genomes(w::World; offspring::Bool = false)
     pool, chr = w.pool, offspring ? w.schr : w.chr
     n = offspring ? w.Noff : w.N
     nt = pool.n
-    G = nt == 1 ? Array{Float64,3}(undef, pool.L, size(chr, 2), n) :
-                  Array{Float64,4}(undef, nt, pool.L, size(chr, 2), n)
+    G = nt == 1 ? Array{Float64, 3}(undef, pool.L, size(chr, 2), n) :
+        Array{Float64, 4}(undef, nt, pool.L, size(chr, 2), n)
     @inbounds for i in 1:n, c in axes(chr, 2), k in 1:pool.nb
-        copyto!(G, nt * ((k - 1) * pool.B + pool.L * ((c - 1) + size(chr, 2) * (i - 1))) + 1,
-                pool.vals, blockoffset(pool, chr[k, c, i]) + 1, nt * blocklen(pool, k))
+        copyto!(
+            G, nt * ((k - 1) * pool.B + pool.L * ((c - 1) + size(chr, 2) * (i - 1))) + 1,
+            pool.vals, blockoffset(pool, chr[k, c, i]) + 1, nt * blocklen(pool, k)
+        )
     end
-    G
+    return G
 end
 
 """
@@ -216,7 +224,7 @@ the current population (with `offspring = true`, of the offspring buffer); `n` m
 most `PopSize`. It changes neither `N` nor the genotypes: call [`develop!`](@ref) to
 bring the genotypes and phenotypes up to date.
 """
-function setgenomes!(w::World, G::AbstractArray{<:Real,3}; offspring::Bool = false)
+function setgenomes!(w::World, G::AbstractArray{<:Real, 3}; offspring::Bool = false)
     pool, chr = w.pool, offspring ? w.schr : w.chr
     pool.n == 1 || throw(ArgumentError("genomes of $(pool.n) traits are an (n, NoQTL, Ploidy, N) array"))
     size(G, 1) == pool.L && size(G, 2) == size(chr, 2) && size(G, 3) <= size(chr, 3) ||
@@ -224,22 +232,22 @@ function setgenomes!(w::World, G::AbstractArray{<:Real,3}; offspring::Bool = fal
     for i in axes(G, 3), c in axes(G, 2)
         setchromosome!(w.pool, chr, c, i, view(G, :, c, i))
     end
-    w
+    return w
 end
 
-function setgenomes!(w::World, G::AbstractArray{<:Real,4}; offspring::Bool = false)
+function setgenomes!(w::World, G::AbstractArray{<:Real, 4}; offspring::Bool = false)
     pool, chr = w.pool, offspring ? w.schr : w.chr
     size(G, 1) == pool.n && size(G, 2) == pool.L && size(G, 3) == size(chr, 2) && size(G, 4) <= size(chr, 3) ||
         throw(ArgumentError("genomes of size $(size(G)) for $(pool.n) traits, $(pool.L) loci, ploidy $(size(chr, 2)) and at most $(size(chr, 3)) individuals"))
     for i in axes(G, 4), c in axes(G, 3)
         setchromosome!(w.pool, chr, c, i, view(G, :, :, c, i))
     end
-    w
+    return w
 end
 
 # Write the values `x` (length L, or n×L for n traits) into chromosome `c` of individual
 # `i` of `chr`, as new blocks.
-function setchromosome!(pool::BlockPool, chr::Array{Int32,3}, c, i, x::AbstractArray)
+function setchromosome!(pool::BlockPool, chr::Array{Int32, 3}, c, i, x::AbstractArray)
     n = pool.n
     for k in 1:pool.nb
         id = newblock!(pool)
@@ -250,6 +258,7 @@ function setchromosome!(pool::BlockPool, chr::Array{Int32,3}, c, i, x::AbstractA
         blocksum!(pool, id, blocklen(pool, k))
         setslot!(pool, chr, k, c, i, id)
     end
+    return
 end
 
 "The loci and ploidy of a `World`'s genomes (and the traits, when there are several)."
@@ -286,7 +295,7 @@ function exchange_genomes!(w::World, i::Integer, v::World, j::Integer)
         end
     end
     (w.anc === nothing && v.anc === nothing) || exchange_ancestry!(w, i, v, j)
-    nothing
+    return nothing
 end
 
 # the (NoQTL, Ploidy) genome of one parent
@@ -294,10 +303,12 @@ function genomes_of(w::World, i::Integer)
     pool = w.pool
     g = Matrix{Float64}(undef, pool.L, size(w.chr, 2))
     for c in axes(w.chr, 2), k in 1:pool.nb
-        copyto!(g, (c - 1) * pool.L + (k - 1) * pool.B + 1,
-                pool.vals, blockoffset(pool, w.chr[k, c, i]) + 1, blocklen(pool, k))
+        copyto!(
+            g, (c - 1) * pool.L + (k - 1) * pool.B + 1,
+            pool.vals, blockoffset(pool, w.chr[k, c, i]) + 1, blocklen(pool, k)
+        )
     end
-    g
+    return g
 end
 
 """
@@ -310,7 +321,7 @@ number of live blocks. For tests.
 function check_blocks(ws::World...)
     pool = first(ws).pool
     all(w -> w.pool === pool, ws) || throw(ArgumentError("the Worlds do not share one pool"))
-    check_blocks(pool, Iterators.flatten((w.chr, w.schr) for w in ws)...)
+    return check_blocks(pool, Iterators.flatten((w.chr, w.schr) for w in ws)...)
 end
 
 # --- environment ---------------------------------------------------------
@@ -337,7 +348,7 @@ function init_env!(w::World, rng)
     @inbounds for i in 1:w.N
         w.env[i] = esd * randn(rng)
     end
-    w
+    return w
 end
 
 # --- operators (morphisms K → K) ----------------------------------------
@@ -364,14 +375,14 @@ function develop_one!(w::World)
     m = nb * P
     @inbounds for i in 1:w.N
         g = 0.0
-        for t in m*(i-1)+1:m*i       # chromosome by chromosome, block by block
+        for t in (m * (i - 1) + 1):(m * i)       # chromosome by chromosome, block by block
             g += sums[chr[t]]
         end
         w.genotype[i] = g
         w.phenotype[i] = g + w.env[i]
     end
     w.plastic = 0.0          # the reaction norm, if any, is expressed in select
-    w
+    return w
 end
 
 """
@@ -401,7 +412,7 @@ scale (`−1/ln ρ` generations) of the fluctuations separately.
 function moveoptimum!(w::World, rng = nothing)
     p = w.p
     (p.MoveFitnessSDGen != -1 && w.gen >= p.MoveFitnessSDGen) || return w
-    w.traits === nothing ? moveoptimum_one!(w, rng) : moveoptimum_traits!(w, rng)
+    return w.traits === nothing ? moveoptimum_one!(w, rng) : moveoptimum_traits!(w, rng)
 end
 
 # moveoptimum! of the one-trait model, from the move's first generation on
@@ -426,7 +437,7 @@ function moveoptimum_one!(w::World, rng)
     else # :continuous
         w.θ += p.MoveFitnessSD
     end
-    w
+    return w
 end
 
 """
@@ -470,7 +481,7 @@ phenotypes include it, and the cost of plasticity multiplies every fitness by
 `QTLSim.select_norm!`.
 """
 select!(w::World, rng) = w.traits === nothing ? select_one!(w, rng) :
-                         w.p.ReactionNorm ? select_norm!(w, rng) : select_traits!(w, rng)
+    w.p.ReactionNorm ? select_norm!(w, rng) : select_traits!(w, rng)
 
 # select! of the one-trait model: move the optimum, QTSim's fitness, the survivors
 function select_one!(w::World, rng)
@@ -487,7 +498,7 @@ function select_one!(w::World, rng)
         end
     end
     p.Plasticity == 0 || p.Drift || plasticity_cost!(w)
-    survive!(w, rng)
+    return survive!(w, rng)
 end
 
 # select! of several traits: move the optimum vector, the Gaussian fitness in n dimensions
@@ -496,7 +507,7 @@ function select_traits!(w::World, rng)
     p = w.p
     (p.MoveFitnessSDGen != -1 && w.gen >= p.MoveFitnessSDGen) && moveoptimum_traits!(w, rng)
     fitness_traits!(w)
-    survive!(w, rng)
+    return survive!(w, rng)
 end
 
 # the survivors of viability selection (QTSim SetSurviving), or under fecundity selection
@@ -515,7 +526,7 @@ function survive!(w::World, rng)
     if (p.Ploidy == 1 && w.nsurv == 0) || (p.Ploidy == 2 && w.nsurv < 2)
         w.extinct = true
     end
-    w
+    return w
 end
 
 # Fecundity selection: all of 1:N survive, with their fitnesses as mating weights.
@@ -532,14 +543,14 @@ function weigh!(w::World)
     end
     w.wsum, w.weighted = s, true
     npos < w.p.Ploidy && (w.extinct = true)
-    w
+    return w
 end
 
 # A parent drawn with probability W_i/ΣW: the first i with cumw[i] > u, u ~ U(0, ΣW), so
 # that an individual of fitness 0 is never drawn.
 @inline function weighted_parent(w::World, rng)
     u = rand(rng) * w.wsum
-    min(searchsortedlast(view(w.cumw, 1:w.N), u) + 1, w.N)
+    return min(searchsortedlast(view(w.cumw, 1:w.N), u) + 1, w.N)
 end
 
 # A parent other than `p1`, drawn with probability W_i/Σ_{j≠p1} W_j, by a scan of the
@@ -558,7 +569,7 @@ function weighted_parent_except(w::World, rng, p1::Int)
         acc += w.fitness[i]; last = i
         acc > u && return i
     end
-    last
+    return last
 end
 
 """
@@ -577,7 +588,7 @@ This is the gamete on dense arrays of alleles. The kernel ([`reproduce!`](@ref))
 gametes from shared blocks, with the same random draws in the same order, so it copies the
 same alleles.
 """
-function gamete!(dest, chrA, chrB, rng, recombMean, L, allpoints::Bool=false, pts::Vector{Int}=Int[])
+function gamete!(dest, chrA, chrB, rng, recombMean, L, allpoints::Bool = false, pts::Vector{Int} = Int[])
     npts = rand(rng, Poisson(recombMean))
     if npts == 0 || npts >= L
         copyto!(dest, rand(rng, Bool) ? chrA : chrB)
@@ -585,7 +596,7 @@ function gamete!(dest, chrA, chrB, rng, recombMean, L, allpoints::Bool=false, pt
     end
     empty!(pts)                        # scratch for the crossover points, reused by reproduce!
     while length(pts) < npts
-        c = rand(rng, 0:L-2)
+        c = rand(rng, 0:(L - 2))
         c in pts || push!(pts, c)
     end
     cp, other = rand(rng, Bool) ? (chrA, chrB) : (chrB, chrA)
@@ -605,7 +616,7 @@ function gamete!(dest, chrA, chrB, rng, recombMean, L, allpoints::Bool=false, pt
         cp, other = other, cp
     end
     copyto!(dest, lo, cp, lo, L - lo + 1)
-    dest
+    return dest
 end
 
 # The kernel's gamete: `gamete!` on block ids. Writes chromosome `c` of offspring `j` (a
@@ -613,8 +624,10 @@ end
 # random draws of `gamete!`, in its order, so that the alleles are those `gamete!` would
 # copy. Blocks wholly on one side of every switch are shared; a block with a switch inside
 # it is built from the two strands, unless both strands hold the same block there.
-function gamete_blocks!(w::World, c::Int, j::Int, par::Int, rng, recombMean::Float64,
-                        allpoints::Bool)
+function gamete_blocks!(
+        w::World, c::Int, j::Int, par::Int, rng, recombMean::Float64,
+        allpoints::Bool
+    )
     pool, chr, schr, pts = w.pool, w.chr, w.schr, w.pts
     L, B, nb, n = pool.L, pool.B, pool.nb, pool.n
     P = size(chr, 2)
@@ -635,7 +648,7 @@ function gamete_blocks!(w::World, c::Int, j::Int, par::Int, rng, recombMean::Flo
     end
     empty!(pts)
     while length(pts) < npts
-        x = rand(rng, 0:L-2)
+        x = rand(rng, 0:(L - 2))
         x in pts || push!(pts, x)
     end
     pb, po = rand(rng, Bool) ? (pb1, pb2) : (pb2, pb1)   # the current strand and the other
@@ -667,12 +680,16 @@ function gamete_blocks!(w::World, c::Int, j::Int, par::Int, rng, recombMean::Flo
                 l = lo
                 while ip <= npts && pts[ip] + 1 < hi
                     e = pts[ip] + 1
-                    copyto!(pool.vals, o + (l - lo) * n + 1, pool.vals,
-                            blockoffset(pool, chr[pb + k]) + (l - lo) * n + 1, (e - l + 1) * n)
+                    copyto!(
+                        pool.vals, o + (l - lo) * n + 1, pool.vals,
+                        blockoffset(pool, chr[pb + k]) + (l - lo) * n + 1, (e - l + 1) * n
+                    )
                     l = e + 1; pb, po = po, pb; ip += 1
                 end
-                copyto!(pool.vals, o + (l - lo) * n + 1, pool.vals,
-                        blockoffset(pool, chr[pb + k]) + (l - lo) * n + 1, (hi - l + 1) * n)
+                copyto!(
+                    pool.vals, o + (l - lo) * n + 1, pool.vals,
+                    blockoffset(pool, chr[pb + k]) + (l - lo) * n + 1, (hi - l + 1) * n
+                )
                 blocksum!(pool, id, hi - lo + 1)
                 setslot!(pool, schr, db + k, id)
             end
@@ -683,7 +700,7 @@ function gamete_blocks!(w::World, c::Int, j::Int, par::Int, rng, recombMean::Flo
             pb, po = po, pb; ip += 1
         end
     end
-    nothing
+    return nothing
 end
 
 """
@@ -708,7 +725,7 @@ function noffspring(w::World, rng)
     p.Demography === :fixed && return p.PopSize
     R, K = p.GrowthRate, p.PopSize
     n = w.weighted ? w.wsum : w.nsurv
-    min(K, rand(rng, Poisson(R * n / (1 + (R - 1) * n / K))))
+    return min(K, rand(rng, Poisson(R * n / (1 + (R - 1) * n / K))))
 end
 
 """
@@ -758,7 +775,7 @@ function reproduce!(w::World, rng)
             newenv!(w, j, esd, rng)
         end
     end
-    w
+    return w
 end
 
 # the environmental deviation(s) of offspring j: N(0, V_E), for each trait when there are several
@@ -771,7 +788,7 @@ end
             t.SE[r, j] = esd * randn(rng)
         end
     end
-    nothing
+    return nothing
 end
 
 # reproduce! after fecundity selection: parents drawn in proportion to their fitness
@@ -802,7 +819,7 @@ function reproduce_weighted!(w::World, rng, n, esd, allpts)
         end
         newenv!(w, j, esd, rng)
     end
-    w
+    return w
 end
 
 """
@@ -828,14 +845,17 @@ function mutate_one!(w::World, rng)
     pool, schr = w.pool, w.schr
     B = pool.B
     anc = w.anc
-    recm = anc !== nothing && anc.ped.mutations
+    anc_mut = (anc !== nothing && anc.ped.mutations) ? anc : nothing
     @inbounds for j in 1:w.Noff
         for c in 1:p.Ploidy
             no = rand(rng, Poisson(λ))
             for _ in 1:no
                 pos = rand(rng, 1:L)
                 x = mutsd * randn(rng)
-                recm && (mutation!(anc, c, j, pos); push!(anc.ped.mut_effect, x))
+                if anc_mut !== nothing
+                    mutation!(anc_mut, c, j, pos)
+                    push!(anc_mut.ped.mut_effect, x)
+                end
                 k = (pos - 1) ÷ B + 1
                 len = blocklen(pool, k)
                 id = schr[k, c, j]
@@ -849,7 +869,7 @@ function mutate_one!(w::World, rng)
             end
         end
     end
-    w
+    return w
 end
 
 """
@@ -866,7 +886,7 @@ function swapbuffers!(w::World)
     t === nothing || ((t.E, t.SE) = (t.SE, t.E))
     w.N = w.Noff
     w.anc === nothing || swap_ancestry!(w)
-    w
+    return w
 end
 
 """
@@ -877,7 +897,7 @@ Change the fitness width to `ChangeFitnessSD` at the end of generation
 """
 function rescale!(w::World)
     w.gen == w.p.ChangeFitnessGen && (w.ω = w.p.ChangeFitnessSD)
-    w
+    return w
 end
 
 """
@@ -888,20 +908,26 @@ with `demes`, a vector of `World`s, also the deme of each row.
 """
 function records(; demes = nothing, traits::Integer = 1)
     rec = demes === nothing ?
-        (gen = Int[], pheno_mean = Float64[], pheno_var = Float64[], geno_var = Float64[],
-         nsurv = Int[], theta = Float64[], omega = Float64[], mean_fitness = Float64[],
-         sel_diff = Float64[], popsize = Int[]) :
-        (gen = Int[], deme = Int[], pheno_mean = Float64[], pheno_var = Float64[],
-         geno_var = Float64[], nsurv = Int[], theta = Float64[], omega = Float64[],
-         mean_fitness = Float64[], sel_diff = Float64[], popsize = Int[],
-         demeof = IdDict{World,Int}(w => i for (i, w) in enumerate(demes)))
-    traits == 1 ? rec : merge(rec, trait_records())
+        (
+            gen = Int[], pheno_mean = Float64[], pheno_var = Float64[], geno_var = Float64[],
+            nsurv = Int[], theta = Float64[], omega = Float64[], mean_fitness = Float64[],
+            sel_diff = Float64[], popsize = Int[],
+        ) :
+        (
+            gen = Int[], deme = Int[], pheno_mean = Float64[], pheno_var = Float64[],
+            geno_var = Float64[], nsurv = Int[], theta = Float64[], omega = Float64[],
+            mean_fitness = Float64[], sel_diff = Float64[], popsize = Int[],
+            demeof = IdDict{World, Int}(w => i for (i, w) in enumerate(demes)),
+        )
+    return traits == 1 ? rec : merge(rec, trait_records())
 end
 
 # the columns of a model of several traits: per-trait means, the G and P matrices, the
 # lag θ − z̄ and the selection differential vector, one vector or matrix per record
-trait_records() = (trait_mean = Vector{Float64}[], gmatrix = Matrix{Float64}[], pmatrix = Matrix{Float64}[],
-                   trait_lag = Vector{Float64}[], trait_sel_diff = Vector{Float64}[])
+trait_records() = (
+    trait_mean = Vector{Float64}[], gmatrix = Matrix{Float64}[], pmatrix = Matrix{Float64}[],
+    trait_lag = Vector{Float64}[], trait_sel_diff = Vector{Float64}[],
+)
 
 """
     record!(rec, w)
@@ -922,11 +948,15 @@ function record!(rec, w::World)
     push!(rec.pheno_var, var(z)); push!(rec.geno_var, var(view(w.genotype, 1:w.N)))
     push!(rec.nsurv, w.nsurv); push!(rec.theta, w.θ); push!(rec.omega, w.ω)
     push!(rec.mean_fitness, mean(view(w.fitness, 1:w.N)))
-    push!(rec.sel_diff, (w.weighted ? sum(w.fitness[i] * z[i] for i in 1:w.N) / w.wsum :
-                         mean(w.phenotype[i] for i in w.survivors)) - mean(z))
+    push!(
+        rec.sel_diff, (
+            w.weighted ? sum(w.fitness[i] * z[i] for i in 1:w.N) / w.wsum :
+                mean(w.phenotype[i] for i in w.survivors)
+        ) - mean(z)
+    )
     push!(rec.popsize, w.N)
     w.traits === nothing || record_traits!(rec, w)
-    w
+    return w
 end
 
 """
@@ -950,7 +980,7 @@ function generation!(w::World, rng; rec = nothing)
     mutate!(w, rng)
     swapbuffers!(w)
     w.gen += 1
-    w
+    return w
 end
 
 # --- driver --------------------------------------------------------------
@@ -969,16 +999,16 @@ deviations, from its generation `w.gen` to `NoGenerations − 1`, without drawin
 founders' environments again: for a `World` from [`equilibrium_world`](@ref), which
 starts at a later generation of the protocol.
 """
-function run!(w::World, rng; record::Bool=true, resume::Bool=false)
+function run!(w::World, rng; record::Bool = true, resume::Bool = false)
     p = w.p
     resume || init_env!(w, rng)
     rec = records(; traits = p.NoTraits)
-    for it in (resume ? w.gen : 0):p.NoGenerations-1
+    for it in (resume ? w.gen : 0):(p.NoGenerations - 1)
         w.gen = it
         generation!(w, rng; rec = record ? rec : nothing)
-        w.extinct && return (extinct=true, extinct_gen=it, rec...)
+        w.extinct && return (extinct = true, extinct_gen = it, rec...)
     end
-    (extinct=false, extinct_gen=-1, rec...)
+    return (extinct = false, extinct_gen = -1, rec...)
 end
 
 """
@@ -1000,9 +1030,11 @@ The same seed gives the same run with the same versions of Julia and Distributio
 the streams of `rand(rng, 1:n)` and of the Poisson sampler are not guaranteed across
 their releases.
 """
-function simulate(p::Params; seed=nothing, rng::Union{Nothing,AbstractRNG}=nothing,
-                  init::Symbol=:zero, burnin::Union{Nothing,Integer}=nothing,
-                  at::Integer=first_event(p), target=:genic, spectrum=nothing)
+function simulate(
+        p::Params; seed = nothing, rng::Union{Nothing, AbstractRNG} = nothing,
+        init::Symbol = :zero, burnin::Union{Nothing, Integer} = nothing,
+        at::Integer = first_event(p), target = :genic, spectrum = nothing
+    )
     eff_seed = if seed !== nothing
         seed
     elseif rng !== nothing
@@ -1018,5 +1050,5 @@ function simulate(p::Params; seed=nothing, rng::Union{Nothing,AbstractRNG}=nothi
     sim_rng = MersenneTwister(eff_seed)
     w = equilibrium_world(p, sim_rng; burnin, at, target, spectrum = spectrum === nothing ? stationary_spectrum(p) : spectrum)
     start = w.gen
-    merge(run!(w, sim_rng; resume = true), (; seed = eff_seed, start))
+    return merge(run!(w, sim_rng; resume = true), (; seed = eff_seed, start))
 end

@@ -3,7 +3,7 @@
 const _PARAMS_FIELDS = fieldnames(Params)
 
 function _normalize_params_updates(p::Params, θ::NamedTuple)
-    kw = Dict{Symbol,Any}()
+    kw = Dict{Symbol, Any}()
     vs_val = nothing
     for (k, v) in pairs(θ)
         if k === :p
@@ -90,8 +90,10 @@ function EcologicalInterfaces.apply_action(w::World, action::NamedTuple)
 end
 EcologicalInterfaces.apply_action(w::World, action) = action(w)
 
-function EcologicalInterfaces.simulate(w::World; rng::Union{Nothing,AbstractRNG}=nothing,
-                                       seed=nothing, kwargs...)
+function EcologicalInterfaces.simulate(
+        w::World; rng::Union{Nothing, AbstractRNG} = nothing,
+        seed = nothing, kwargs...
+    )
     sim_rng = if seed !== nothing
         MersenneTwister(seed)
     elseif rng !== nothing
@@ -109,19 +111,23 @@ end
 
 function EcologicalInterfaces.outcome(w::World)
     if w.extinct || w.N <= 0
-        return (final_N = 0.0,
-                mean_trait = 0.0,
-                Vg = 0.0,
-                extinct = 1.0,
-                survival_generations = Float64(w.gen))
+        return (
+            final_N = 0.0,
+            mean_trait = 0.0,
+            Vg = 0.0,
+            extinct = 1.0,
+            survival_generations = Float64(w.gen),
+        )
     end
     z = view(w.phenotype, 1:w.N)
     g = view(w.genotype, 1:w.N)
-    return (final_N = Float64(w.N),
-            mean_trait = _finite_or_zero(mean(z)),
-            Vg = w.N >= 2 ? _finite_or_zero(var(g)) : 0.0,
-            extinct = 0.0,
-            survival_generations = Float64(w.gen))
+    return (
+        final_N = Float64(w.N),
+        mean_trait = _finite_or_zero(mean(z)),
+        Vg = w.N >= 2 ? _finite_or_zero(var(g)) : 0.0,
+        extinct = 0.0,
+        survival_generations = Float64(w.gen),
+    )
 end
 
 EcologicalInterfaces.outcome(::Params, w::World) = EcologicalInterfaces.outcome(w)
@@ -129,15 +135,17 @@ EcologicalInterfaces.outcome(::Params, w::World) = EcologicalInterfaces.outcome(
 function EcologicalInterfaces.outcome(p::Params, res::NamedTuple)
     ext = Bool(res.extinct)
     final_N = ext ? 0.0 :
-              (isempty(res.popsize) ? Float64(p.PopSize) : Float64(res.popsize[end]))
+        (isempty(res.popsize) ? Float64(p.PopSize) : Float64(res.popsize[end]))
     mean_trait = isempty(res.pheno_mean) ? 0.0 : _finite_or_zero(res.pheno_mean[end])
     vg = isempty(res.geno_var) ? 0.0 : _finite_or_zero(res.geno_var[end])
     surv_gen = ext ? Float64(res.extinct_gen) : Float64(p.NoGenerations)
-    return (final_N = final_N,
-            mean_trait = mean_trait,
-            Vg = vg,
-            extinct = ext ? 1.0 : 0.0,
-            survival_generations = surv_gen)
+    return (
+        final_N = final_N,
+        mean_trait = mean_trait,
+        Vg = vg,
+        extinct = ext ? 1.0 : 0.0,
+        survival_generations = surv_gen,
+    )
 end
 
 function EcologicalInterfaces.outcome(w::World, res::NamedTuple)

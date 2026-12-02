@@ -47,7 +47,7 @@ struct TraitModel <: Model
     n::Int
     function TraitModel(n::Integer)
         n >= 2 || throw(ArgumentError("a TraitModel has at least two traits; one trait is OneTraitModel()"))
-        new(n)
+        return new(n)
     end
 end
 
@@ -92,16 +92,19 @@ Base.show(io::IO, ::ReactionNormModel) = print(io, "ReactionNormModel()")
 const PLASTICITY_FIELDS = (:Plasticity, :OptimumSlope, :CueLag, :PlasticityCostSD)
 
 # the fields of Params a step's image reads, in every model
-const STEP_FIELDS_SHARED = Dict{Symbol,Tuple}(
+const STEP_FIELDS_SHARED = Dict{Symbol, Tuple}(
     :develop => (),
-    :select => (:MoveType, :MoveFitnessSD, :MoveFitnessSDGen, :MoveNoiseSD, :MoveAutocorr,
-                :MoveAmplitude, :MovePeriod, :Drift, :Selection),
+    :select => (
+        :MoveType, :MoveFitnessSD, :MoveFitnessSDGen, :MoveNoiseSD, :MoveAutocorr,
+        :MoveAmplitude, :MovePeriod, :Drift, :Selection,
+    ),
     :reproduce => (:RecombPoissonMean, :CrossoverModel, :Demography, :GrowthRate),
     :record => (:Sample,),
     :rescale => (:ChangeFitnessGen, :ChangeFitnessSD),
     :mutate => (:MutationScalar, :MutationRatePerGamete),
     :swap => (),
-    :migrate => ())
+    :migrate => ()
+)
 
 """
     step_fields(model) -> Dict{Symbol,Tuple}
@@ -110,33 +113,45 @@ The fields of `Params` each step of the life cycle can override in `model` (see
 [`step_schema`](@ref)).
 """
 step_fields(::OneTraitModel) =
-    merge(STEP_FIELDS_SHARED, Dict{Symbol,Tuple}(:select => (STEP_FIELDS_SHARED[:select]..., :StandardisePhenotype,
-                                                              PLASTICITY_FIELDS...)))
+    merge(
+    STEP_FIELDS_SHARED, Dict{Symbol, Tuple}(
+        :select => (
+            STEP_FIELDS_SHARED[:select]..., :StandardisePhenotype,
+            PLASTICITY_FIELDS...,
+        )
+    )
+)
 step_fields(::ReactionNormModel) =
-    merge(STEP_FIELDS_SHARED, Dict{Symbol,Tuple}(
+    merge(
+    STEP_FIELDS_SHARED, Dict{Symbol, Tuple}(
         :select => (STEP_FIELDS_SHARED[:select]..., PLASTICITY_FIELDS...),
-        :mutate => (STEP_FIELDS_SHARED[:mutate]..., :MutCorr, :MutCov)))
+        :mutate => (STEP_FIELDS_SHARED[:mutate]..., :MutCorr, :MutCov)
+    )
+)
 step_fields(::TraitModel) =
-    merge(STEP_FIELDS_SHARED, Dict{Symbol,Tuple}(
+    merge(
+    STEP_FIELDS_SHARED, Dict{Symbol, Tuple}(
         :select => (STEP_FIELDS_SHARED[:select]..., :SelCorr, :MoveDirection, :MoveNoiseCov, :FluctDirection),
-        :mutate => (STEP_FIELDS_SHARED[:mutate]..., :MutCorr, :MutCov)))
+        :mutate => (STEP_FIELDS_SHARED[:mutate]..., :MutCorr, :MutCov)
+    )
+)
 
 # checkers of a step's own parameters (not fields of Params): each normalises a value or
 # throws an ArgumentError naming the parameter
 function check_real(k, v; positive = false)
     v isa Real && isfinite(v) || throw(ArgumentError("$k must be a finite number; got $v"))
     positive && v <= 0 && throw(ArgumentError("$k must be positive; got $v"))
-    Float64(v)
+    return Float64(v)
 end
 function check_vector(k, v, n)
     v isa AbstractVector{<:Real} && length(v) == n && all(isfinite, v) ||
         throw(ArgumentError("$k must be a vector of $n finite numbers, one per trait; got $v"))
-    Vector{Float64}(v)
+    return Vector{Float64}(v)
 end
 function check_pd(k, v, n)
     v isa AbstractMatrix{<:Real} && size(v) == (n, n) && issymmetric_approx(v) && mineigen(v) > 0 ||
         throw(ArgumentError("$k must be a symmetric positive definite $n×$n matrix; got $v"))
-    Matrix{Float64}((v + v') / 2)
+    return Matrix{Float64}((v + v') / 2)
 end
 check_rate(k, v) = v isa AbstractMatrix ? Matrix{Float64}(v) : check_real(k, v)
 
@@ -148,14 +163,18 @@ the function that checks and normalises its value: for one trait, `select`'s fix
 `ω` and fixed optimum `θ`, numbers; for `n` traits, `ω`, a vector `θ` of `n` and a fitness
 covariance matrix `Ω` (in place of `ω² S`); in both, `migrate`'s `rate`.
 """
-step_own_params(::OneTraitModel) = Dict{Symbol,NamedTuple}(
+step_own_params(::OneTraitModel) = Dict{Symbol, NamedTuple}(
     :select => (ω = v -> check_real(:ω, v; positive = true), θ = v -> check_real(:θ, v)),
-    :migrate => (rate = v -> check_rate(:rate, v),))
+    :migrate => (rate = v -> check_rate(:rate, v),)
+)
 step_own_params(::ReactionNormModel) = step_own_params(OneTraitModel())
-step_own_params(m::TraitModel) = Dict{Symbol,NamedTuple}(
-    :select => (ω = v -> check_real(:ω, v; positive = true), θ = v -> check_vector(:θ, v, m.n),
-                Ω = v -> check_pd(:Ω, v, m.n)),
-    :migrate => (rate = v -> check_rate(:rate, v),))
+step_own_params(m::TraitModel) = Dict{Symbol, NamedTuple}(
+    :select => (
+        ω = v -> check_real(:ω, v; positive = true), θ = v -> check_vector(:θ, v, m.n),
+        Ω = v -> check_pd(:Ω, v, m.n),
+    ),
+    :migrate => (rate = v -> check_rate(:rate, v),)
+)
 
 """
     step_schema(model) -> Dict{Symbol,Tuple}
@@ -169,12 +188,14 @@ number `θ` for several traits, a matrix `Ω` for one).
 """
 function step_schema(m::Model)
     f, o = step_fields(m), step_own_params(m)
-    Dict{Symbol,Tuple}(s => (keys(get(o, s, (;)))..., f[s]...) for s in keys(f))
+    return Dict{Symbol, Tuple}(s => (keys(get(o, s, (;)))..., f[s]...) for s in keys(f))
 end
 
 # the fields of Params that make up the optimum's move (a fixed θ replaces them)
-const MOVE_FIELDS = (:MoveType, :MoveFitnessSD, :MoveFitnessSDGen, :MoveNoiseSD, :MoveAutocorr,
-                     :MoveAmplitude, :MovePeriod, :MoveNoiseCov, :FluctDirection)
+const MOVE_FIELDS = (
+    :MoveType, :MoveFitnessSD, :MoveFitnessSDGen, :MoveNoiseSD, :MoveAutocorr,
+    :MoveAmplitude, :MovePeriod, :MoveNoiseCov, :FluctDirection,
+)
 
 """
     QTLSim.checkstep(model, name, params) -> NamedTuple
@@ -199,7 +220,9 @@ function checkstep(m::Model, name::Symbol, params::NamedTuple)
     haskey(params, :Ω) && any(k -> k in (:ω, :SelCorr), keys(params)) &&
         throw(ArgumentError("Ω is the whole fitness covariance; give it or ω and SelCorr to $name"))
     pf = NamedTuple(k => v for (k, v) in pairs(params) if k in fields)
-    q = isempty(pf) ? nothing :
-        checkparams(Params(Params(; InitFitnessSD = 1.0, ChangeFitnessSD = 1.0, model_fields(m)...); pf...))
-    NamedTuple(k => (haskey(own, k) ? own[k](v) : getfield(q, k)) for (k, v) in pairs(params))
+    if isempty(pf)
+        return NamedTuple(k => own[k](v) for (k, v) in pairs(params))
+    end
+    q = checkparams(Params(Params(; InitFitnessSD = 1.0, ChangeFitnessSD = 1.0, model_fields(m)...); pf...))
+    return NamedTuple(k => (haskey(own, k) ? own[k](v) : getfield(q, k)) for (k, v) in pairs(params))
 end

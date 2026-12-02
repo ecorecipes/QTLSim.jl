@@ -42,7 +42,7 @@ Extract an `N × M` (individuals × markers) numerical genotype matrix `Z` from 
 allelic values across chromosomes at each locus in `loci`) or from a
 [`DeleteriousLoadState`](@ref) (biallelic dosage `0/1/2`).
 """
-function marker_matrix(w::World; loci::AbstractVector{<:Integer}=1:w.p.NoQTL)
+function marker_matrix(w::World; loci::AbstractVector{<:Integer} = 1:w.p.NoQTL)
     w.p.NoTraits == 1 ||
         throw(ArgumentError("marker_matrix on World currently supports NoTraits == 1"))
     G = genomes(w)
@@ -90,10 +90,12 @@ Automatically uses the exact Woodbury dual identity
 ``Z^\\top (Z Z^\\top + \\lambda I_N)^{-1} (y - \\bar{y})`` when ``M > N`` for speed and
 numerical stability.
 """
-function fit_genomic_model(Z::AbstractMatrix{<:Real}, y::AbstractVector{<:Real};
-                           lambda::Union{Nothing,Real}=nothing,
-                           heritability::Union{Nothing,Real}=nothing, center::Bool=true,
-                           loci::AbstractVector{<:Integer}=collect(1:size(Z, 2)))
+function fit_genomic_model(
+        Z::AbstractMatrix{<:Real}, y::AbstractVector{<:Real};
+        lambda::Union{Nothing, Real} = nothing,
+        heritability::Union{Nothing, Real} = nothing, center::Bool = true,
+        loci::AbstractVector{<:Integer} = collect(1:size(Z, 2))
+    )
     N, M = size(Z)
     N >= 2 ||
         throw(ArgumentError("fit_genomic_model requires at least 2 individuals, got $N"))
@@ -156,15 +158,17 @@ function fit_genomic_model(Z::AbstractMatrix{<:Real}, y::AbstractVector{<:Real};
     return GenomicModel(ybar, u_hat, z_means, λ, Int.(collect(loci)), center, N)
 end
 
-function fit_genomic_model(w::World; loci::AbstractVector{<:Integer}=1:w.p.NoQTL,
-                           lambda::Union{Nothing,Real}=nothing,
-                           heritability::Union{Nothing,Real}=w.p.Heritability,
-                           center::Bool=true)
+function fit_genomic_model(
+        w::World; loci::AbstractVector{<:Integer} = 1:w.p.NoQTL,
+        lambda::Union{Nothing, Real} = nothing,
+        heritability::Union{Nothing, Real} = w.p.Heritability,
+        center::Bool = true
+    )
     Z = marker_matrix(w; loci)
     y = w.phenotype[1:w.N]
     eff_h2 = (lambda === nothing && heritability !== nothing && 0.0 < heritability < 1.0) ?
-             heritability : nothing
-    return fit_genomic_model(Z, y; lambda, heritability=eff_h2, center, loci)
+        heritability : nothing
+    return fit_genomic_model(Z, y; lambda, heritability = eff_h2, center, loci)
 end
 
 """
@@ -176,8 +180,10 @@ end
 Predict Genomic Estimated Breeding Values (GEBV) for individuals with marker matrix `Z`
 (`N × M`) or living adults of [`World`](@ref) `w`.
 """
-function predict_gebv(model::GenomicModel, Z::AbstractMatrix{<:Real};
-                      include_intercept::Bool=true)
+function predict_gebv(
+        model::GenomicModel, Z::AbstractMatrix{<:Real};
+        include_intercept::Bool = true
+    )
     N, M = size(Z)
     M == length(model.marker_effects) ||
         throw(DimensionMismatch("Z has $M markers, expected $(length(model.marker_effects))"))
@@ -202,8 +208,8 @@ function predict_gebv(model::GenomicModel, Z::AbstractMatrix{<:Real};
     return gebv
 end
 
-function predict_gebv(model::GenomicModel, w::World; include_intercept::Bool=true)
-    Z = marker_matrix(w; loci=model.loci)
+function predict_gebv(model::GenomicModel, w::World; include_intercept::Bool = true)
+    Z = marker_matrix(w; loci = model.loci)
     return predict_gebv(model, Z; include_intercept)
 end
 
@@ -248,19 +254,25 @@ from an RR-BLUP model fitted directly to `w` when `model` is omitted):
 Set `reproduce = true` to immediately run `reproduce!`, `mutate!`, `swapbuffers!`, and
 `develop!`. Returns `(; gebv, selected, accuracy, selection_differential, model)`.
 """
-function genomic_selection!(w::World, model::GenomicModel, rng::AbstractRNG=Xoshiro(1);
-                            mode::Symbol=:truncation, proportion::Real=0.25,
-                            n_selected::Union{Nothing,Integer}=nothing,
-                            direction::Symbol=:high, target::Union{Nothing,Real}=nothing,
-                            intensity::Real=1.0, width::Real=w.ω, reproduce::Bool=false)
+function genomic_selection!(
+        w::World, model::GenomicModel, rng::AbstractRNG = Xoshiro(1);
+        mode::Symbol = :truncation, proportion::Real = 0.25,
+        n_selected::Union{Nothing, Integer} = nothing,
+        direction::Symbol = :high, target::Union{Nothing, Real} = nothing,
+        intensity::Real = 1.0, width::Real = w.ω, reproduce::Bool = false
+    )
     mode in (:truncation, :weighted) ||
         throw(ArgumentError("mode must be :truncation or :weighted, got :$mode"))
     direction in (:high, :low, :stabilizing) ||
         throw(ArgumentError("direction must be :high, :low, or :stabilizing; got :$direction"))
     N = w.N
-    N >= w.p.Ploidy || (w.extinct=true;
-     return (; gebv=Float64[], selected=Int[], accuracy=NaN,
-             selection_differential=NaN, model))
+    N >= w.p.Ploidy || (
+        w.extinct = true;
+        return (;
+            gebv = Float64[], selected = Int[], accuracy = NaN,
+            selection_differential = NaN, model,
+        )
+    )
 
     gebv = predict_gebv(model, w)
     tbv = w.genotype[1:N]
@@ -284,7 +296,7 @@ function genomic_selection!(w::World, model::GenomicModel, rng::AbstractRNG=Xosh
                 throw(ArgumentError("proportion must lie in (0, 1], got $proportion"))
             clamp(round(Int, prop * N), w.p.Ploidy, N)
         end
-        ord = sortperm(scores; rev=true)
+        ord = sortperm(scores; rev = true)
         sel = sort!(ord[1:nsel])
         empty!(w.survivors)
         append!(w.survivors, sel)
@@ -322,7 +334,7 @@ function genomic_selection!(w::World, model::GenomicModel, rng::AbstractRNG=Xosh
         weigh!(w)
         sel = copy(w.survivors)
         sel_diff = w.wsum > 0.0 ?
-                   (sum(w.fitness[i] * tbv[i] for i in 1:N) / w.wsum - mean(tbv)) : 0.0
+            (sum(w.fitness[i] * tbv[i] for i in 1:N) / w.wsum - mean(tbv)) : 0.0
     end
 
     if reproduce && !w.extinct
@@ -335,14 +347,16 @@ function genomic_selection!(w::World, model::GenomicModel, rng::AbstractRNG=Xosh
         end
     end
 
-    return (; gebv, selected=sel, accuracy=acc, selection_differential=sel_diff, model)
+    return (; gebv, selected = sel, accuracy = acc, selection_differential = sel_diff, model)
 end
 
-function genomic_selection!(w::World, rng::AbstractRNG=Xoshiro(1);
-                            loci::AbstractVector{<:Integer}=1:w.p.NoQTL,
-                            lambda::Union{Nothing,Real}=nothing,
-                            heritability::Union{Nothing,Real}=w.p.Heritability,
-                            center::Bool=true, kwargs...)
+function genomic_selection!(
+        w::World, rng::AbstractRNG = Xoshiro(1);
+        loci::AbstractVector{<:Integer} = 1:w.p.NoQTL,
+        lambda::Union{Nothing, Real} = nothing,
+        heritability::Union{Nothing, Real} = w.p.Heritability,
+        center::Bool = true, kwargs...
+    )
     model = fit_genomic_model(w; loci, lambda, heritability, center)
     return genomic_selection!(w, model, rng; kwargs...)
 end

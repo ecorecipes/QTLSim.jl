@@ -16,8 +16,14 @@
 # 2026-11-19: `ne = :falconer`, `solver = :iteration` and `QTLSim.burnin_start_vg` below keep the effective size, the solver and
 # the starting variance this script was run with (the package's defaults are now `:breeders` and `:bisection`; NEWS.md), so that
 # it still reproduces its log.
-const DEVRAW = get(ENV, "RAWDIR", normpath(joinpath(@__DIR__, "..", "..", "wt-spectrum-diagnosis", "validate",
-                                                     "spectrum_diagnosis_raw")))
+const DEVRAW = get(
+    ENV, "RAWDIR", normpath(
+        joinpath(
+            @__DIR__, "..", "..", "wt-spectrum-diagnosis", "validate",
+            "spectrum_diagnosis_raw"
+        )
+    )
+)
 ENV["RAWDIR"] = DEVRAW
 include(joinpath(@__DIR__, "spectrum_diagnosis.jl"))
 using Distributions
@@ -40,7 +46,7 @@ function kernel_window(runs, field, x, lo, hi)
             lo <= g[k] - MOVE <= hi && isfinite(getfield(r, field)[k]) && push!(v, getfield(r, field)[k])
         end
     end
-    isempty(v) ? NaN : mean(v)
+    return isempty(v) ? NaN : mean(v)
 end
 
 function static(set)
@@ -80,20 +86,25 @@ function static(set)
     end
     println("\nmedian (range) of model/kernel at the move:")
     for name in [first.(VARIANTS); "ml"]
-        @printf("  %-12s V_G %.3f (%.3f–%.3f)  genic %.3f (%.3f–%.3f)  V_G/genic %.3f (%.3f–%.3f)\n", name,
-                median(vk[name]), extrema(vk[name])..., median(gk[name]), extrema(gk[name])...,
-                median(rk[name]), extrema(rk[name])...)
+        @printf(
+            "  %-12s V_G %.3f (%.3f–%.3f)  genic %.3f (%.3f–%.3f)  V_G/genic %.3f (%.3f–%.3f)\n", name,
+            median(vk[name]), extrema(vk[name])..., median(gk[name]), extrema(gk[name])...,
+            median(rk[name]), extrema(rk[name])...
+        )
     end
+    return
 end
 
 # the moments trajectory as the emulator runs it, with the genic variance and the LD
 function ld_traj(p; spectrum = (;), burnin = BURNIN)
     q = Params(p; Sample = 1, NoGenerations = burnin + HORIZON, MoveFitnessSDGen = burnin)
     gen = Float64[]; ld = Float64[]
-    rec = Dict{Symbol,Any}(:swap => nothing)
+    rec = Dict{Symbol, Any}(:swap => nothing)
     m = run_moments(q; VG = QTLSim.burnin_start_vg(p), erosion = true, loci = :spectrum, spectrum)
-    (; t = m.gen .- burnin, VG = m.geno_var, extinct = m.extinct, T = m.extinct ? m.extinct_gen - burnin + 1 : missing,
-     lag = m.theta .- m.pheno_mean)
+    return (;
+        t = m.gen .- burnin, VG = m.geno_var, extinct = m.extinct, T = m.extinct ? m.extinct_gen - burnin + 1 : missing,
+        lag = m.theta .- m.pheno_mean,
+    )
 end
 
 const TS = (0, 50, 100, 250, 500, 1000)
@@ -140,6 +151,7 @@ function move(set; variants = VARIANTS)
         end
         println()
     end
+    return
 end
 
 """
@@ -171,7 +183,7 @@ function driven_ld(p, x; spectrum = (;), t0 = MOVE - 300)
         j = findfirst(==(g + 1), x.xg)
         j === nothing || (G[j] = QTLSim.spectrum_vg(sp); Dv[j] = QTLSim.spectrum_ld(sp))
     end
-    G, Dv
+    return G, Dv
 end
 
 const DTS = (-10, 50, 100, 250, 500)
@@ -218,15 +230,18 @@ function driven(set; variants = VARIANTS, R = 4)
             println()
         end
     end
+    return
 end
 
 # k50 on the diagnosis's six k50 inputs: the kernel's (10 runs at ×0.25/0.35/0.5/0.7/1.0 of
 # the input's rate, the diagnosis's cache) against the emulator pipeline's with each variant
 function k50(; variants = VARIANTS)
     jobs = kernel_k50_runs(K50_IDS)
-    cache = Dict(String(split(l, ",")[1]) => split(l, ",")[2] == "true"
-                 for l in readlines(joinpath(HERE, "spectrum_diagnosis_k50_kernel.csv"))[2:end])
-    res = Dict{Tuple{String,Float64},Vector{Bool}}()
+    cache = Dict(
+        String(split(l, ",")[1]) => split(l, ",")[2] == "true"
+            for l in readlines(joinpath(HERE, "spectrum_diagnosis_k50_kernel.csv"))[2:end]
+    )
+    res = Dict{Tuple{String, Float64}, Vector{Bool}}()
     for j in jobs
         push!(get!(res, (j.id, j.m), Bool[]), cache[j.key])
     end
@@ -252,6 +267,7 @@ function k50(; variants = VARIANTS)
     for (name, _) in variants
         @printf("  %-12s geometric mean emulator/kernel k50 %.3f (mean log %.3f)\n", name, exp(mean(lr[name])), mean(lr[name]))
     end
+    return
 end
 
 if abspath(PROGRAM_FILE) == @__FILE__

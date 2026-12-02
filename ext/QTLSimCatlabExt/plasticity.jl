@@ -24,14 +24,16 @@ function norm_moments_select!(m::TraitMoments; θ = nothing)
         m.Wbar, m.W2bar, m.S, m.zs, m.Gs = 1.0, 1.0, zeros(2), copy(m.zbar), copy(m.G)
         m.sinv = zeros(2, 2)
     else
-        r = QTLSim.reaction_norm_response(m.G, ε; ω = m.ω, VE = m.VE, θ = m.θ[1], abar = m.zbar[1],
-                                          bbar = p.Plasticity + m.zbar[2], ωb = p.PlasticityCostSD)
+        r = QTLSim.reaction_norm_response(
+            m.G, ε; ω = m.ω, VE = m.VE, θ = m.θ[1], abar = m.zbar[1],
+            bbar = p.Plasticity + m.zbar[2], ωb = p.PlasticityCostSD
+        )
         m.Wbar, m.W2bar = FITNESS_PEAK * r.Wbar, FITNESS_PEAK^2 * r.W2bar
         m.zs, m.Gs, m.sinv = m.zbar + r.Δ, r.Gs, r.K
         # the differentials of the phenotype (its environmental part responds too) and of the slope
         m.S = [dot(v, r.Δ) + m.VE * r.lag / (m.ω^2 + Vz), r.Δ[2]]
     end
-    trait_moments_survive!(m)
+    return trait_moments_survive!(m)
 end
 
 function norm_moments_record!(rec, m::TraitMoments)
@@ -45,7 +47,7 @@ function norm_moments_record!(rec, m::TraitMoments)
     push!(rec.mean_fitness, m.Wbar); push!(rec.sel_diff, m.S[1]); push!(rec.popsize, round(Int, m.N))
     push!(rec.trait_mean, [zbar, bbar]); push!(rec.gmatrix, copy(Gr)); push!(rec.pmatrix, copy(m.P))
     push!(rec.trait_lag, [m.θ[1] - zbar, -bbar]); push!(rec.trait_sel_diff, copy(m.S))
-    m
+    return m
 end
 
 """
@@ -56,9 +58,12 @@ The moments lowering of a heritable reaction norm: `trait_moment_images` for the
 and the cost on the slope, and `record` reporting the mean phenotype and the mean slope
 (`trait_mean = (z̄, b̄)`, as the kernel's records).
 """
-moment_images(::ReactionNormModel, rec = nothing) = merge!(trait_moment_images(rec), Dict{Symbol,Any}(
-    :select => Operator(:select, (m, rng) -> norm_moments_select!(m)),
-    :record => Operator(:record, (m, rng) -> norm_moments_record!(rec, m))))
+moment_images(::ReactionNormModel, rec = nothing) = merge!(
+    trait_moment_images(rec), Dict{Symbol, Any}(
+        :select => Operator(:select, (m, rng) -> norm_moments_select!(m)),
+        :record => Operator(:record, (m, rng) -> norm_moments_record!(rec, m))
+    )
+)
 
 eidos_images(::ReactionNormModel) =
     throw(ArgumentError("a heritable reaction norm (ReactionNorm) has no lowering to Eidos yet; the kernel and the moments have"))

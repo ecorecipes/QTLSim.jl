@@ -37,8 +37,10 @@ for (name, script) in golden_models()
 end
 
 # the models with many loci and with demes run in SLiM and print their tables
-for (name, rows) in (("qtsim_generated_loci.slim", 50), ("qtsim_generated_demes.slim", 150),
-                     ("qtsim_generated_stepping.slim", 150))
+for (name, rows) in (
+        ("qtsim_generated_loci.slim", 50), ("qtsim_generated_demes.slim", 150),
+        ("qtsim_generated_stepping.slim", 150),
+    )
     out = read(`$SLIM -s 1 -d NGEN=50 $(joinpath(@__DIR__, name))`, String)
     n = count(l -> occursin(r"^\d+\t", l), split(out, '\n'))
     n == rows || (println("$name printed $n table rows, expected $rows"); exit(1))
@@ -47,19 +49,28 @@ end
 
 function run_table(script, seed, d)
     args = ["-s", string(seed)]
-    for (k, v) in d; append!(args, ["-d", "$k=$v"]); end
+    for (k, v) in d
+        append!(args, ["-d", "$k=$v"])
+    end
     out = read(`$SLIM $args $script`, String)
     rows = [l for l in split(out, '\n') if occursin(r"^\d+\t", l)]
-    (; rows, died = occursin("Pop all died.", out))
+    return (; rows, died = occursin("Pop all died.", out))
 end
 
 scenarios = (
-    "stabilising (A)" => Dict("N" => 1000, "VP" => 0.02, "h2" => 0.5, "m" => 0.02, "rate" => 0.5, "NGEN" => 600,
-                              "moveGen" => -1, "moveSD" => 1.0, "changeGen" => -1, "changeSD" => -1.0, "initOmega" => 0.3),
-    "moving optimum (B)" => Dict("N" => 1000, "VP" => 0.02, "h2" => 0.5, "m" => 0.001, "rate" => 0.0002, "NGEN" => 600,
-                                 "moveGen" => 300, "moveSD" => 1.0, "changeGen" => 300, "changeSD" => 0.30, "initOmega" => -1.0),
-    "extinction" => Dict("N" => 300, "VP" => 0.02, "h2" => 0.5, "m" => 0.001, "rate" => 0.0002, "NGEN" => 600,
-                         "moveGen" => 50, "moveSD" => 6.0, "changeGen" => 50, "changeSD" => 0.05, "initOmega" => -1.0))
+    "stabilising (A)" => Dict(
+        "N" => 1000, "VP" => 0.02, "h2" => 0.5, "m" => 0.02, "rate" => 0.5, "NGEN" => 600,
+        "moveGen" => -1, "moveSD" => 1.0, "changeGen" => -1, "changeSD" => -1.0, "initOmega" => 0.3
+    ),
+    "moving optimum (B)" => Dict(
+        "N" => 1000, "VP" => 0.02, "h2" => 0.5, "m" => 0.001, "rate" => 0.0002, "NGEN" => 600,
+        "moveGen" => 300, "moveSD" => 1.0, "changeGen" => 300, "changeSD" => 0.3, "initOmega" => -1.0
+    ),
+    "extinction" => Dict(
+        "N" => 300, "VP" => 0.02, "h2" => 0.5, "m" => 0.001, "rate" => 0.0002, "NGEN" => 600,
+        "moveGen" => 50, "moveSD" => 6.0, "changeGen" => 50, "changeSD" => 0.05, "initOmega" => -1.0
+    ),
+)
 
 allsame = true
 for (name, d) in scenarios
@@ -67,7 +78,7 @@ for (name, d) in scenarios
     for seed in 1:10
         a = run_table(PORT, seed, d); b = run_table(GENERATED, seed, d)
         died += a.died
-        ref = a.died ? a.rows[1:end-1] : a.rows      # the port also prints the dying generation
+        ref = a.died ? a.rows[1:(end - 1)] : a.rows      # the port also prints the dying generation
         ok = a.died == b.died && ref == b.rows
         same += ok
         global allsame &= ok

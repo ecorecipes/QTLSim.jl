@@ -27,7 +27,7 @@ The executable chunks of a Quarto file: the line of each chunk's first code line
 `#| key: value` options, and its code.
 """
 function chunks(qmd::AbstractString)
-    out = Tuple{Int,Dict{String,String},String}[]
+    out = Tuple{Int, Dict{String, String}, String}[]
     lines = readlines(qmd)
     i = 1
     while i <= length(lines)
@@ -39,7 +39,7 @@ function chunks(qmd::AbstractString)
             end
             j > length(lines) && error("$qmd:$i: chunk is not closed")
             body = lines[first:(j - 1)]
-            opts = Dict{String,String}()
+            opts = Dict{String, String}()
             for l in body
                 m = match(r"^#\|\s*([\w-]+)\s*:\s*(.*?)\s*$", l)
                 m === nothing && break
@@ -105,7 +105,7 @@ if length(ARGS) == 2 && ARGS[1] == "--one"
 else
     wanted = isempty(ARGS) ? DEFAULT : ARGS
     paths = vignette_path.(wanted)
-    results = Tuple{String,Bool,Float64}[]
+    results = Tuple{String, Bool, Float64}[]
     for p in paths
         name = splitext(basename(p))[1]
         println(stderr, "\n== $name")
@@ -116,8 +116,10 @@ else
     end
     println(stderr, "\nvignette                                   result  time")
     for (name, ok, t) in results
-        println(stderr, rpad(name, 43), rpad(ok ? "ok" : "FAILED", 8),
-                round(Int, t), " s")
+        println(
+            stderr, rpad(name, 43), rpad(ok ? "ok" : "FAILED", 8),
+            round(Int, t), " s"
+        )
     end
     all(r -> r[2], results) || exit(1)
 end

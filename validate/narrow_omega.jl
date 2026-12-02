@@ -46,13 +46,15 @@ const NDELTA = 0.2                                          # arms ω·e^{±δ}
 const MOVE, KBURN, HOR = 10_000, 1000, 2000
 const KSEED = 50261120000
 const NSELSEED = 20261120
-cpu_seconds() = ccall(:clock, Clong, ()) / 1e6
+cpu_seconds() = ccall(:clock, Clong, ()) / 1.0e6
 function finish_mode(t0)
     open(ncache("cpu.txt"), "a") do io
         @printf(io, "%s\t%s\t%.0f\t%.0f\t%d\n", Libc.strftime("%Y-%m-%d %H:%M", time()), NMODE, cpu_seconds(), time() - t0, Threads.nthreads())
     end
-    sayf("\n[mode %s: process CPU %.0f s (clock(): user + system, all threads, with compilation), wall %.0f s, %d threads]", NMODE,
-         cpu_seconds(), time() - t0, Threads.nthreads())
+    return sayf(
+        "\n[mode %s: process CPU %.0f s (clock(): user + system, all threads, with compilation), wall %.0f s, %d threads]", NMODE,
+        cpu_seconds(), time() - t0, Threads.nthreads()
+    )
 end
 
 # ---------------------------------------------------------------------------------------------
@@ -63,8 +65,10 @@ function n_data()
     isfile(f) || error("run validate/elasticity.jl table first (needs $f)")
     A, _ = readdlm(f, '\t'; header = true)
     col(j) = Float64.(A[:, j])
-    D = (; id = String.(A[:, 1]), strat = Int.(A[:, 2]), k = col(3), VP = col(4), h2 = col(5), m = col(6), omega = col(7),
-         T = Int.(A[:, 10]), row = Int.(A[:, 12]))
+    D = (;
+        id = String.(A[:, 1]), strat = Int.(A[:, 2]), k = col(3), VP = col(4), h2 = col(5), m = col(6), omega = col(7),
+        T = Int.(A[:, 10]), row = Int.(A[:, 12]),
+    )
     g = ncache("table_extra.tsv")
     if !isfile(g)
         tab = load_master(MASTER)
@@ -76,15 +80,19 @@ function n_data()
         end
     end
     B, _ = readdlm(g, '\t'; header = true)
-    merge(D, (; gv = Float64.(B[:, 1]), ns = Float64.(B[:, 2]), pm = Float64.(B[:, 3]), L = [STRATA[s][2] for s in D.strat],
-              u5 = Float64.([STRATA[s][3] == 5 for s in D.strat]), y = Float64.(D.T .> 2000)))
+    return merge(
+        D, (;
+            gv = Float64.(B[:, 1]), ns = Float64.(B[:, 2]), pm = Float64.(B[:, 3]), L = [STRATA[s][2] for s in D.strat],
+            u5 = Float64.([STRATA[s][3] == 5 for s in D.strat]), y = Float64.(D.T .> 2000),
+        )
+    )
 end
 nbin(ω) = searchsortedlast(NEDGES, ω)
-binlab(b) = @sprintf("[%.4g, %.4g)", max(NEDGES[b], 0.003), min(NEDGES[b+1], 10.0))
+binlab(b) = @sprintf("[%.4g, %.4g)", max(NEDGES[b], 0.003), min(NEDGES[b + 1], 10.0))
 
 # ---- model A: per locus number, linear in log k, log V_P, log h², log m, u = 5, and a
 #      piecewise-linear function of log ω with knots at the bin edges
-const KNOTS = log.(NEDGES[2:end-1])
+const KNOTS = log.(NEDGES[2:(end - 1)])
 spline_cols(x) = hcat(x, [max.(x .- κ, 0.0) for κ in KNOTS]...)
 designA(D, ix) = [ones(length(ix)) log.(D.k[ix]) log.(D.VP[ix]) log.(D.h2[ix]) log.(D.m[ix]) D.u5[ix] spline_cols(log.(D.omega[ix]))]
 function fitA(D, L)
@@ -93,20 +101,20 @@ function fitA(D, L)
     β, conv = logistic(X, y)
     μ = @. 1 / (1 + exp(-$(X * β)))
     V = inv(Symmetric(X' * ((μ .* (1 .- μ)) .* X)))
-    (; L, ix, β, conv, V, μ)
+    return (; L, ix, β, conv, V, μ)
 end
 "Model A's local e_ω in bin b (and its delta-method SE)."
 function slopeA(f, b)
-    g = zeros(length(f.β)); g[7:6+b] .= 1.0
+    g = zeros(length(f.β)); g[7:(6 + b)] .= 1.0
     s = dot(g, f.β); βk = f.β[2]
     e = -s / βk
     gr = -g ./ βk; gr[2] = s / βk^2
-    e, sqrt(max(gr' * f.V * gr, 0.0))
+    return e, sqrt(max(gr' * f.V * gr, 0.0))
 end
 "Model A's log k50 at inputs (VP, h2, m, ω), u = 3."
 function lk50A(f, VP, h2, m, ω; u5 = 0.0)
     x = [1.0, 0.0, log(VP), log(h2), log(m), u5, vec(spline_cols([log(ω)]))...]
-    -dot(x, f.β) / f.β[2]
+    return -dot(x, f.β) / f.β[2]
 end
 etaA(f, k, VP, h2, m, ω, u5) = dot([1.0, log(k), log(VP), log(h2), log(m), u5, vec(spline_cols([log(ω)]))...], f.β)
 
@@ -116,18 +124,18 @@ function fit_lin(D, ix)
     y = D.y[ix]
     (length(ix) < 60 || sum(y) < 12) && return (; β = fill(NaN, 7), ok = false, e = NaN, se = NaN, n = length(ix), alive = Int(sum(y)), X, μ = Float64[])
     β, conv = logistic(X, y)
-    ok = conv && β[2] < 0 && all(isfinite, β) && maximum(abs, β) < 1e3
+    ok = conv && β[2] < 0 && all(isfinite, β) && maximum(abs, β) < 1.0e3
     ok || return (; β, ok, e = NaN, se = NaN, n = length(ix), alive = Int(sum(y)), X, μ = Float64[])
     μ = @. 1 / (1 + exp(-$(X * β)))
     V = inv(Symmetric(X' * ((μ .* (1 .- μ)) .* X)))
     g = zeros(7); g[7] = -1 / β[2]; g[2] = β[7] / β[2]^2
-    (; β, ok, e = -β[7] / β[2], se = sqrt(max(g' * V * g, 0.0)), n = length(ix), alive = Int(sum(y)), X, μ)
+    return (; β, ok, e = -β[7] / β[2], se = sqrt(max(g' * V * g, 0.0)), n = length(ix), alive = Int(sum(y)), X, μ)
 end
 
 function read_csv(f)
     L = readlines(f)
     h = split(L[1], ",")
-    [NamedTuple{Tuple(Symbol.(h))}(Tuple(split(l, ","))) for l in L[2:end] if !isempty(l)]
+    return [NamedTuple{Tuple(Symbol.(h))}(Tuple(split(l, ","))) for l in L[2:end] if !isempty(l)]
 end
 pf64(s) = something(tryparse(Float64, s), NaN)
 med(v) = (u = filter(isfinite, v); isempty(u) ? NaN : median(u))
@@ -138,18 +146,22 @@ function table_mode()
     say(Libc.strftime("%Y-%m-%d %H:%M", time()), "; alive at 2000 = 'Generations to extinction' > 2000")
 
     say("\n-- T0: deaths that do not depend on the rate --")
-    sayf("  rows with T ≤ 0 (death before the move): %d; T = 1: %d; T ≤ 5: %d; smallest T: %d", count(<=(0), D.T), count(==(1), D.T),
-         count(<=(5), D.T), minimum(D.T))
+    sayf(
+        "  rows with T ≤ 0 (death before the move): %d; T = 1: %d; T ≤ 5: %d; smallest T: %d", count(<=(0), D.T), count(==(1), D.T),
+        count(<=(5), D.T), minimum(D.T)
+    )
     say("  by ω bin (all strata pooled): n, alive at 2000, T ≤ 5, T ≤ 5 among rates k < 0.01, alive among k < 0.003, median")
     say("  'P Survived at 10000' / 1000 (survivors of viability selection in the last generation before the move) and its 5% quantile,")
     say("  median Genotype Var at 10000 / (h²V_P)")
-    for b in 1:length(NEDGES)-1
+    for b in 1:(length(NEDGES) - 1)
         ix = findall(i -> nbin(D.omega[i]) == b, eachindex(D.omega))
         lowk = filter(i -> D.k[i] < 0.01, ix); vlow = filter(i -> D.k[i] < 0.003, ix)
-        sayf("    ω %-16s n %6d  alive %5d (%.3f)  T≤5 %4d  T≤5|k<0.01 %3d/%-4d  alive|k<0.003 %3d/%-3d  ns/N median %.3f q05 %.3f  gv/(h²V_P) %.3f",
-             binlab(b), length(ix), count(i -> D.y[i] > 0, ix), mean(D.y[ix]), count(i -> D.T[i] <= 5, ix), count(i -> D.T[i] <= 5, lowk),
-             length(lowk), count(i -> D.y[i] > 0, vlow), length(vlow), median(D.ns[ix]) / 1000, quantile(D.ns[ix], 0.05) / 1000,
-             median(D.gv[ix] ./ (D.h2[ix] .* D.VP[ix])))
+        sayf(
+            "    ω %-16s n %6d  alive %5d (%.3f)  T≤5 %4d  T≤5|k<0.01 %3d/%-4d  alive|k<0.003 %3d/%-3d  ns/N median %.3f q05 %.3f  gv/(h²V_P) %.3f",
+            binlab(b), length(ix), count(i -> D.y[i] > 0, ix), mean(D.y[ix]), count(i -> D.T[i] <= 5, ix), count(i -> D.T[i] <= 5, lowk),
+            length(lowk), count(i -> D.y[i] > 0, vlow), length(vlow), median(D.ns[ix]) / 1000, quantile(D.ns[ix], 0.05) / 1000,
+            median(D.gv[ix] ./ (D.h2[ix] .* D.VP[ix]))
+        )
     end
     say("  rows with ω < 0.05, in detail (ω, k, T, ns at 10000, gv at 10000), first 30 by ω:")
     for i in sort(findall(<(0.05), D.omega); by = i -> D.omega[i])[1:min(30, count(<(0.05), D.omega))]
@@ -168,7 +180,7 @@ function table_mode()
             f = fits[L]
             sayf("  L %d: model A converged %s, βk %.3f", L, f.conv, f.β[2])
             prev = (NaN, NaN)
-            for b in 1:length(NEDGES)-1
+            for b in 1:(length(NEDGES) - 1)
                 ix = [i for i in f.ix if nbin(D.omega[i]) == b]
                 gm = exp(mean(log.(D.omega[ix])))
                 eA, sA = slopeA(f, b)
@@ -177,9 +189,11 @@ function table_mode()
                 lkB = fb.ok ? -(fb.β[1] + fb.β[3] * log(NREF.VP) + fb.β[4] * log(NREF.h2) + fb.β[5] * log(NREF.m) + fb.β[7] * log(gm)) / fb.β[2] : NaN
                 between = isfinite(prev[1]) && isfinite(lkB) ? (lkB - prev[1]) / (log(gm) - prev[2]) : NaN
                 info = sum(f.μ[j] * (1 - f.μ[j]) for (j, i) in enumerate(f.ix) if nbin(D.omega[i]) == b)
-                sayf("    ω %-16s n %5d alive %4d  A: e % .3f (%.3f) k50 %.4f | B: e % .3f (%.3f) k50 %.4f βk % .2f  e from the previous bin's k50 % .3f | info %.0f",
-                     binlab(b), length(ix), fb.alive, eA, sA, exp(lkA), fb.e, fb.se, exp(lkB), fb.β[2], between, info)
-                println(io, join(Any[L, b, NEDGES[b], NEDGES[b+1], gm, length(ix), fb.alive, eA, sA, lkA, fb.e, fb.se, lkB, info], '\t'))
+                sayf(
+                    "    ω %-16s n %5d alive %4d  A: e % .3f (%.3f) k50 %.4f | B: e % .3f (%.3f) k50 %.4f βk % .2f  e from the previous bin's k50 % .3f | info %.0f",
+                    binlab(b), length(ix), fb.alive, eA, sA, exp(lkA), fb.e, fb.se, exp(lkB), fb.β[2], between, info
+                )
+                println(io, join(Any[L, b, NEDGES[b], NEDGES[b + 1], gm, length(ix), fb.alive, eA, sA, lkA, fb.e, fb.se, lkB, info], '\t'))
                 isfinite(lkB) && (prev = (lkB, log(gm)))
             end
         end
@@ -194,15 +208,19 @@ function table_mode()
         cut = Float64(c[7])
         base = findall(i -> D.L[i] == L && D.omega[i] <= cut, eachindex(D.L))
         sayf("  L %d, tercile 1 = ω ≤ %.3f; criteria value %.3f [%.3f, %.3f]", L, cut, c[8], c[9], c[10])
-        for (lab, lo, hi) in (("whole tercile", 0.0, cut), ("ω < 0.3", 0.0, 0.3), ("ω < 1", 0.0, 1.0), ("0.3 ≤ ω", 0.3, cut), ("0.5 ≤ ω", 0.5, cut),
-                              ("1 ≤ ω", 1.0, cut), ("0.3 ≤ ω < 1", 0.3, 1.0), ("0.5 ≤ ω < 1.5", 0.5, 1.5), ("1.5 ≤ ω", 1.5, cut))
+        for (lab, lo, hi) in (
+                ("whole tercile", 0.0, cut), ("ω < 0.3", 0.0, 0.3), ("ω < 1", 0.0, 1.0), ("0.3 ≤ ω", 0.3, cut), ("0.5 ≤ ω", 0.5, cut),
+                ("1 ≤ ω", 1.0, cut), ("0.3 ≤ ω < 1", 0.3, 1.0), ("0.5 ≤ ω < 1.5", 0.5, 1.5), ("1.5 ≤ ω", 1.5, cut),
+            )
             ix = [i for i in base if lo <= D.omega[i] < hi || (hi == cut && D.omega[i] == cut && lo <= cut)]
             f = fit_lin(D, ix)
             lev = ""
             if f.ok && lab == "whole tercile"
                 w = f.μ .* (1 .- f.μ); x = log.(D.omega[ix]); xb = sum(w .* x) / sum(w); l = w .* (x .- xb) .^ 2
-                lev = @sprintf("  lev(ω<0.3) %.2f lev(ω<1) %.2f; info share ω<0.3 %.2f, ω<1 %.2f", sum(l[D.omega[ix].<0.3]) / sum(l), sum(l[D.omega[ix].<1.0]) / sum(l),
-                               sum(w[D.omega[ix].<0.3]) / sum(w), sum(w[D.omega[ix].<1.0]) / sum(w))
+                lev = @sprintf(
+                    "  lev(ω<0.3) %.2f lev(ω<1) %.2f; info share ω<0.3 %.2f, ω<1 %.2f", sum(l[D.omega[ix] .< 0.3]) / sum(l), sum(l[D.omega[ix] .< 1.0]) / sum(l),
+                    sum(w[D.omega[ix] .< 0.3]) / sum(w), sum(w[D.omega[ix] .< 1.0]) / sum(w)
+                )
             end
             sayf("    %-16s n %5d alive %4d  e_ω % .3f (%.3f)  βk % .2f%s", lab, f.n, f.alive, f.e, f.se, f.β[2], lev)
         end
@@ -213,15 +231,17 @@ function table_mode()
     S = read_csv(joinpath(ERAW, "b_screen.csv"))
     rowof = Dict(id => i for (i, id) in enumerate(D.id))
     em = [(; id = String(s.id), i = rowof[String(s.id)], e = pf64(s.e4), k50 = pf64(s.k50), ok = s.status == "0") for s in S]
-    for b in 1:length(NEDGES)-1
+    for b in 1:(length(NEDGES) - 1)
         v = [x for x in em if x.ok && nbin(D.omega[x.i]) == b]
         isempty(v) && continue
         tA = [slopeA(fits[D.L[x.i]], b)[1] for x in v]
-        sayf("    ω %-16s n %2d  emulator e_ω median % .3f mean % .3f [min % .3f, max % .3f]   table A (same L, bin) mean % .3f", binlab(b), length(v),
-             median([x.e for x in v]), mean([x.e for x in v]), minimum(x.e for x in v), maximum(x.e for x in v), mean(tA))
+        sayf(
+            "    ω %-16s n %2d  emulator e_ω median % .3f mean % .3f [min % .3f, max % .3f]   table A (same L, bin) mean % .3f", binlab(b), length(v),
+            median([x.e for x in v]), mean([x.e for x in v]), minimum(x.e for x in v), maximum(x.e for x in v), mean(tA)
+        )
     end
     say("  levels: emulator k50 / model A's k50 at the same inputs (own ω, V_P, h², m, u), by ω bin: n, median ratio, quartiles")
-    for b in 1:length(NEDGES)-1
+    for b in 1:(length(NEDGES) - 1)
         v = [x for x in em if isfinite(x.k50) && x.k50 > 0 && nbin(D.omega[x.i]) == b]
         isempty(v) && continue
         r = [x.k50 / exp(lk50A(fits[D.L[x.i]], D.VP[x.i], D.h2[x.i], D.m[x.i], D.omega[x.i]; u5 = D.u5[x.i])) for x in v]
@@ -235,14 +255,17 @@ function table_mode()
         ix = findall(i -> D.L[i] == L && D.omega[i] <= cut, eachindex(D.L))
         f = fit_lin(D, ix)
         w = f.μ .* (1 .- f.μ); x = log.(D.omega[ix]); xb = sum(w .* x) / sum(w); l = w .* (x .- xb) .^ 2
-        levb = [sum(l[[nbin(D.omega[i]) == b for i in ix]]) for b in 1:length(NEDGES)-1] ./ sum(l)
+        levb = [sum(l[[nbin(D.omega[i]) == b for i in ix]]) for b in 1:(length(NEDGES) - 1)] ./ sum(l)
         v = [z for z in em if z.ok && D.L[z.i] == L && D.omega[z.i] <= cut]
-        nb = [count(z -> nbin(D.omega[z.i]) == b, v) for b in 1:length(NEDGES)-1]
-        covered = sum(levb[nb.>0])
+        nb = [count(z -> nbin(D.omega[z.i]) == b, v) for b in 1:(length(NEDGES) - 1)]
+        covered = sum(levb[nb .> 0])
         ew = sum(levb[nbin(D.omega[z.i])] / nb[nbin(D.omega[z.i])] * z.e for z in v) / covered
-        sayf("    L %4d: table %.3f | emulator n %2d median % .3f mean % .3f leverage-weighted mean % .3f (bins with sample inputs carry %.2f of the leverage)",
-             L, c[8], length(v), median([z.e for z in v]), mean([z.e for z in v]), ew, covered)
+        sayf(
+            "    L %4d: table %.3f | emulator n %2d median % .3f mean % .3f leverage-weighted mean % .3f (bins with sample inputs carry %.2f of the leverage)",
+            L, c[8], length(v), median([z.e for z in v]), mean([z.e for z in v]), ew, covered
+        )
     end
+    return
 end
 
 # ---------------------------------------------------------------------------------------------
@@ -253,7 +276,7 @@ refparams(L, ω) = Params(template(L); PhenotypeVar = NREF.VP, Heritability = NR
 const CURVE_W = [0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.55, 0.75, 1.0, 1.3, 1.7, 2.2, 2.8, 3.6, 5.0, 7.0, 9.0]
 const CSVLOCK = ReentrantLock()
 function append_line(f, header, line)
-    lock(CSVLOCK) do
+    return lock(CSVLOCK) do
         new = !isfile(f)
         open(f, "a") do io
             new && println(io, header)
@@ -268,11 +291,11 @@ function kgrad(p; loci = :spectrum, spectrum = NSCREEN, bracket = nothing)
     t = time()
     r = try
         loci === :spectrum ? k50_gradient(p; loci, spectrum, names = (:InitFitnessSD,), bracket, onswitch = :flag) :
-        k50_gradient(p; loci, names = (:InitFitnessSD,), bracket)
+            k50_gradient(p; loci, names = (:InitFitnessSD,), bracket)
     catch err
         return (; k50 = NaN, e = NaN, status = "error:" * first(split(sprint(showerror, err), '\n')), evals = 0, continued = false, sec = time() - t)
     end
-    (; k50 = r.k50, e = r.elasticities.InitFitnessSD, status = String(r.status), evals = r.evals, continued = r.continued, sec = time() - t)
+    return (; k50 = r.k50, e = r.elasticities.InitFitnessSD, status = String(r.status), evals = r.evals, continued = r.continued, sec = time() - t)
 end
 
 function curve_mode()
@@ -284,12 +307,14 @@ function curve_mode()
         p = refparams(L, ω)
         s = kgrad(p)
         ra = try
-            emulated_half_survival_rate(p; rtol = 1e-6).k50
+            emulated_half_survival_rate(p; rtol = 1.0e-6).k50
         catch
             NaN
         end
-        append_line(f, "key,L,omega,k50,e,status,evals,continued,sec,k50_rare",
-                    join(Any["$L|$ω", L, ω, s.k50, s.e, s.status, s.evals, s.continued, round(s.sec; digits = 1), ra], ","))
+        append_line(
+            f, "key,L,omega,k50,e,status,evals,continued,sec,k50_rare",
+            join(Any["$L|$ω", L, ω, s.k50, s.e, s.status, s.evals, s.continued, round(s.sec; digits = 1), ra], ",")
+        )
     end
     R = read_csv(f)
     fits = deserialize(ncache("fitsA.jls"))
@@ -299,14 +324,18 @@ function curve_mode()
         fa = (; β = fits[L].β)
         rs = sort([r for r in R if r.L == string(L)]; by = r -> pf64(r.omega))
         ω = pf64.(getfield.(rs, :omega)); k = pf64.(getfield.(rs, :k50)); e = pf64.(getfield.(rs, :e)); kr = pf64.(getfield.(rs, :k50_rare))
-        sayf("  L %d (V_P %.4g, h² %.3g, m %.3g, u = 3): ω, screen k50, local e_ω (status), e from neighbouring k50s, table model A k50 at the same inputs, ratio; :rare_alleles k50, ratio, its e from neighbours",
-             L, NREF.VP, NREF.h2, NREF.m)
+        sayf(
+            "  L %d (V_P %.4g, h² %.3g, m %.3g, u = 3): ω, screen k50, local e_ω (status), e from neighbouring k50s, table model A k50 at the same inputs, ratio; :rare_alleles k50, ratio, its e from neighbours",
+            L, NREF.VP, NREF.h2, NREF.m
+        )
         for i in eachindex(ω)
             kt = exp(lk50A(fa, NREF.VP, NREF.h2, NREF.m, ω[i]))
-            fd = 1 < i < length(ω) ? (log(k[i+1]) - log(k[i-1])) / (log(ω[i+1]) - log(ω[i-1])) : NaN
-            fr = 1 < i < length(ω) ? (log(kr[i+1]) - log(kr[i-1])) / (log(ω[i+1]) - log(ω[i-1])) : NaN
-            sayf("    ω %5.2f  screen k50 %.5f  e % .3f (%s%s)  e_fd % .3f | table A k50 %.5f  screen/table %.2f | rare k50 %.5f rare/table %.2f e_fd % .3f",
-                 ω[i], k[i], e[i], rs[i].status, rs[i].continued == "true" ? ", continued" : "", fd, kt, k[i] / kt, kr[i], kr[i] / kt, fr)
+            fd = 1 < i < length(ω) ? (log(k[i + 1]) - log(k[i - 1])) / (log(ω[i + 1]) - log(ω[i - 1])) : NaN
+            fr = 1 < i < length(ω) ? (log(kr[i + 1]) - log(kr[i - 1])) / (log(ω[i + 1]) - log(ω[i - 1])) : NaN
+            sayf(
+                "    ω %5.2f  screen k50 %.5f  e % .3f (%s%s)  e_fd % .3f | table A k50 %.5f  screen/table %.2f | rare k50 %.5f rare/table %.2f e_fd % .3f",
+                ω[i], k[i], e[i], rs[i].status, rs[i].continued == "true" ? ", continued" : "", fd, kt, k[i] / kt, kr[i], kr[i] / kt, fr
+            )
         end
         # the tercile fit mimicked on the emulator's curve: weighted least-squares slope of the curve's log k50 (interpolated in log ω)
         # on log ω over the rows of the table's tercile 1, with the weights μ(1 − μ) of the table's tercile fit
@@ -314,8 +343,10 @@ function curve_mode()
         cut = Float64(c[7])
         ok = findall(i -> isfinite(k[i]) && k[i] > 0, eachindex(k))
         lw, lk = log.(ω[ok]), log.(k[ok])
-        interp(x) = (x <= lw[1] ? lk[1] + (x - lw[1]) * (lk[2] - lk[1]) / (lw[2] - lw[1]) :
-                     x >= lw[end] ? lk[end] : (j = searchsortedlast(lw, x); lk[j] + (x - lw[j]) * (lk[j+1] - lk[j]) / (lw[j+1] - lw[j])))
+        interp(x) = (
+            x <= lw[1] ? lk[1] + (x - lw[1]) * (lk[2] - lk[1]) / (lw[2] - lw[1]) :
+                x >= lw[end] ? lk[end] : (j = searchsortedlast(lw, x); lk[j] + (x - lw[j]) * (lk[j + 1] - lk[j]) / (lw[j + 1] - lw[j]))
+        )
         for (lab, lo) in (("whole tercile (curve extrapolated below ω = $(ω[ok][1]))", 0.0), ("ω ≥ 0.05", 0.05), ("ω ≥ 0.3", 0.3), ("ω ≥ 1", 1.0))
             ix = findall(i -> D.L[i] == L && lo <= D.omega[i] <= cut, eachindex(D.L))
             ft = fit_lin(D, ix)
@@ -326,6 +357,7 @@ function curve_mode()
             sayf("    tercile-style slope over %-58s: emulator curve % .3f | table's own fit % .3f (%.3f)", lab, slope, ft.e, ft.se)
         end
     end
+    return
 end
 
 # ---------------------------------------------------------------------------------------------
@@ -333,11 +365,11 @@ end
 # ---------------------------------------------------------------------------------------------
 "The emulator's state in the last generation before the move: V_G (as recorded), W̄, nsurv."
 function emul_premove(p; loci = :spectrum, spectrum = NSCREEN, burnin = 2000)
-    q = Params(p; Sample = 1, NoGenerations = burnin + 2, MoveFitnessSDGen = burnin, MoveFitnessSD = 1e-9)
+    q = Params(p; Sample = 1, NoGenerations = burnin + 2, MoveFitnessSDGen = burnin, MoveFitnessSD = 1.0e-9)
     m = loci === :spectrum ? run_moments(q; VG = QTLSim.burnin_start_vg(p), erosion = true, loci, spectrum) :
         run_moments(q; VG = QTLSim.burnin_start_vg(p), erosion = true, loci)
     length(m.gen) < burnin && return (; VG = NaN, W = 0.0, VP = NaN)
-    (; VG = m.geno_var[burnin], W = m.mean_fitness[burnin], VP = m.pheno_var[burnin])
+    return (; VG = m.geno_var[burnin], W = m.mean_fitness[burnin], VP = m.pheno_var[burnin])
 end
 
 function vgmove_mode()
@@ -358,8 +390,10 @@ function vgmove_mode()
         s = emul_premove(p)
         n = emul_premove(p; spectrum = (;))
         r = emul_premove(p; loci = :rare_alleles)
-        append_line(f, "id,L,omega,gv,ns,VG_screen,W_screen,VG_noLD,W_noLD,VG_rare,W_rare",
-                    join(Any[D.id[i], D.L[i], D.omega[i], D.gv[i], D.ns[i], s.VG, s.W, n.VG, n.W, r.VG, r.W], ","))
+        append_line(
+            f, "id,L,omega,gv,ns,VG_screen,W_screen,VG_noLD,W_noLD,VG_rare,W_rare",
+            join(Any[D.id[i], D.L[i], D.omega[i], D.gv[i], D.ns[i], s.VG, s.W, n.VG, n.W, r.VG, r.W], ",")
+        )
     end
     R = read_csv(f)
     say("  per ω bin (three locus numbers pooled, then each): median of emulator V_G / table V_G (one run per row, so the table side is noisy;")
@@ -371,9 +405,11 @@ function vgmove_mode()
             isempty(v) && continue
             g(a) = med([pf64(getfield(r, a)) / pf64(r.gv) for r in v])
             w(a) = med([pf64(getfield(r, a)) / (pf64(r.ns) / 1000) for r in v])
-            sayf("    ω %-16s n %3d  V_G ratio: screen %.3f  no-LD %.3f  rare %.3f | W̄ ratio: screen %.3f no-LD %.3f rare %.3f | table median V_G %.4g, ns/N %.3f",
-                 binlab(b), length(v), g(:VG_screen), g(:VG_noLD), g(:VG_rare), w(:W_screen), w(:W_noLD), w(:W_rare), med([pf64(r.gv) for r in v]),
-                 med([pf64(r.ns) / 1000 for r in v]))
+            sayf(
+                "    ω %-16s n %3d  V_G ratio: screen %.3f  no-LD %.3f  rare %.3f | W̄ ratio: screen %.3f no-LD %.3f rare %.3f | table median V_G %.4g, ns/N %.3f",
+                binlab(b), length(v), g(:VG_screen), g(:VG_noLD), g(:VG_rare), w(:W_screen), w(:W_noLD), w(:W_rare), med([pf64(r.gv) for r in v]),
+                med([pf64(r.ns) / 1000 for r in v])
+            )
         end
     end
     say("  slopes of log V_G at the move on log ω over 0.3 ≤ ω < 2.2 (least squares over the sampled rows, with log V_P, log h², log m as covariates):")
@@ -388,6 +424,7 @@ function vgmove_mode()
         se = sqrt(sum(abs2, res) / (count(ok) - size(X, 2)) * inv(X[ok, :]' * X[ok, :])[2, 2])
         sayf("    %-10s d log V_G / d log ω = % .3f (se %.3f), n %d", a, β[2], se, count(ok))
     end
+    return
 end
 
 # ---------------------------------------------------------------------------------------------
@@ -403,7 +440,7 @@ function select_mode()
     say("  one per (L ∈ {100, 500, 1000}, ω range ∈ $(SEL_RANGES)), from both recombination strata, drawn with probability ∝ μ(1 − μ) of model A")
     say("  (rows near the table's boundary; Efraimidis–Spirakis, MersenneTwister($NSELSEED + 10·(index of L) + range)); phase B's 128 inputs and")
     say("  its three development inputs excluded. The file's own rate is not used below (rates are scanned).")
-    open(ncache("inputs.csv"), "w") do io
+    return open(ncache("inputs.csv"), "w") do io
         println(io, "j,id,L,u,omega,VP,h2,m,kfile,T,k50_tab")
         j = 0
         for (li, L) in enumerate((100, 500, 1000)), (ri, (lo, hi)) in enumerate(SEL_RANGES)
@@ -411,18 +448,24 @@ function select_mode()
             fa = (; β = fits[L].β)
             μ = [1 / (1 + exp(-etaA(fa, D.k[i], D.VP[i], D.h2[i], D.m[i], D.omega[i], D.u5[i]))) for i in ix]
             rng = MersenneTwister(NSELSEED + 10li + ri)
-            key = [rand(rng)^(1 / max(m * (1 - m), 1e-300)) for m in μ]
+            key = [rand(rng)^(1 / max(m * (1 - m), 1.0e-300)) for m in μ]
             i = ix[argmax(key)]
             j += 1
             kt = exp(lk50A(fa, D.VP[i], D.h2[i], D.m[i], D.omega[i]; u5 = D.u5[i]))
             println(io, join(Any[j, D.id[i], L, STRATA[D.strat[i]][3], D.omega[i], D.VP[i], D.h2[i], D.m[i], D.k[i], D.T[i], kt], ","))
-            sayf("    %2d %-34s ω %.3f V_P %.4f h² %.3f m %.5f | file k %.4f T %6d | table model A k50 %.4f", j, D.id[i], D.omega[i], D.VP[i], D.h2[i],
-                 D.m[i], D.k[i], D.T[i], kt)
+            sayf(
+                "    %2d %-34s ω %.3f V_P %.4f h² %.3f m %.5f | file k %.4f T %6d | table model A k50 %.4f", j, D.id[i], D.omega[i], D.VP[i], D.h2[i],
+                D.m[i], D.k[i], D.T[i], kt
+            )
         end
     end
 end
-kinputs() = [(; j = parse(Int, r.j), id = String(r.id), L = parse(Int, r.L), omega = pf64(r.omega), VP = pf64(r.VP), h2 = pf64(r.h2), m = pf64(r.m),
-                k50_tab = pf64(r.k50_tab)) for r in read_csv(ncache("inputs.csv"))]
+kinputs() = [
+    (;
+        j = parse(Int, r.j), id = String(r.id), L = parse(Int, r.L), omega = pf64(r.omega), VP = pf64(r.VP), h2 = pf64(r.h2), m = pf64(r.m),
+        k50_tab = pf64(r.k50_tab),
+    ) for r in read_csv(ncache("inputs.csv"))
+]
 readp(id) = Params(read_qtsim_options(joinpath(SIMDIR, id)); Seed = nothing)
 armω(ω, arm) = ω * exp(arm * NDELTA)
 
@@ -433,7 +476,7 @@ function genic_var(w)
     @inbounds for l in 1:L
         s += P * var(view(G, l, :, :))
     end
-    s
+    return s
 end
 
 """
@@ -449,7 +492,7 @@ function krun(p, seed; traj = false, every = 10)
     VGm = NaN; genm = NaN; Wpre = 0.0; npre = 0; extinct_gen = -1
     gen = Int[]; VG = Float64[]; VP = Float64[]; zbar = Float64[]; θ = Float64[]; Wb = Float64[]; nsurv = Int[]; sg = Float64[]
     xg = Int[]; genic = Float64[]
-    for it in w.gen:q.NoGenerations-1
+    for it in w.gen:(q.NoGenerations - 1)
         w.gen = it
         it == MOVE - 1 && (genm = genic_var(w))
         if traj && it >= MOVE - 200 && it % every == 0
@@ -476,7 +519,7 @@ function krun(p, seed; traj = false, every = 10)
         QTLSim.swapbuffers!(w)
     end
     base = (; seed, extinct_gen, VGm, genm, Wpre = npre > 0 ? Wpre / npre : NaN)
-    traj ? merge(base, (; gen, VG, VP, zbar, θ, Wbar = Wb, nsurv, sg, xg, genic)) : base
+    return traj ? merge(base, (; gen, VG, VP, zbar, θ, Wbar = Wb, nsurv, sg, xg, genic)) : base
 end
 
 const KHEAD = "key,j,stage,arm,ri,r,k,omega,seed,extinct_gen,VGm,genm,Wpre"
@@ -488,32 +531,42 @@ function run_cells(cells)                # cells: (j, id, stage, arm, ri, r, k)
     say("  $(length(jobs)) kernel runs to do ($(length(cells) - length(jobs)) cached)")
     P = Dict(c.id => readp(c.id) for c in jobs)
     t0 = time(); done = Threads.Atomic{Int}(0)
-    Threads.@threads :greedy for c in jobs
+    return Threads.@threads :greedy for c in jobs
         p0 = P[c.id]
         ω = armω(p0.InitFitnessSD, c.arm)
         p = Params(p0; InitFitnessSD = ω, MoveFitnessSD = c.k)
         # the seed does not depend on the arm: the two arms of a (rate, replicate) share their random numbers
         seed = KSEED + 10_000_000 * c.j + 100_000 * (c.stage == "pilot" ? 0 : c.stage == "main" ? 1 : c.stage == "ext" ? 2 : 3) + 1000 * c.ri + c.r
         x = krun(p, seed)
-        append_line(f, KHEAD, join(Any["$(c.j)|$(c.stage)|$(c.arm)|$(c.ri)|$(c.r)", c.j, c.stage, c.arm, c.ri, c.r, c.k, ω, seed, x.extinct_gen, x.VGm,
-                                       x.genm, x.Wpre], ","))
+        append_line(
+            f, KHEAD, join(
+                Any[
+                    "$(c.j)|$(c.stage)|$(c.arm)|$(c.ri)|$(c.r)", c.j, c.stage, c.arm, c.ri, c.r, c.k, ω, seed, x.extinct_gen, x.VGm,
+                    x.genm, x.Wpre,
+                ], ","
+            )
+        )
         d = Threads.atomic_add!(done, 1) + 1
         d % 200 == 0 && @printf("  %d/%d  %.0f s\n", d, length(jobs), time() - t0)
     end
 end
-kruns() = [(; j = parse(Int, r.j), stage = String(r.stage), arm = parse(Int, r.arm), ri = parse(Int, r.ri), r = parse(Int, r.r), k = pf64(r.k),
-              omega = pf64(r.omega), alive = parse(Int, r.extinct_gen) < 0, T = parse(Int, r.extinct_gen) < 0 ? 240000 : parse(Int, r.extinct_gen) - MOVE + 1,
-              VGm = pf64(r.VGm), genm = pf64(r.genm), Wpre = pf64(r.Wpre)) for r in read_csv(ncache("kernel.csv"))]
+kruns() = [
+    (;
+        j = parse(Int, r.j), stage = String(r.stage), arm = parse(Int, r.arm), ri = parse(Int, r.ri), r = parse(Int, r.r), k = pf64(r.k),
+        omega = pf64(r.omega), alive = parse(Int, r.extinct_gen) < 0, T = parse(Int, r.extinct_gen) < 0 ? 240000 : parse(Int, r.extinct_gen) - MOVE + 1,
+        VGm = pf64(r.VGm), genm = pf64(r.genm), Wpre = pf64(r.Wpre),
+    ) for r in read_csv(ncache("kernel.csv"))
+]
 
 "Pool-adjacent-violators for a non-increasing sequence with weights."
 function pava_dec(p, n)
     v = collect(Float64, p); w = collect(Float64, n); idx = [[i] for i in eachindex(v)]
     i = 1
     while i < length(v)
-        if v[i] < v[i+1] - 1e-12
-            tot = w[i] + w[i+1]
-            v[i] = (v[i] * w[i] + v[i+1] * w[i+1]) / tot; w[i] = tot
-            append!(idx[i], idx[i+1]); deleteat!(v, i + 1); deleteat!(w, i + 1); deleteat!(idx, i + 1)
+        if v[i] < v[i + 1] - 1.0e-12
+            tot = w[i] + w[i + 1]
+            v[i] = (v[i] * w[i] + v[i + 1] * w[i + 1]) / tot; w[i] = tot
+            append!(idx[i], idx[i + 1]); deleteat!(v, i + 1); deleteat!(w, i + 1); deleteat!(idx, i + 1)
             i > 1 && (i -= 1)
         else
             i += 1
@@ -523,7 +576,7 @@ function pava_dec(p, n)
     for (a, ix) in enumerate(idx), i in ix
         out[i] = v[a]
     end
-    out
+    return out
 end
 """
 Spearman–Kärber estimate of the mean of log k50 from fractions alive `f` (of `n` runs) at the
@@ -533,10 +586,10 @@ transition (fraction ≥ 0.8 at the lowest rate and ≤ 0.2 at the highest).
 """
 function spearman_karber(x, f, n)
     p = pava_dec(f, n)
-    d1 = x[2] - x[1]; d2 = x[end] - x[end-1]
+    d1 = x[2] - x[1]; d2 = x[end] - x[end - 1]
     xs = [x[1] - d1; x; x[end] + d2]; ps = [1.0; p; 0.0]
-    m = sum((ps[i] - ps[i+1]) * (xs[i] + xs[i+1]) / 2 for i in 1:length(xs)-1)
-    (; m, covered = p[1] >= 0.8 && p[end] <= 0.2)
+    m = sum((ps[i] - ps[i + 1]) * (xs[i] + xs[i + 1]) / 2 for i in 1:(length(xs) - 1))
+    return (; m, covered = p[1] >= 0.8 && p[end] <= 0.2)
 end
 
 const PILOT_STEPS = -0.75:0.15:0.75
@@ -548,25 +601,30 @@ const MAIN_R = 10
 function pilot_mode()
     ins = kinputs()
     say("== pilot mode: kernel at each input's own ω; rates = table model A's k50 · exp($(PILOT_STEPS)), $PILOT_R runs each ==")
-    cells = [(; j = x.j, id = x.id, L = x.L, stage = "pilot", arm = 0, ri, r, k = x.k50_tab * exp(s)) for x in ins for (ri, s) in enumerate(PILOT_STEPS)
-             for r in 1:PILOT_R]
+    cells = [
+        (; j = x.j, id = x.id, L = x.L, stage = "pilot", arm = 0, ri, r, k = x.k50_tab * exp(s)) for x in ins for (ri, s) in enumerate(PILOT_STEPS)
+            for r in 1:PILOT_R
+    ]
     run_cells(cells)
-    pilot_report()
+    return pilot_report()
 end
 function pilot_k50(R, x)
     v = [r for r in R if r.j == x.j && r.stage in ("pilot", "pilot2") && r.arm == 0]
     ks = sort(unique(r.k for r in v))
     f = [mean(r.alive for r in v if r.k == k) for k in ks]; n = [count(r -> r.k == k, v) for k in ks]
     sk = spearman_karber(log.(ks), f, n)
-    (; ks, f, n, k50 = exp(sk.m), covered = sk.covered)
+    return (; ks, f, n, k50 = exp(sk.m), covered = sk.covered)
 end
 function pilot_report()
     R = kruns()
     for x in kinputs()
         pk = pilot_k50(R, x)
-        sayf("    %2d %-34s L %4d ω %.3f  table k50 %.4f  pilot k50 %.4f (ratio %.2f)%s  alive by rate: %s", x.j, x.id, x.L, x.omega, x.k50_tab, pk.k50,
-             pk.k50 / x.k50_tab, pk.covered ? "" : "  NOT COVERED", join([@sprintf("%.0f", 100f) for f in pk.f], " "))
+        sayf(
+            "    %2d %-34s L %4d ω %.3f  table k50 %.4f  pilot k50 %.4f (ratio %.2f)%s  alive by rate: %s", x.j, x.id, x.L, x.omega, x.k50_tab, pk.k50,
+            pk.k50 / x.k50_tab, pk.covered ? "" : "  NOT COVERED", join([@sprintf("%.0f", 100f) for f in pk.f], " ")
+        )
     end
+    return
 end
 function kernel_mode()
     ins = kinputs(); R = kruns()
@@ -578,7 +636,7 @@ function kernel_mode()
             push!(cells, (; j = x.j, id = x.id, L = x.L, stage = "main", arm, ri, r, k = pk.k50 * exp(s)))
         end
     end
-    run_cells(cells)
+    return run_cells(cells)
 end
 
 "The kernel's k50 per arm and its elasticity over ±δ for input j from the main (and extension) runs; paired bootstrap."
@@ -607,10 +665,12 @@ function kernel_elasticity(R, j; boot = 1000)
     # logistic comparator: y ~ 1 + log k + arm
     X = [ones(length(v)) [log(r.k) for r in v] Float64.([r.arm for r in v])]; y = Float64.([r.alive for r in v])
     β, conv = logistic(X, y)
-    elog = conv && β[2] < 0 && maximum(abs, β) < 1e4 ? (-2β[3] / β[2]) / (2NDELTA) : NaN
+    elog = conv && β[2] < 0 && maximum(abs, β) < 1.0e4 ? (-2β[3] / β[2]) / (2NDELTA) : NaN
     fr(arm) = [isempty(C[(arm, k)]) ? NaN : mean(r.alive for r in C[(arm, k)]) for k in ks]
-    (; ks, fm = fr(-1), fp = fr(1), k50m = exp(m1), k50p = exp(m2), e = (m2 - m1) / (2NDELTA), lo = quantile(eb, 0.025), hi = quantile(eb, 0.975),
-     se = std(eb), covered = cov, elog, width = -1 / β[2], sem = std(b1), sep = std(b2), n = length(v))
+    return (;
+        ks, fm = fr(-1), fp = fr(1), k50m = exp(m1), k50p = exp(m2), e = (m2 - m1) / (2NDELTA), lo = quantile(eb, 0.025), hi = quantile(eb, 0.975),
+        se = std(eb), covered = cov, elog, width = -1 / β[2], sem = std(b1), sep = std(b2), n = length(v),
+    )
 end
 
 # ---- emulators over the same ±δ
@@ -630,7 +690,7 @@ function emfd_mode()
         append_line(f, EMHEAD, join(Any["$(x.j)|screen|$arm", x.j, "screen", arm, p.InitFitnessSD, s.k50, s.e, s.status, s.evals, s.continued, round(s.sec; digits = 1)], ","))
         t = time()
         ra = try
-            emulated_half_survival_rate(p; rtol = 1e-6).k50
+            emulated_half_survival_rate(p; rtol = 1.0e-6).k50
         catch
             NaN
         end
@@ -641,8 +701,10 @@ function emfd_mode()
     ks(j, arm) = (r = [pf64(e.k50) for e in E if e.key == "$j|screen|$arm"]; isempty(r) ? NaN : r[1])
     have = done_keys(f)
     # (cost, decided before any of these was run: the grid closures only on some inputs; see the log, step 3)
-    jobs2 = [(x, arm, cl) for cl in ("gridld", "nold") for x in ins for arm in (-1, 1)
-             if x.j in (cl == "gridld" ? GRID_J : NOLD_J) && !("$(x.j)|$cl|$arm" in have)]
+    jobs2 = [
+        (x, arm, cl) for cl in ("gridld", "nold") for x in ins for arm in (-1, 1)
+            if x.j in (cl == "gridld" ? GRID_J : NOLD_J) && !("$(x.j)|$cl|$arm" in have)
+    ]
     Threads.@threads :greedy for (x, arm, cl) in jobs2
         p = Params(readp(x.id); InitFitnessSD = armω(x.omega, arm))
         k0 = ks(x.j, arm)
@@ -659,7 +721,7 @@ function emfd_mode()
         s = emul_premove(p)
         append_line(g, "key,j,arm,VG,W", join(Any["$(x.j)|$arm", x.j, arm, s.VG, s.W], ","))
     end
-    say("  done; see mode local")
+    return say("  done; see mode local")
 end
 
 "The state at the move: kernel (means over the main runs per arm) against the screen and the table's own row."
@@ -679,19 +741,23 @@ function premove_report(ins, R)
         sk = (log(m(1, :VGm)) - log(m(-1, :VGm))) / (2NDELTA); ss = (log(P["$(x.j)|1"][1]) - log(P["$(x.j)|-1"][1])) / (2NDELTA)
         sg = (log(m(1, :genm)) - log(m(-1, :genm))) / (2NDELTA)
         push!(rows, (; x.j, x.L, x.omega, sk, ss, sg, rm = P["$(x.j)|-1"][1] / m(-1, :VGm), rp = P["$(x.j)|1"][1] / m(1, :VGm)))
-        sayf("    %2d L %4d ω %.3f | V_G kernel ω− %.5f (%.5f) ω+ %.5f (%.5f)  screen %.5f %.5f  screen/kernel %.3f %.3f | s_VG kernel % .3f screen % .3f | kernel genic %.5f %.5f (V_G/genic %.3f %.3f; s_genic % .3f) | W̄ kernel %.4f %.4f screen %.4f %.4f | at ω: kernel pilot V_G %.5f (sd %.5f, n %d), table row %.5f",
-             x.j, x.L, x.omega, m(-1, :VGm), se(-1, :VGm), m(1, :VGm), se(1, :VGm), P["$(x.j)|-1"][1], P["$(x.j)|1"][1], rows[end].rm, rows[end].rp, sk, ss,
-             m(-1, :genm), m(1, :genm), m(-1, :VGm) / m(-1, :genm), m(1, :VGm) / m(1, :genm), sg, m(-1, :Wpre), m(1, :Wpre), P["$(x.j)|-1"][2], P["$(x.j)|1"][2],
-             m(0, :VGm), std(v(0, :VGm)), length(v(0, :VGm)), D.gv[rowof[x.id]])
+        sayf(
+            "    %2d L %4d ω %.3f | V_G kernel ω− %.5f (%.5f) ω+ %.5f (%.5f)  screen %.5f %.5f  screen/kernel %.3f %.3f | s_VG kernel % .3f screen % .3f | kernel genic %.5f %.5f (V_G/genic %.3f %.3f; s_genic % .3f) | W̄ kernel %.4f %.4f screen %.4f %.4f | at ω: kernel pilot V_G %.5f (sd %.5f, n %d), table row %.5f",
+            x.j, x.L, x.omega, m(-1, :VGm), se(-1, :VGm), m(1, :VGm), se(1, :VGm), P["$(x.j)|-1"][1], P["$(x.j)|1"][1], rows[end].rm, rows[end].rp, sk, ss,
+            m(-1, :genm), m(1, :genm), m(-1, :VGm) / m(-1, :genm), m(1, :VGm) / m(1, :genm), sg, m(-1, :Wpre), m(1, :Wpre), P["$(x.j)|-1"][2], P["$(x.j)|1"][2],
+            m(0, :VGm), std(v(0, :VGm)), length(v(0, :VGm)), D.gv[rowof[x.id]]
+        )
     end
     isempty(rows) && return
-    sayf("    medians over %d inputs: s_VG kernel % .3f, screen % .3f, screen − kernel % .3f (mean % .3f); screen/kernel V_G at ω− %.3f, at ω+ %.3f", length(rows),
-         median(r.sk for r in rows), median(r.ss for r in rows), median(r.ss - r.sk for r in rows), mean(r.ss - r.sk for r in rows), median(r.rm for r in rows),
-         median(r.rp for r in rows))
+    return sayf(
+        "    medians over %d inputs: s_VG kernel % .3f, screen % .3f, screen − kernel % .3f (mean % .3f); screen/kernel V_G at ω− %.3f, at ω+ %.3f", length(rows),
+        median(r.sk for r in rows), median(r.ss for r in rows), median(r.ss - r.sk for r in rows), mean(r.ss - r.sk for r in rows), median(r.rm for r in rows),
+        median(r.rp for r in rows)
+    )
 end
 function emfd()
     E = read_csv(ncache("emfd.csv"))
-    Dict((parse(Int, e.j), String(e.closure), parse(Int, e.arm)) => (; k50 = pf64(e.k50), e = pf64(e.e), status = String(e.status), continued = e.continued == "true") for e in E)
+    return Dict((parse(Int, e.j), String(e.closure), parse(Int, e.arm)) => (; k50 = pf64(e.k50), e = pf64(e.e), status = String(e.status), continued = e.continued == "true") for e in E)
 end
 
 function local_mode()
@@ -710,44 +776,58 @@ function local_mode()
         eA, sA = slopeA((; β = fits[x.L].β, V = fits[x.L].V), nbin(x.omega))
         sc0 = get(E, (x.j, "screen", 0), (; k50 = NaN, e = NaN, status = "", continued = false))
         kmid = sqrt(ke.k50m * ke.k50p)
-        r = (; x.j, x.id, x.L, x.omega, ke, eA, sA, fd_screen = fdof(x.j, "screen"), fd_grid = fdof(x.j, "gridld"), fd_nold = fdof(x.j, "nold"),
-             fd_rare = fdof(x.j, "rare"), loc = sc0.e, k50_screen = sc0.k50, kmid,
-             lvl_m = get(E, (x.j, "screen", -1), (; k50 = NaN)).k50 / ke.k50m, lvl_p = get(E, (x.j, "screen", 1), (; k50 = NaN)).k50 / ke.k50p)
+        r = (;
+            x.j, x.id, x.L, x.omega, ke, eA, sA, fd_screen = fdof(x.j, "screen"), fd_grid = fdof(x.j, "gridld"), fd_nold = fdof(x.j, "nold"),
+            fd_rare = fdof(x.j, "rare"), loc = sc0.e, k50_screen = sc0.k50, kmid,
+            lvl_m = get(E, (x.j, "screen", -1), (; k50 = NaN)).k50 / ke.k50m, lvl_p = get(E, (x.j, "screen", 1), (; k50 = NaN)).k50 / ke.k50p,
+        )
         push!(rows, r)
         sayf("  %2d %-34s L %4d ω %.3f", x.j, x.id, x.L, x.omega)
         sayf("       kernel: rates %s", join([@sprintf("%.4f", k) for k in ke.ks], " "))
         sayf("               alive ω− %s", join([isnan(f) ? "  -" : @sprintf("%3.0f", 100f) for f in ke.fm], " "))
         sayf("               alive ω+ %s", join([isnan(f) ? "  -" : @sprintf("%3.0f", 100f) for f in ke.fp], " "))
-        sayf("               k50(ω−) %.4f (se of log %.3f)  k50(ω+) %.4f (%.3f)  e_ω % .3f [% .3f, % .3f]%s  elog % .3f  width %.3f", ke.k50m, ke.sem, ke.k50p,
-             ke.sep, ke.e, ke.lo, ke.hi, ke.covered ? "" : "  GRID DOES NOT COVER", ke.elog, ke.width)
-        sayf("       emulator: screen fd % .3f (loc % .3f, %s)  grid+LD fd % .3f  no-LD fd % .3f  rare fd % .3f | table A % .3f (%.3f)", r.fd_screen, r.loc,
-             sc0.status, r.fd_grid, r.fd_nold, r.fd_rare, eA, sA)
-        sayf("       levels: screen k50 / kernel k50 at ω− %.2f, at ω+ %.2f; table model A k50 / kernel (geometric mean of arms) %.2f", r.lvl_m, r.lvl_p,
-             x.k50_tab / kmid)
+        sayf(
+            "               k50(ω−) %.4f (se of log %.3f)  k50(ω+) %.4f (%.3f)  e_ω % .3f [% .3f, % .3f]%s  elog % .3f  width %.3f", ke.k50m, ke.sem, ke.k50p,
+            ke.sep, ke.e, ke.lo, ke.hi, ke.covered ? "" : "  GRID DOES NOT COVER", ke.elog, ke.width
+        )
+        sayf(
+            "       emulator: screen fd % .3f (loc % .3f, %s)  grid+LD fd % .3f  no-LD fd % .3f  rare fd % .3f | table A % .3f (%.3f)", r.fd_screen, r.loc,
+            sc0.status, r.fd_grid, r.fd_nold, r.fd_rare, eA, sA
+        )
+        sayf(
+            "       levels: screen k50 / kernel k50 at ω− %.2f, at ω+ %.2f; table model A k50 / kernel (geometric mean of arms) %.2f", r.lvl_m, r.lvl_p,
+            x.k50_tab / kmid
+        )
     end
     isempty(rows) && return
     say("\n  summary (inputs whose grid covers both arms):")
     ok = [r for r in rows if r.ke.covered]
     sayf("    n %d of %d", length(ok), length(rows))
-    for (lab, g) in (("kernel", r -> r.ke.e), ("kernel (logistic)", r -> r.ke.elog), ("screen fd", r -> r.fd_screen), ("screen local", r -> r.loc),
-                     ("grid+LD fd", r -> r.fd_grid), ("no-LD fd", r -> r.fd_nold), (":rare_alleles fd", r -> r.fd_rare), ("table model A (bin)", r -> r.eA))
+    for (lab, g) in (
+            ("kernel", r -> r.ke.e), ("kernel (logistic)", r -> r.ke.elog), ("screen fd", r -> r.fd_screen), ("screen local", r -> r.loc),
+            ("grid+LD fd", r -> r.fd_grid), ("no-LD fd", r -> r.fd_nold), (":rare_alleles fd", r -> r.fd_rare), ("table model A (bin)", r -> r.eA),
+        )
         v = filter(isfinite, [g(r) for r in ok])
         isempty(v) && continue
         sayf("    %-22s median % .3f  mean % .3f  [min % .3f, max % .3f]  n %d", lab, median(v), mean(v), minimum(v), maximum(v), length(v))
     end
     w = [1 / r.ke.se^2 for r in ok]
-    sayf("    kernel, inverse-variance weighted mean % .3f (se %.3f); screen fd − kernel: mean % .3f, median % .3f; inputs with the screen's fd outside the kernel's CI: %d of %d",
-         sum(w .* [r.ke.e for r in ok]) / sum(w), sqrt(1 / sum(w)), mean(r.fd_screen - r.ke.e for r in ok if isfinite(r.fd_screen)),
-         med([r.fd_screen - r.ke.e for r in ok]), count(r -> isfinite(r.fd_screen) && !(r.ke.lo <= r.fd_screen <= r.ke.hi), ok), length(ok))
+    sayf(
+        "    kernel, inverse-variance weighted mean % .3f (se %.3f); screen fd − kernel: mean % .3f, median % .3f; inputs with the screen's fd outside the kernel's CI: %d of %d",
+        sum(w .* [r.ke.e for r in ok]) / sum(w), sqrt(1 / sum(w)), mean(r.fd_screen - r.ke.e for r in ok if isfinite(r.fd_screen)),
+        med([r.fd_screen - r.ke.e for r in ok]), count(r -> isfinite(r.fd_screen) && !(r.ke.lo <= r.fd_screen <= r.ke.hi), ok), length(ok)
+    )
     for (lab, sel) in (("L 100", r -> r.L == 100), ("L 500", r -> r.L == 500), ("L 1000", r -> r.L == 1000), ("ω < 1", r -> r.omega < 1), ("ω ≥ 1", r -> r.omega >= 1))
         v = filter(sel, ok)
         isempty(v) && continue
         ww = [1 / r.ke.se^2 for r in v]
-        sayf("    %-7s n %d  kernel weighted mean % .3f (se %.3f)  screen fd mean % .3f  table A mean % .3f", lab, length(v), sum(ww .* [r.ke.e for r in v]) / sum(ww),
-             sqrt(1 / sum(ww)), mean(filter(isfinite, [r.fd_screen for r in v])), mean(r.eA for r in v))
+        sayf(
+            "    %-7s n %d  kernel weighted mean % .3f (se %.3f)  screen fd mean % .3f  table A mean % .3f", lab, length(v), sum(ww .* [r.ke.e for r in v]) / sum(ww),
+            sqrt(1 / sum(ww)), mean(filter(isfinite, [r.fd_screen for r in v])), mean(r.eA for r in v)
+        )
     end
     serialize(ncache("local.jls"), rows)
-    premove_report(ins, R)
+    return premove_report(ins, R)
 end
 
 
@@ -761,12 +841,12 @@ const C0 = 1 / (0.4 * sqrt(2π))
 trajfile(j, arm, r) = joinpath(NRAW, "traj", "j$(j)_arm$(arm)_r$(r).jls")
 function traj_rate(R, j)
     ke = kernel_elasticity(R, j; boot = 2)
-    TRAJ_FRAC * min(ke.k50m, ke.k50p)
+    return TRAJ_FRAC * min(ke.k50m, ke.k50p)
 end
 function emul_traj(p; spectrum = NSCREEN)
     q = Params(p; Sample = 1, NoGenerations = 2000 + HOR, MoveFitnessSDGen = 2000)
     m = run_moments(q; VG = QTLSim.burnin_start_vg(p), erosion = true, loci = :spectrum, spectrum)
-    (; t = m.gen .- 2000, VG = m.geno_var, VP = m.pheno_var, lag = m.theta .- m.pheno_mean, Wbar = m.mean_fitness, extinct = m.extinct)
+    return (; t = m.gen .- 2000, VG = m.geno_var, VP = m.pheno_var, lag = m.theta .- m.pheno_mean, Wbar = m.mean_fitness, extinct = m.extinct)
 end
 function traj_mode()
     ins = kinputs(); R = kruns()
@@ -780,7 +860,7 @@ function traj_mode()
         serialize(trajfile(x.j, arm, r), krun(p, KSEED + 10_000_000 * x.j + 300_000 + r; traj = true))
     end
     ef = ncache("emtraj.jls")
-    E = isfile(ef) ? deserialize(ef) : Dict{Any,Any}()
+    E = isfile(ef) ? deserialize(ef) : Dict{Any, Any}()
     ejobs = [(x, arm, cl) for x in ins for arm in (-1, 1) for cl in (:screen, :nold) if !haskey(E, (x.j, arm, cl))]
     lk = ReentrantLock()
     Threads.@threads :greedy for (x, arm, cl) in ejobs
@@ -791,7 +871,7 @@ function traj_mode()
         end
     end
     serialize(ef, E)
-    links_mode()
+    return links_mode()
 end
 
 "Mean over the kernel runs alive of field f over the window (a, b) of generations after the move."
@@ -805,11 +885,11 @@ function kwin(runs, f, a, b; x = :gen)
             s += v[i]; n += 1
         end
     end
-    n > 0 ? s / n : NaN
+    return n > 0 ? s / n : NaN
 end
 function ewin(tr, f, a, b)
     v = [getfield(tr, f)[i] for i in eachindex(tr.t) if a <= tr.t[i] <= b && isfinite(getfield(tr, f)[i])]
-    isempty(v) ? NaN : mean(v)
+    return isempty(v) ? NaN : mean(v)
 end
 function links_mode()
     ins = kinputs(); R = kruns()
@@ -818,14 +898,16 @@ function links_mode()
     say("  windows of generations after the move: $(WINDOWS); kernel: mean over the $TRAJ_R runs (alive) and the window; lag = θ − z̄;")
     say("  Gaussian checks in the kernel over the whole move: realised selection response of the mean genotype / (V_G·λ/S), and mean fitness /")
     say("  (c·ω/√S·exp(−λ²/2S)), S = ω² + V_P (the run's own V_G, V_P, λ per generation).")
-    S = Dict{Tuple{String,Int},Vector{NamedTuple}}()
+    S = Dict{Tuple{String, Int}, Vector{NamedTuple}}()
     for x in ins
         runs = Dict(arm => [deserialize(trajfile(x.j, arm, r)) for r in 1:TRAJ_R if isfile(trajfile(x.j, arm, r))] for arm in (-1, 1))
         (isempty(runs[-1]) || isempty(runs[1])) && continue
         k = traj_rate(R, x.j)
-        sayf("  %2d %-34s L %4d ω %.3f  rate %.4f; kernel runs dead before +2000: ω− %d/%d, ω+ %d/%d; emulator extinct: screen %s/%s, no-LD %s/%s", x.j, x.id, x.L,
-             x.omega, k, count(r -> r.extinct_gen >= 0, runs[-1]), length(runs[-1]), count(r -> r.extinct_gen >= 0, runs[1]), length(runs[1]),
-             E[(x.j, -1, :screen)].extinct, E[(x.j, 1, :screen)].extinct, E[(x.j, -1, :nold)].extinct, E[(x.j, 1, :nold)].extinct)
+        sayf(
+            "  %2d %-34s L %4d ω %.3f  rate %.4f; kernel runs dead before +2000: ω− %d/%d, ω+ %d/%d; emulator extinct: screen %s/%s, no-LD %s/%s", x.j, x.id, x.L,
+            x.omega, k, count(r -> r.extinct_gen >= 0, runs[-1]), length(runs[-1]), count(r -> r.extinct_gen >= 0, runs[1]), length(runs[1]),
+            E[(x.j, -1, :screen)].extinct, E[(x.j, 1, :screen)].extinct, E[(x.j, -1, :nold)].extinct, E[(x.j, 1, :nold)].extinct
+        )
         for arm in (-1, 1)
             ω = armω(x.omega, arm)
             num = 0.0; den = 0.0; wr = 0.0; nw = 0
@@ -846,8 +928,12 @@ function links_mode()
                 nv = [ewin(E[(x.j, arm, :nold)], f, a, b) for arm in (-1, 1)]
                 sens(v) = f === :Wbar ? (log(-log(v[2] / C0)) - log(-log(v[1] / C0))) / (2NDELTA) : (log(abs(v[2])) - log(abs(v[1]))) / (2NDELTA)
                 line *= @sprintf(" | %s k %.4g %.4g s %.4g %.4g n %.4g %.4g", lab, kv[1], kv[2], sv[1], sv[2], nv[1], nv[2])
-                f === :Wbar || push!(get!(S, (lab, wi), NamedTuple[]), (; x.j, x.L, x.omega, k = sens(kv), s = sens(sv), n = sens(nv),
-                                                                       rm = sv[1] / kv[1], rp = sv[2] / kv[2], nm = nv[1] / kv[1], np = nv[2] / kv[2]))
+                f === :Wbar || push!(
+                    get!(S, (lab, wi), NamedTuple[]), (;
+                        x.j, x.L, x.omega, k = sens(kv), s = sens(sv), n = sens(nv),
+                        rm = sv[1] / kv[1], rp = sv[2] / kv[2], nm = nv[1] / kv[1], np = nv[2] / kv[2],
+                    )
+                )
             end
             say(line)
             if wi <= 2
@@ -863,11 +949,13 @@ function links_mode()
         v = get(S, (lab, wi), NamedTuple[])
         v = [z for z in v if isfinite(z.k) && isfinite(z.s)]
         isempty(v) && continue
-        sayf("    %-4s t %5d..%-5d n %2d  kernel % .3f | screen % .3f | no-LD % .3f | screen − kernel median % .3f mean % .3f | level screen/kernel ω− %.3f ω+ %.3f; no-LD/kernel %.3f %.3f",
-             lab, WINDOWS[wi][1], WINDOWS[wi][2], length(v), median(z.k for z in v), median(z.s for z in v), med([z.n for z in v]), median(z.s - z.k for z in v),
-             mean(z.s - z.k for z in v), median(z.rm for z in v), median(z.rp for z in v), med([z.nm for z in v]), med([z.np for z in v]))
+        sayf(
+            "    %-4s t %5d..%-5d n %2d  kernel % .3f | screen % .3f | no-LD % .3f | screen − kernel median % .3f mean % .3f | level screen/kernel ω− %.3f ω+ %.3f; no-LD/kernel %.3f %.3f",
+            lab, WINDOWS[wi][1], WINDOWS[wi][2], length(v), median(z.k for z in v), median(z.s for z in v), med([z.n for z in v]), median(z.s - z.k for z in v),
+            mean(z.s - z.k for z in v), median(z.rm for z in v), median(z.rp for z in v), med([z.nm for z in v]), med([z.np for z in v])
+        )
     end
-    serialize(ncache("links.jls"), S)
+    return serialize(ncache("links.jls"), S)
 end
 
 
@@ -889,8 +977,10 @@ function blocks_mode()
         p = Params(readp(x.id); InitFitnessSD = armω(x.omega, arm))
         k0 = arm < 0 ? kes[x.j].k50m : kes[x.j].k50p
         t = time()
-        r = QTLSim.blocks_half_survival_rate(p; blocks = min(160, x.L), within = :gaussian, replicates = BLOCK_R, seed = NSELSEED + 500 + x.j,
-                                             bracket = (k0 * exp(-0.3), k0 * exp(0.3)))
+        r = QTLSim.blocks_half_survival_rate(
+            p; blocks = min(160, x.L), within = :gaussian, replicates = BLOCK_R, seed = NSELSEED + 500 + x.j,
+            bracket = (k0 * exp(-0.3), k0 * exp(0.3))
+        )
         append_line(f, "key,j,arm,omega,k50,evals,sec", join(Any["$(x.j)|$arm", x.j, arm, p.InitFitnessSD, r.k50, r.evals, round(time() - t; digits = 1)], ","))
     end
     B = read_csv(f)
@@ -898,15 +988,18 @@ function blocks_mode()
         a = [pf64(b.k50) for b in B if b.key == "$(x.j)|-1"]; c = [pf64(b.k50) for b in B if b.key == "$(x.j)|1"]
         (isempty(a) || isempty(c)) && continue
         ke = kernel_elasticity(R, x.j)
-        sayf("    %2d %-34s L %4d ω %.3f  blocks k50(ω−) %.4f k50(ω+) %.4f  e_ω % .3f | kernel k50 %.4f %.4f  e_ω % .3f [% .3f, % .3f] | blocks/kernel %.2f %.2f",
-             x.j, x.id, x.L, x.omega, a[1], c[1], (log(c[1]) - log(a[1])) / (2NDELTA), ke.k50m, ke.k50p, ke.e, ke.lo, ke.hi, a[1] / ke.k50m, c[1] / ke.k50p)
+        sayf(
+            "    %2d %-34s L %4d ω %.3f  blocks k50(ω−) %.4f k50(ω+) %.4f  e_ω % .3f | kernel k50 %.4f %.4f  e_ω % .3f [% .3f, % .3f] | blocks/kernel %.2f %.2f",
+            x.j, x.id, x.L, x.omega, a[1], c[1], (log(c[1]) - log(a[1])) / (2NDELTA), ke.k50m, ke.k50p, ke.e, ke.lo, ke.hi, a[1] / ke.k50m, c[1] / ke.k50p
+        )
     end
+    return
 end
 
 # ---------------------------------------------------------------------------------------------
 dispatch() = NMODE == "table" ? table_mode() : NMODE == "curve" ? curve_mode() : NMODE == "vgmove" ? vgmove_mode() : NMODE == "select" ? select_mode() :
-             NMODE == "pilot" ? pilot_mode() : NMODE == "pilotreport" ? pilot_report() : NMODE == "kernel" ? kernel_mode() : NMODE == "emfd" ? emfd_mode() :
-             NMODE == "local" ? local_mode() : NMODE == "traj" ? traj_mode() : NMODE == "links" ? links_mode() : NMODE == "blocks" ? blocks_mode() : error("unknown mode $NMODE")
+    NMODE == "pilot" ? pilot_mode() : NMODE == "pilotreport" ? pilot_report() : NMODE == "kernel" ? kernel_mode() : NMODE == "emfd" ? emfd_mode() :
+    NMODE == "local" ? local_mode() : NMODE == "traj" ? traj_mode() : NMODE == "links" ? links_mode() : NMODE == "blocks" ? blocks_mode() : error("unknown mode $NMODE")
 if abspath(PROGRAM_FILE) == @__FILE__
     t0 = time()
     LOG[] = open(ncache("out_$(NMODE).txt"), "w")

@@ -21,25 +21,33 @@ const R = isempty(ARGS) ? 40 : parse(Int, ARGS[1])
 const LOG = open(joinpath(@__DIR__, "valid_traits.log"), "w")
 say(s) = (print(stdout, s); print(LOG, s); flush(LOG))
 
-base = Params(PopSize = 500, NoQTL = 1, Ploidy = 2, NoGenerations = 2000, PhenotypeVar = 0.02, Heritability = 0.5,
-              MutationScalar = 0.02, MutationRatePerGamete = 0.5, InitFitnessSD = 0.3)
+base = Params(
+    PopSize = 500, NoQTL = 1, Ploidy = 2, NoGenerations = 2000, PhenotypeVar = 0.02, Heritability = 0.5,
+    MutationScalar = 0.02, MutationRatePerGamete = 0.5, InitFitnessSD = 0.3
+)
 pA = Params(base; NoTraits = 2, MutCov = muteVar(base) .* [1.0 0.4; 0.4 0.5], SelCorr = -0.3)
-pB = Params(pA; NoQTL = 10, RecombPoissonMean = 2.0, MoveFitnessSDGen = 1000, MoveType = :continuous,
-            MoveFitnessSD = 0.001, MoveDirection = [1.0, 2.0])
+pB = Params(
+    pA; NoQTL = 10, RecombPoissonMean = 2.0, MoveFitnessSDGen = 1000, MoveType = :continuous,
+    MoveFitnessSD = 0.001, MoveDirection = [1.0, 2.0]
+)
 
 "A run's columns, from the kernel or from SLiM: gen, nsurv, the trait means, G's upper triangle and the optimum."
 function kernel_run(p, seed)
     o = simulate(p; seed)
-    (; gen = o.gen, nsurv = o.nsurv, z = o.trait_mean, G = [[g[1, 1], g[1, 2], g[2, 2]] for g in o.gmatrix],
-       theta = [o.trait_mean[i] + o.trait_lag[i] for i in eachindex(o.gen)], extinct = o.extinct)
+    return (;
+        gen = o.gen, nsurv = o.nsurv, z = o.trait_mean, G = [[g[1, 1], g[1, 2], g[2, 2]] for g in o.gmatrix],
+        theta = [o.trait_mean[i] + o.trait_lag[i] for i in eachindex(o.gen)], extinct = o.extinct,
+    )
 end
 function slim_run(path, seed)
     out = read(`$SLIM -s $seed $path`, String)
     rows = [split(l, '\t') for l in split(out, '\n') if occursin(r"^\d+\t", l)]
     f(r, i) = parse(Float64, r[i])
-    (; gen = [parse(Int, r[1]) for r in rows], nsurv = [parse(Int, r[4]) for r in rows],
-       z = [[f(r, 7), f(r, 8)] for r in rows], G = [[f(r, 9), f(r, 10), f(r, 11)] for r in rows],
-       theta = [[f(r, 12), f(r, 13)] for r in rows], extinct = occursin("Pop all died.", out))
+    return (;
+        gen = [parse(Int, r[1]) for r in rows], nsurv = [parse(Int, r[4]) for r in rows],
+        z = [[f(r, 7), f(r, 8)] for r in rows], G = [[f(r, 9), f(r, 10), f(r, 11)] for r in rows],
+        theta = [[f(r, 12), f(r, 13)] for r in rows], extinct = occursin("Pop all died.", out),
+    )
 end
 
 window(r, lo, hi) = findall(g -> lo <= g <= hi, r.gen)
@@ -53,14 +61,14 @@ function both(p, seed0)
     end
     rm(path; force = true)
     any(r -> r.extinct, k) || any(r -> r.extinct, s) ? @warn("extinctions in a scenario meant to survive") : nothing
-    k, s
+    return k, s
 end
 
 const PMIN = Ref(1.0)
 function report(name, a, b)
     pv = pvalue(ApproximateTwoSampleKSTest(Float64.(a), Float64.(b)))
     PMIN[] = min(PMIN[], pv)
-    say(@sprintf("  %-38s kernel %10.4g ± %-9.2g SLiM %10.4g ± %-9.2g KS p = %.3f\n", name, mean(a), std(a), mean(b), std(b), pv))
+    return say(@sprintf("  %-38s kernel %10.4g ± %-9.2g SLiM %10.4g ± %-9.2g KS p = %.3f\n", name, mean(a), std(a), mean(b), std(b), pv))
 end
 
 say("QTLSim kernel vs generated SLiM model, two traits, R = $R runs each, $(Threads.nthreads()) threads\n")
@@ -74,8 +82,12 @@ end
 corr(r) = wmean([g[2] / sqrt(g[1] * g[3]) for g in r.G], r, 1000, 1999)
 report("genetic correlation", corr.(k), corr.(s))
 report("survivors", [wmean(r.nsurv, r, 1000, 1999) for r in k], [wmean(r.nsurv, r, 1000, 1999) for r in s])
-say(@sprintf("  (%.0f s; theory: gaussian_G for one locus, per-locus sum gaussian_G_loci G11 = %.4g)\n\n",
-             t, gaussian_G_loci(pA)[1, 1]))
+say(
+    @sprintf(
+        "  (%.0f s; theory: gaussian_G for one locus, per-locus sum gaussian_G_loci G11 = %.4g)\n\n",
+        t, gaussian_G_loci(pA)[1, 1]
+    )
+)
 
 say("── B: ten loci, the optimum moving 0.001 per generation along (1, 2) from 1000, generations 1500-1999 ──\n")
 t0 = time(); k, s = both(pB, 20_000); t = time() - t0

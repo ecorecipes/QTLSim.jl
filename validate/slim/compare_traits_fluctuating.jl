@@ -38,9 +38,11 @@ const LOG = open(joinpath(@__DIR__, "valid_traits_fluctuating.log"), "w")
 say(s) = (print(stdout, s); print(LOG, s); flush(LOG))
 const LO, HI = 1500, 2499
 
-base = Params(PopSize = 500, NoQTL = 10, Ploidy = 2, NoGenerations = 2500, PhenotypeVar = 1.0, Heritability = 0.5,
-              MutationScalar = 0.01, MutationRatePerGamete = 0.02, RecombPoissonMean = 2.0, InitFitnessSD = 1.5,
-              NoTraits = 2, MutCorr = 0.4, SelCorr = -0.3, MoveFitnessSDGen = 1000, MoveFitnessSD = 0.0)
+base = Params(
+    PopSize = 500, NoQTL = 10, Ploidy = 2, NoGenerations = 2500, PhenotypeVar = 1.0, Heritability = 0.5,
+    MutationScalar = 0.01, MutationRatePerGamete = 0.02, RecombPoissonMean = 2.0, InitFitnessSD = 1.5,
+    NoTraits = 2, MutCorr = 0.4, SelCorr = -0.3, MoveFitnessSDGen = 1000, MoveFitnessSD = 0.0
+)
 const Σ = [0.2 0.05; 0.05 0.1]
 pF1 = Params(base; MoveType = :red_noise, MoveNoiseCov = Σ, MoveAutocorr = 0.7)
 pF2 = Params(base; MoveType = :periodic, MoveAmplitude = 0.6, MovePeriod = 25.0, FluctDirection = [1.0, -1.0])
@@ -48,16 +50,20 @@ pF2 = Params(base; MoveType = :periodic, MoveAmplitude = 0.6, MovePeriod = 25.0,
 "A run's columns, from the kernel or from SLiM: gen, the trait means, G's upper triangle and the optimum."
 function kernel_run(p, seed)
     o = simulate(p; seed)
-    (; gen = o.gen, z = o.trait_mean, G = [[g[1, 1], g[1, 2], g[2, 2]] for g in o.gmatrix],
-       theta = [o.trait_mean[i] + o.trait_lag[i] for i in eachindex(o.gen)], extinct = o.extinct)
+    return (;
+        gen = o.gen, z = o.trait_mean, G = [[g[1, 1], g[1, 2], g[2, 2]] for g in o.gmatrix],
+        theta = [o.trait_mean[i] + o.trait_lag[i] for i in eachindex(o.gen)], extinct = o.extinct,
+    )
 end
 function slim_run(path, seed)
     out = read(`$SLIM -s $seed $path`, String)
     rows = [split(l, '\t') for l in split(out, '\n') if occursin(r"^\d+\t", l)]
     f(r, i) = parse(Float64, r[i])
-    (; gen = [parse(Int, r[1]) for r in rows], z = [[f(r, 7), f(r, 8)] for r in rows],
-       G = [[f(r, 9), f(r, 10), f(r, 11)] for r in rows], theta = [[f(r, 12), f(r, 13)] for r in rows],
-       extinct = occursin("Pop all died.", out))
+    return (;
+        gen = [parse(Int, r[1]) for r in rows], z = [[f(r, 7), f(r, 8)] for r in rows],
+        G = [[f(r, 9), f(r, 10), f(r, 11)] for r in rows], theta = [[f(r, 12), f(r, 13)] for r in rows],
+        extinct = occursin("Pop all died.", out),
+    )
 end
 
 window(r) = findall(g -> LO <= g <= HI, r.gen)
@@ -65,7 +71,7 @@ window(r) = findall(g -> LO <= g <= HI, r.gen)
 function stats(r)
     w = window(r)
     λ = [r.theta[j] - r.z[j] for j in w]
-    (L = [mean(x[1]^2 for x in λ), mean(x[1] * x[2] for x in λ), mean(x[2]^2 for x in λ)], G = mean(r.G[w]))
+    return (L = [mean(x[1]^2 for x in λ), mean(x[1] * x[2] for x in λ), mean(x[2]^2 for x in λ)], G = mean(r.G[w]))
 end
 
 function both(p, seed0)
@@ -76,7 +82,7 @@ function both(p, seed0)
     end
     rm(path; force = true)
     any(r -> r.extinct, k) || any(r -> r.extinct, s) ? @warn("extinctions in a scenario meant to survive") : nothing
-    stats.(k), stats.(s)
+    return stats.(k), stats.(s)
 end
 
 const PMIN = Ref(1.0)
@@ -84,7 +90,7 @@ const FAIL = String[]
 function report(name, a, b)
     pv = pvalue(ApproximateTwoSampleKSTest(Float64.(a), Float64.(b)))
     PMIN[] = min(PMIN[], pv)
-    say(@sprintf("  %-10s kernel %10.4g ± %-9.2g SLiM %10.4g ± %-9.2g KS p = %.3f\n", name, mean(a), std(a), mean(b), std(b), pv))
+    return say(@sprintf("  %-10s kernel %10.4g ± %-9.2g SLiM %10.4g ± %-9.2g KS p = %.3f\n", name, mean(a), std(a), mean(b), std(b), pv))
 end
 
 function theory(name, k, Λ)
@@ -95,19 +101,34 @@ function theory(name, k, Λ)
         scale = sqrt(Λ[a, a] * Λ[b, b])
         ok = abs(m - Λ[a, b]) - 1.96se <= 0.1 * scale
         ok || push!(FAIL, "$name $lab against theory")
-        say(@sprintf("    %-4s theory %9.4g  kernel %9.4g ± %-8.2g (dev %+6.1f%% of scale)  %s\n", lab, Λ[a, b], m, 1.96se,
-                     100 * (m - Λ[a, b]) / scale, ok ? "ok" : "FAIL"))
+        say(
+            @sprintf(
+                "    %-4s theory %9.4g  kernel %9.4g ± %-8.2g (dev %+6.1f%% of scale)  %s\n", lab, Λ[a, b], m, 1.96se,
+                100 * (m - Λ[a, b]) / scale, ok ? "ok" : "FAIL"
+            )
+        )
     end
+    return
 end
 
 say("QTLSim kernel vs theory vs generated SLiM model: fluctuating optima with two traits, R = $R runs each, $(Threads.nthreads()) threads\n")
-say(@sprintf("N = %d, %d loci, V_E = %.2g, M = %s, Ω = %s; windows %d-%d\n\n", base.PopSize, base.NoQTL, envVar(base),
-             string(round.(mutational_covariance(base); digits = 5)), string(round.(selection_covariance(base); digits = 4)), LO, HI))
+say(
+    @sprintf(
+        "N = %d, %d loci, V_E = %.2g, M = %s, Ω = %s; windows %d-%d\n\n", base.PopSize, base.NoQTL, envVar(base),
+        string(round.(mutational_covariance(base); digits = 5)), string(round.(selection_covariance(base); digits = 4)), LO, HI
+    )
+)
 A = selection_variance_matrix(base)
-for (name, p, seed0, pred) in (("F1 red noise, Σ = [0.2 0.05; 0.05 0.1], ρ = 0.7", pF1, 30_000,
-                                G -> red_noise_lag_cov(Σ, 0.7; G, A)),
-                               ("F2 periodic, amplitude 0.6, period 25, along (1, -1)/√2", pF2, 40_000,
-                                G -> 0.6^2 .* periodic_lag_cov(25.0, fluct_direction(pF2); G, A)))
+for (name, p, seed0, pred) in (
+        (
+            "F1 red noise, Σ = [0.2 0.05; 0.05 0.1], ρ = 0.7", pF1, 30_000,
+            G -> red_noise_lag_cov(Σ, 0.7; G, A),
+        ),
+        (
+            "F2 periodic, amplitude 0.6, period 25, along (1, -1)/√2", pF2, 40_000,
+            G -> 0.6^2 .* periodic_lag_cov(25.0, fluct_direction(pF2); G, A),
+        ),
+    )
     say("── $name ──\n")
     t0 = time(); k, s = both(p, seed0); t = time() - t0
     for (i, nm) in enumerate(("L11", "L12", "L22"))

@@ -110,12 +110,18 @@ const NREP = 40
 const GRID = (0.6, 0.8, 0.88, 0.94, 0.97, 1.0, 1.03, 1.06, 1.12, 1.25, 1.6)
 const SLOPES = (0.0, 0.25, 0.5, 0.75)
 const COST = 0.5
-const SETS = (L100 = Params(Sample = 10, PopSize = 1000, Ploidy = 2, NoQTL = 100, RecombPoissonMean = 3.0,
-                            PhenotypeVar = 0.03, Heritability = 0.4, MutationScalar = 0.005,
-                            MutationRatePerGamete = 1e-4, InitFitnessSD = 4.0, MoveType = :continuous),
-              L500 = Params(Sample = 10, PopSize = 1000, Ploidy = 2, NoQTL = 500, RecombPoissonMean = 3.0,
-                            PhenotypeVar = 0.05, Heritability = 0.3, MutationScalar = 0.008,
-                            MutationRatePerGamete = 1e-4, InitFitnessSD = 3.0, MoveType = :continuous))
+const SETS = (
+    L100 = Params(
+        Sample = 10, PopSize = 1000, Ploidy = 2, NoQTL = 100, RecombPoissonMean = 3.0,
+        PhenotypeVar = 0.03, Heritability = 0.4, MutationScalar = 0.005,
+        MutationRatePerGamete = 1.0e-4, InitFitnessSD = 4.0, MoveType = :continuous
+    ),
+    L500 = Params(
+        Sample = 10, PopSize = 1000, Ploidy = 2, NoQTL = 500, RecombPoissonMean = 3.0,
+        PhenotypeVar = 0.05, Heritability = 0.3, MutationScalar = 0.008,
+        MutationRatePerGamete = 1.0e-4, InitFitnessSD = 3.0, MoveType = :continuous
+    ),
+)
 const DEMS = (fixed = (Demography = :fixed,), bh = (Demography = :beverton_holt, GrowthRate = 2.0))
 # half-survival rates of the pilot's second stage (b = 0, 12 replicates, plasticity_rates_pilot.log), per generation
 const K50_PILOT = Dict((:L100, :fixed) => 0.02219, (:L100, :bh) => 0.0153, (:L500, :fixed) => 0.05212, (:L500, :bh) => 0.03774)
@@ -125,19 +131,19 @@ function costfactor(set, dem, b)
     p0 = Params(SETS[set]; DEMS[dem]...)
     f = sustainable_rate(Params(p0; Plasticity = b, PlasticityCostSD = COST); VG = geneticVar(p0)) * (1 - b) /
         sustainable_rate(p0; VG = geneticVar(p0))
-    f > 0 ? f : 1.0
+    return f > 0 ? f : 1.0
 end
 
 "Burn in a population of `p` for BURN generations; the World, or `nothing` if it died."
 function burnin(p::Params, seed)
     w = World(p); rng = MersenneTwister(seed)
     init_env!(w, rng)
-    for it in 0:BURN-1
+    for it in 0:(BURN - 1)
         w.gen = it
         generation!(w, rng)
         w.extinct && return nothing
     end
-    w
+    return w
 end
 
 "Run a copy of the burnt-in `w0` for up to CAP generations with the optimum moving at `k` and slope `b`."
@@ -147,22 +153,26 @@ function branch(w0::World, k, b, seed)
     rng = MersenneTwister(seed)
     rec = QTLSim.records()
     text = CAP
-    for it in BURN:BURN+CAP-1
+    for it in BURN:(BURN + CAP - 1)
         w.gen = it
         generation!(w, rng; rec)
         w.extinct && (text = it - BURN; break)
     end
     late = findall(g -> g >= BURN + 500, rec.gen)
-    (extinct = w.extinct, text, lag = w.extinct || isempty(late) ? NaN : mean(rec.theta[late] .- rec.pheno_mean[late]),
-     vgmove = w.extinct || isempty(late) ? NaN : mean(rec.geno_var[late]))
+    return (
+        extinct = w.extinct, text, lag = w.extinct || isempty(late) ? NaN : mean(rec.theta[late] .- rec.pheno_mean[late]),
+        vgmove = w.extinct || isempty(late) ? NaN : mean(rec.geno_var[late]),
+    )
 end
 
 genvar(w::World) = (develop!(w); var(view(w.genotype, 1:w.N)))
 
 # one job: a burn-in and all its branches. Without a cost one burn-in serves all slopes.
 function job(set, dem, cost, bs, rep, rates, seed0)
-    p = Params(SETS[set]; DEMS[dem]..., NoGenerations = BURN,
-               (cost ? (Plasticity = only(bs), PlasticityCostSD = COST) : (;))...)
+    p = Params(
+        SETS[set]; DEMS[dem]..., NoGenerations = BURN,
+        (cost ? (Plasticity = only(bs), PlasticityCostSD = COST) : (;))...
+    )
     ci = findfirst(==((set, dem)), [(s, d) for s in keys(SETS) for d in keys(DEMS)])
     seed = seed0 + 100_000 * ci + 10_000 * (cost ? round(Int, 4 * only(bs)) : 0) + rep
     w0 = burnin(p, seed)
@@ -173,7 +183,7 @@ function job(set, dem, cost, bs, rep, rates, seed0)
             branch(w0, k, b, seed + 1_000_000 * (i + 10 * round(Int, 4b)))
         push!(rows, (; set, dem, cost, b, rep, rate = k, keff = (1 - b) * k, r.extinct, r.text, vg0, n0, r.lag, r.vgmove))
     end
-    rows
+    return rows
 end
 
 const COLS = (:set, :dem, :cost, :b, :rep, :rate, :keff, :extinct, :text, :vg0, :n0, :lag, :vgmove)
@@ -185,26 +195,34 @@ function readrows(path)
         i == 1 && continue
         f = split(line, ',')
         length(f) == length(COLS) || continue           # a line cut short by an interruption
-        push!(rows, (set = Symbol(f[1]), dem = Symbol(f[2]), cost = f[3] == "true", b = parse(Float64, f[4]),
-                     rep = parse(Int, f[5]), rate = parse(Float64, f[6]), keff = parse(Float64, f[7]),
-                     extinct = f[8] == "true", text = parse(Int, f[9]), vg0 = parse(Float64, f[10]),
-                     n0 = parse(Int, f[11]), lag = parse(Float64, f[12]), vgmove = parse(Float64, f[13])))
+        push!(
+            rows, (
+                set = Symbol(f[1]), dem = Symbol(f[2]), cost = f[3] == "true", b = parse(Float64, f[4]),
+                rep = parse(Int, f[5]), rate = parse(Float64, f[6]), keff = parse(Float64, f[7]),
+                extinct = f[8] == "true", text = parse(Int, f[9]), vg0 = parse(Float64, f[10]),
+                n0 = parse(Int, f[11]), lag = parse(Float64, f[12]), vgmove = parse(Float64, f[13]),
+            )
+        )
     end
-    rows
+    return rows
 end
 
 function runjobs(jobs, path, seed0)
     done = readrows(path)
     key(r) = (r.set, r.dem, r.cost, r.rep, r.cost ? r.b : -1.0)
-    have = Dict{Any,Int}()
-    for r in done; have[key(r)] = get(have, key(r), 0) + 1; end
+    have = Dict{Any, Int}()
+    for r in done
+        have[key(r)] = get(have, key(r), 0) + 1
+    end
     todo = [j for j in jobs if get(have, (j.set, j.dem, j.cost, j.rep, j.cost ? only(j.bs) : -1.0), 0) < length(j.bs) * length(GRID)]
     # drop the partial rows of jobs to be redone
     redo = Set((j.set, j.dem, j.cost, j.rep, j.cost ? only(j.bs) : -1.0) for j in todo)
     keep = [r for r in done if !(key(r) in redo)]
     open(path, "w") do io
         println(io, join(COLS, ','))
-        for r in keep; println(io, join((getfield(r, c) for c in COLS), ',')); end
+        for r in keep
+            println(io, join((getfield(r, c) for c in COLS), ','))
+        end
     end
     lk = ReentrantLock()
     n = Threads.Atomic{Int}(0)
@@ -213,13 +231,15 @@ function runjobs(jobs, path, seed0)
         rows = job(j.set, j.dem, j.cost, j.bs, j.rep, j.rates, seed0)
         lock(lk) do
             open(path, "a") do io
-                for r in rows; println(io, join((getfield(r, c) for c in COLS), ',')); end
+                for r in rows
+                    println(io, join((getfield(r, c) for c in COLS), ','))
+                end
             end
             Threads.atomic_add!(n, 1)
             n[] % 20 == 0 && (@printf(stderr, "  %d/%d jobs, %.1f min\n", n[], length(todo), (time() - t0) / 60); flush(stderr))
         end
     end
-    readrows(path)
+    return readrows(path)
 end
 
 # --- analysis ---------------------------------------------------------------------------
@@ -232,15 +252,15 @@ function logistic(x::AbstractVector, y::AbstractVector)
         η = clamp.(a .+ c .* xc, -30, 30)
         p = 1 ./ (1 .+ exp.(-η))
         g1, g2 = sum(y .- p), sum((y .- p) .* xc)
-        wt = p .* (1 .- p) .+ 1e-9
+        wt = p .* (1 .- p) .+ 1.0e-9
         h11, h12, h22 = sum(wt), sum(wt .* xc), sum(wt .* xc .^ 2)
         det = h11 * h22 - h12^2
         da, dc = (h22 * g1 - h12 * g2) / det, (h11 * g2 - h12 * g1) / det
-        s = min(1.0, 5 / max(abs(da), abs(dc), 1e-12))          # damped Newton
+        s = min(1.0, 5 / max(abs(da), abs(dc), 1.0e-12))          # damped Newton
         a += s * da; c += s * dc
-        max(abs(da), abs(dc)) < 1e-10 && break
+        max(abs(da), abs(dc)) < 1.0e-10 && break
     end
-    (a - c * xm, c)
+    return (a - c * xm, c)
 end
 
 "The half-survival rate of rows `rs`: exp(−a/c); NaN when survival does not fall with the rate in them."
@@ -248,7 +268,7 @@ function k50(rs)
     y = [!r.extinct for r in rs]
     (all(y) || !any(y)) && return NaN
     a, c = logistic([log(r.rate) for r in rs], y)
-    c < 0 ? exp(-a / c) : NaN
+    return c < 0 ? exp(-a / c) : NaN
 end
 
 meanor(itr) = (v = collect(itr); isempty(v) ? NaN : mean(v))
@@ -258,7 +278,11 @@ ci(v) = (quant(v, 0.025), quant(v, 0.975))
 function analyse(rows, seed0)
     rng = MersenneTwister(seed0 + 99)
     cell(set, dem, cost, b) = [r for r in rows if r.set == set && r.dem == dem && r.cost == cost && r.b == b]
-    byrep(rs) = (d = Dict{Int,Vector{eltype(rs)}}(); for r in rs; push!(get!(d, r.rep, eltype(rs)[]), r); end; d)
+    byrep(rs) = (
+        d = Dict{Int, Vector{eltype(rs)}}(); for r in rs
+            push!(get!(d, r.rep, eltype(rs)[]), r)
+        end; d
+    )
     npass = Dict(:P1 => [0, 0], :P2 => [0, 0], :P3 => [0, 0])
     verdict(crit, ok) = (npass[crit][1] += ok; npass[crit][2] += 1; ok ? "PASS" : "FAIL")
     for set in keys(SETS), dem in keys(DEMS)
@@ -271,21 +295,29 @@ function analyse(rows, seed0)
         B0 = byrep(base)
         reps = sort(collect(keys(B0)))
         boot0 = [k50(reduce(vcat, (B0[reps[i]] for i in rand(rng, eachindex(reps), length(reps))))) for _ in 1:1000]
-        @printf("\n══ %s, %s: V_G at the move %.4g (h² realised %.2f), N at the move %.0f ══\n", set, dem, vg0,
-                vg0 / (vg0 + envVar(p0)), mean(r.n0 for r in base))
-        @printf("  b = 0: k50 = %.4g per generation [%.4g, %.4g] = %.4f phenotypic SD; deterministic sustainable_rate %.4g (k50/it %.2f)\n",
-                kb, ci(boot0)..., kb / sdp, sustainable_rate(p0; VG = vg0), kb / sustainable_rate(p0; VG = vg0))
-        println("  survival by effective rate (1 − b/B)k, as multiples of the pilot's k50 (with a cost: times the predicted effect of the cost, ",
-                join((@sprintf("%.3f", costfactor(set, dem, b)) for b in SLOPES[2:end]), ", "), "): ", join(GRID, "  "))
+        @printf(
+            "\n══ %s, %s: V_G at the move %.4g (h² realised %.2f), N at the move %.0f ══\n", set, dem, vg0,
+            vg0 / (vg0 + envVar(p0)), mean(r.n0 for r in base)
+        )
+        @printf(
+            "  b = 0: k50 = %.4g per generation [%.4g, %.4g] = %.4f phenotypic SD; deterministic sustainable_rate %.4g (k50/it %.2f)\n",
+            kb, ci(boot0)..., kb / sdp, sustainable_rate(p0; VG = vg0), kb / sustainable_rate(p0; VG = vg0)
+        )
+        println(
+            "  survival by effective rate (1 − b/B)k, as multiples of the pilot's k50 (with a cost: times the predicted effect of the cost, ",
+            join((@sprintf("%.3f", costfactor(set, dem, b)) for b in SLOPES[2:end]), ", "), "): ", join(GRID, "  ")
+        )
         for cost in (false, true), b in SLOPES
             cost && b == 0 && continue
             rs = cell(set, dem, cost, b)
             isempty(rs) && continue
             ks = sort(unique(r.keff for r in rs))
-            surv = [mean(!r.extinct for r in rs if isapprox(r.keff, k; rtol = 1e-9)) for k in ks]
-            med = [median(r.text for r in rs if isapprox(r.keff, k; rtol = 1e-9)) for k in ks]
-            @printf("  b/B = %.2f%s  survival %s\n               median generations to extinction (2000 = alive) %s\n", b, cost ? " cost" : "     ",
-                    join((@sprintf("%.2f", s) for s in surv), " "), join((@sprintf("%.0f", m) for m in med), " "))
+            surv = [mean(!r.extinct for r in rs if isapprox(r.keff, k; rtol = 1.0e-9)) for k in ks]
+            med = [median(r.text for r in rs if isapprox(r.keff, k; rtol = 1.0e-9)) for k in ks]
+            @printf(
+                "  b/B = %.2f%s  survival %s\n               median generations to extinction (2000 = alive) %s\n", b, cost ? " cost" : "     ",
+                join((@sprintf("%.2f", s) for s in surv), " "), join((@sprintf("%.0f", m) for m in med), " ")
+            )
         end
         println("  half-survival rates:")
         for cost in (false, true), b in SLOPES[2:end]
@@ -298,7 +330,7 @@ function analyse(rows, seed0)
             boot = map(1:1000) do _
                 if cost
                     k50(reduce(vcat, (R[rp[i]] for i in rand(rng, eachindex(rp), length(rp))))) /
-                    k50(reduce(vcat, (B0[reps[i]] for i in rand(rng, eachindex(reps), length(reps)))))
+                        k50(reduce(vcat, (B0[reps[i]] for i in rand(rng, eachindex(reps), length(reps)))))
                 else
                     ix = rand(rng, eachindex(reps), length(reps))
                     k50(reduce(vcat, (get(R, reps[i], eltype(rs)[]) for i in ix))) / k50(reduce(vcat, (B0[reps[i]] for i in ix)))
@@ -310,20 +342,26 @@ function analyse(rows, seed0)
                 pred = 1 / (1 - b)
                 ok = isfinite(ratio) && 0.85 <= ratio / pred <= 1.15
                 flag = isfinite(lo) && (lo > pred || hi < pred) ? "  (interval excludes the prediction)" : ""
-                @printf("    b/B = %.2f       k50 = %.4g, ratio to b = 0: %.3f [%.3f, %.3f]; predicted %.3f; observed/predicted %.3f [%.3f, %.3f]  P1 %s%s\n",
-                        b, kc, ratio, lo, hi, pred, ratio / pred, lo / pred, hi / pred, verdict(:P1, ok), flag)
+                @printf(
+                    "    b/B = %.2f       k50 = %.4g, ratio to b = 0: %.3f [%.3f, %.3f]; predicted %.3f; observed/predicted %.3f [%.3f, %.3f]  P1 %s%s\n",
+                    b, kc, ratio, lo, hi, pred, ratio / pred, lo / pred, hi / pred, verdict(:P1, ok), flag
+                )
             else
                 pc = Params(p0; Plasticity = b, PlasticityCostSD = COST)
                 vgc = meanor(r.vg0 for r in rs if isfinite(r.vg0))
                 dead = mean(r.n0 == 0 for r in rs)
                 pred = sustainable_rate(pc; VG = isfinite(vgc) ? vgc : vg0) / sustainable_rate(p0; VG = vg0)
                 if pred == 0
-                    @printf("    b/B = %.2f cost  predicted to die out before the move (R·W̄ < 1): %.0f%% of burn-ins died  P2 %s\n",
-                            b, 100dead, verdict(:P2, dead >= 0.9))
+                    @printf(
+                        "    b/B = %.2f cost  predicted to die out before the move (R·W̄ < 1): %.0f%% of burn-ins died  P2 %s\n",
+                        b, 100dead, verdict(:P2, dead >= 0.9)
+                    )
                 else
                     ok = isfinite(ratio) && 0.75 <= ratio / pred <= 1.25
-                    @printf("    b/B = %.2f cost  k50 = %.4g, ratio to b = 0: %.3f [%.3f, %.3f]; predicted %.3f (no cost: %.3f); observed/predicted %.3f [%.3f, %.3f]; %.0f%% of burn-ins died  P2 %s\n",
-                            b, kc, ratio, lo, hi, pred, 1 / (1 - b), ratio / pred, lo / pred, hi / pred, 100dead, verdict(:P2, ok))
+                    @printf(
+                        "    b/B = %.2f cost  k50 = %.4g, ratio to b = 0: %.3f [%.3f, %.3f]; predicted %.3f (no cost: %.3f); observed/predicted %.3f [%.3f, %.3f]; %.0f%% of burn-ins died  P2 %s\n",
+                        b, kc, ratio, lo, hi, pred, 1 / (1 - b), ratio / pred, lo / pred, hi / pred, 100dead, verdict(:P2, ok)
+                    )
                 end
             end
         end
@@ -333,46 +371,57 @@ function analyse(rows, seed0)
             isempty(rs) && continue
             ks = sort(unique(r.keff for r in base))[1:2]
             ratios = map(ks) do k
-                l1 = [r.lag for r in rs if isapprox(r.keff, k; rtol = 1e-9) && isfinite(r.lag)]
-                l0 = [r.lag for r in base if isapprox(r.keff, k; rtol = 1e-9) && isfinite(r.lag)]
+                l1 = [r.lag for r in rs if isapprox(r.keff, k; rtol = 1.0e-9) && isfinite(r.lag)]
+                l0 = [r.lag for r in base if isapprox(r.keff, k; rtol = 1.0e-9) && isfinite(r.lag)]
                 isempty(l1) || isempty(l0) ? NaN : mean(l1) / mean(l0)
             end
             ok = all(x -> isfinite(x) && 0.85 <= x <= 1.15, ratios)
-            @printf("    b/B = %.2f       %.3f, %.3f at the two lowest rates (lag at b = 0: %.3g, %.3g phenotypic SD)  P3 %s\n", b, ratios...,
-                    (meanor(r.lag for r in base if isapprox(r.keff, k; rtol = 1e-9) && isfinite(r.lag)) / sdp for k in ks)...,
-                    verdict(:P3, ok))
+            @printf(
+                "    b/B = %.2f       %.3f, %.3f at the two lowest rates (lag at b = 0: %.3g, %.3g phenotypic SD)  P3 %s\n", b, ratios...,
+                (meanor(r.lag for r in base if isapprox(r.keff, k; rtol = 1.0e-9) && isfinite(r.lag)) / sdp for k in ks)...,
+                verdict(:P3, ok)
+            )
         end
     end
     println()
     for c in (:P1, :P2, :P3)
         @printf("%s: %d of %d cells pass\n", c, npass[c]...)
     end
-    all(v -> v[1] == v[2], values(npass))
+    return all(v -> v[1] == v[2], values(npass))
 end
 
 # the pilot's second stage: the rates between which survival fell from 1 to 0 in its first
-const PILOT_BRACKET = Dict((:L100, :fixed) => (0.0148, 0.0245), (:L100, :bh) => (0.00899, 0.0245),
-                           (:L500, :fixed) => (0.0404, 0.0667), (:L500, :bh) => (0.0245, 0.0404))
+const PILOT_BRACKET = Dict(
+    (:L100, :fixed) => (0.0148, 0.0245), (:L100, :bh) => (0.00899, 0.0245),
+    (:L500, :fixed) => (0.0404, 0.0667), (:L500, :bh) => (0.0245, 0.0404)
+)
 
 function pilot(fine::Bool)
     nrep = fine ? 12 : 8
-    println("Pilot without plasticity (b = 0), $nrep replicates, to place the grid of rates", fine ? " (second stage: within the first stage's brackets)" : "",
-            "; $(Threads.nthreads()) threads")
+    println(
+        "Pilot without plasticity (b = 0), $nrep replicates, to place the grid of rates", fine ? " (second stage: within the first stage's brackets)" : "",
+        "; $(Threads.nthreads()) threads"
+    )
     for set in keys(SETS), dem in keys(DEMS)
         p = Params(SETS[set]; DEMS[dem]..., NoGenerations = BURN)
         rates = fine ? exp.(range(log.(PILOT_BRACKET[(set, dem)])...; length = 12)) : exp.(range(log(0.002), log(0.3); length = 11))
         out = Vector{Any}(undef, nrep)
         Threads.@threads :greedy for rep in 1:nrep
             w0 = burnin(p, (fine ? 666_000 : 555_000) + rep + 100 * findfirst(==((set, dem)), [(s, d) for s in keys(SETS) for d in keys(DEMS)]))
-            out[rep] = [(rate = k, extinct = w0 === nothing ? true : branch(w0, k, 0.0, 777_000 + 100rep + i).extinct)
-                        for (i, k) in enumerate(rates)]
+            out[rep] = [
+                (rate = k, extinct = w0 === nothing ? true : branch(w0, k, 0.0, 777_000 + 100rep + i).extinct)
+                    for (i, k) in enumerate(rates)
+            ]
         end
         rs = reduce(vcat, out)
-        @printf("%s %s: survival by rate %s\n   rates %s\n   k50 = %.4g per generation (%.4f phenotypic SD)\n", set, dem,
-                join((@sprintf("%.2f", mean(!r.extinct for r in rs if r.rate == k)) for k in rates), " "),
-                join((@sprintf("%.3g", k) for k in rates), " "), k50(rs), k50(rs) / sqrt(p.PhenotypeVar))
+        @printf(
+            "%s %s: survival by rate %s\n   rates %s\n   k50 = %.4g per generation (%.4f phenotypic SD)\n", set, dem,
+            join((@sprintf("%.2f", mean(!r.extinct for r in rs if r.rate == k)) for k in rates), " "),
+            join((@sprintf("%.3g", k) for k in rates), " "), k50(rs), k50(rs) / sqrt(p.PhenotypeVar)
+        )
         flush(stdout)
     end
+    return
 end
 
 function main()
@@ -391,14 +440,16 @@ function main()
             push!(jobs, (; set, dem, cost = true, bs = [b], rep, rates = bb -> [K50_PILOT[(set, dem)] * f * g / (1 - bb) for g in GRID]))
         end
     end
-    println("Plasticity and the sustainable rate of change: kernel, $(NREP) burn-ins per cell, seeds from $seed0, ",
-            "$(Threads.nthreads()) threads")
+    println(
+        "Plasticity and the sustainable rate of change: kernel, $(NREP) burn-ins per cell, seeds from $seed0, ",
+        "$(Threads.nthreads()) threads"
+    )
     t0 = time()
     rows = runjobs(jobs, path, seed0)
     @printf("%d runs in %s (%.1f min this session)\n", length(rows), basename(path), (time() - t0) / 60)
     ok = analyse(rows, seed0)
     println(ok ? "\nALL CRITERIA PASS" : "\nSOME CRITERIA FAIL")
-    ok || exit(1)
+    return ok || exit(1)
 end
 
 abspath(PROGRAM_FILE) == (@__FILE__) && main()

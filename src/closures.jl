@@ -71,43 +71,54 @@ one_or_traits(c::ClosureContext) = c.model isa OneTraitModel || c.model isa Trai
 between_ok(c::ClosureContext) = !c.between || c.ploidy == 2
 
 const CLOSURES = ClosureDecl[
-    ClosureDecl(:aggregate, 1, Symbol[],
+    ClosureDecl(
+        :aggregate, 1, Symbol[],
         c -> !c.between,
         "every model, without drift among demes (`between = true` needs haplotype moments)",
         c -> false,
         "never: it is exact only for one haploid locus (and haploid clones); ask for it",
         "ext/QTLSimCatlabExt/moments.jl (`cov = nothing`)",
-        "theory: gaussian_vg_exact, gaussian_G (test/runtests.jl)"),
-    ClosureDecl(:multilocus, 2, [:aggregate],
+        "theory: gaussian_vg_exact, gaussian_G (test/runtests.jl)"
+    ),
+    ClosureDecl(
+        :multilocus, 2, [:aggregate],
         c -> between_ok(c),
         "every model, every number of demes, both ploidies (`between = true` only for diploids)",
         c -> true,
         "always (the fallback: the finest closure that needs no law of mutation effects)",
         "src/multilocus.jl",
-        "validate/moments_loci.jl, validate/moments_demes.jl, validate/trait_moments_demes.jl"),
-    ClosureDecl(:rare_alleles, 3, [:multilocus],
+        "validate/moments_loci.jl, validate/moments_demes.jl, validate/trait_moments_demes.jl"
+    ),
+    ClosureDecl(
+        :rare_alleles, 3, [:multilocus],
         c -> one_or_traits(c) && c.uniform_mutation && between_ok(c),
         "one trait or several (not a heritable reaction norm), when the mutate steps carry one law of mutation effects",
         c -> one_or_traits(c) && c.uniform_mutation && between_ok(c),
         "its whole domain",
         "src/rare_alleles.jl, src/rare_alleles_traits.jl",
-        "validate/moments_regimes.jl, validate/rare_alleles_traits.jl"),
-    ClosureDecl(:rare_local, 4, [:rare_alleles],
+        "validate/moments_regimes.jl, validate/rare_alleles_traits.jl"
+    ),
+    ClosureDecl(
+        :rare_local, 4, [:rare_alleles],
         c -> one_or_traits(c) && c.uniform_mutation && between_ok(c),
         "as `:rare_alleles` (it equals `:rare_alleles` for one deme, a common optimum or no migration)",
         c -> one_or_traits(c) && c.uniform_mutation && between_ok(c) && (ntraits(c) > 1 || c.ndemes > 1),
         "several traits, or one trait in several demes; for one trait in one deme it equals `:rare_alleles`, " *
-        "the coarser name is kept",
+            "the coarser name is kept",
         "src/local_alleles.jl",
-        "validate/local_adaptation.jl"),
-    ClosureDecl(:spectrum, 5, [:rare_alleles],
+        "validate/local_adaptation.jl"
+    ),
+    ClosureDecl(
+        :spectrum, 5, [:rare_alleles],
         c -> c.model isa OneTraitModel && c.ploidy == 2 && c.ndemes == 1 && c.uniform_mutation && !c.between,
         "one diploid trait, one deme, one law of mutation effects, no `between`",
         c -> false,
         "never: its V_G is too high in the Gaussian regime (validate/vg_move.jl); ask for it under a moving optimum " *
-        "when 4Nμ ≲ 1 per locus",
+            "when 4Nμ ≲ 1 per locus",
         "src/spectrum.jl, ext/QTLSimCatlabExt/spectrum.jl",
-        "validate/vg_move.jl")]
+        "validate/vg_move.jl"
+    ),
+]
 
 """
     QTLSim.closures() -> Vector{ClosureDecl}
@@ -122,7 +133,7 @@ closures() = CLOSURES
 function closure(name::Symbol)
     i = findfirst(c -> c.name === name, CLOSURES)
     i === nothing && throw(ArgumentError("no closure :$name; the closures are $(join((":$(c.name)" for c in CLOSURES), ", "))"))
-    CLOSURES[i]
+    return CLOSURES[i]
 end
 
 """
@@ -137,7 +148,7 @@ function auto_closure(ctx::ClosureContext)
         c.auto(ctx) && (best === nothing || c.rank > best.rank) && (best = c)
     end
     best === nothing && throw(ArgumentError("no closure applies in $ctx"))   # unreachable: :multilocus always applies
-    best.name
+    return best.name
 end
 
 """
@@ -148,8 +159,12 @@ choose it (`auto`), and the declaration's sentences: the reasons behind
 [`QTLSim.auto_closure`](@ref), as [`explain`](@ref) prints them.
 """
 closure_reasons(ctx::ClosureContext) =
-    [(name = c.name, rank = c.rank, domain = c.domain(ctx), auto = c.auto(ctx), domain_text = c.domain_text,
-      auto_text = c.auto_text) for c in CLOSURES]
+    [
+    (
+        name = c.name, rank = c.rank, domain = c.domain(ctx), auto = c.auto(ctx), domain_text = c.domain_text,
+        auto_text = c.auto_text,
+    ) for c in CLOSURES
+]
 
 # --- morphisms between models, declared as data (roadmap C7) --------------------------
 #
@@ -182,7 +197,7 @@ const LIFECYCLE_STAGES = (:Zygotes, :Adults, :Survivors, :Offspring)
 function check_semantic_functor(F::Symbol)
     F in SEMANTIC_FUNCTORS ||
         throw(ArgumentError("semantic functor must be one of $(join((":$s" for s in SEMANTIC_FUNCTORS), ", ")); got :$F"))
-    F
+    return F
 end
 
 """
@@ -222,54 +237,66 @@ struct ModelMorphism
     reductions::Vector{Reduction}
     source_functor::Symbol
     target_functor::Symbol
-    components::Dict{Symbol,Function}
+    components::Dict{Symbol, Function}
     source_options::NamedTuple
     target_options::NamedTuple
 end
 
-function ModelMorphism(name::AbstractString, from::AbstractString, to::AbstractString, kind::Symbol,
-                       statement::AbstractString, condition::AbstractString, lean::AbstractString,
-                       reductions::Vector{Reduction};
-                       source_functor::Symbol = :unspecified,
-                       target_functor::Symbol = :unspecified,
-                       components::AbstractDict{Symbol,<:Function} = Dict{Symbol,Function}(),
-                       source_options::NamedTuple = (;),
-                       target_options::NamedTuple = (;))
+function ModelMorphism(
+        name::AbstractString, from::AbstractString, to::AbstractString, kind::Symbol,
+        statement::AbstractString, condition::AbstractString, lean::AbstractString,
+        reductions::Vector{Reduction};
+        source_functor::Symbol = :unspecified,
+        target_functor::Symbol = :unspecified,
+        components::AbstractDict{Symbol, <:Function} = Dict{Symbol, Function}(),
+        source_options::NamedTuple = (;),
+        target_options::NamedTuple = (;)
+    )
     source_functor === :unspecified || check_semantic_functor(source_functor)
     target_functor === :unspecified || check_semantic_functor(target_functor)
-    comps = Dict{Symbol,Function}(k => v for (k, v) in pairs(components))
-    ModelMorphism(String(name), String(from), String(to), kind, String(statement),
-                  String(condition), String(lean), reductions,
-                  source_functor, target_functor, comps, source_options, target_options)
+    comps = Dict{Symbol, Function}(k => v for (k, v) in pairs(components))
+    return ModelMorphism(
+        String(name), String(from), String(to), kind, String(statement),
+        String(condition), String(lean), reductions,
+        source_functor, target_functor, comps, source_options, target_options
+    )
 end
 
-function ModelMorphism(source_functor::Symbol, target_functor::Symbol,
-                       components::AbstractDict{Symbol,<:Function};
-                       name::AbstractString = ":$(source_functor) ⇒ :$(target_functor)",
-                       from::AbstractString = ":$(source_functor)",
-                       to::AbstractString = ":$(target_functor)",
-                       kind::Symbol = :natural_transformation,
-                       statement::AbstractString = "",
-                       condition::AbstractString = "",
-                       lean::AbstractString = "",
-                       reductions::Vector{Reduction} = Reduction[],
-                       source_options::NamedTuple = (;),
-                       target_options::NamedTuple = (;))
+function ModelMorphism(
+        source_functor::Symbol, target_functor::Symbol,
+        components::AbstractDict{Symbol, <:Function};
+        name::AbstractString = ":$(source_functor) ⇒ :$(target_functor)",
+        from::AbstractString = ":$(source_functor)",
+        to::AbstractString = ":$(target_functor)",
+        kind::Symbol = :natural_transformation,
+        statement::AbstractString = "",
+        condition::AbstractString = "",
+        lean::AbstractString = "",
+        reductions::Vector{Reduction} = Reduction[],
+        source_options::NamedTuple = (;),
+        target_options::NamedTuple = (;)
+    )
     check_semantic_functor(source_functor)
     check_semantic_functor(target_functor)
-    comps = Dict{Symbol,Function}(k => v for (k, v) in pairs(components))
-    ModelMorphism(String(name), String(from), String(to), kind, String(statement),
-                  String(condition), String(lean), reductions,
-                  source_functor, target_functor, comps, source_options, target_options)
+    comps = Dict{Symbol, Function}(k => v for (k, v) in pairs(components))
+    return ModelMorphism(
+        String(name), String(from), String(to), kind, String(statement),
+        String(condition), String(lean), reductions,
+        source_functor, target_functor, comps, source_options, target_options
+    )
 end
 
 function Base.show(io::IO, m::ModelMorphism)
-    if isempty(m.reductions) && m.source_functor !== :unspecified
-        print(io, "ModelMorphism(\"", m.name, "\": :", m.source_functor, " ⇒ :", m.target_functor,
-              ", ", length(m.components), " component", length(m.components) == 1 ? "" : "s", ")")
+    return if isempty(m.reductions) && m.source_functor !== :unspecified
+        print(
+            io, "ModelMorphism(\"", m.name, "\": :", m.source_functor, " ⇒ :", m.target_functor,
+            ", ", length(m.components), " component", length(m.components) == 1 ? "" : "s", ")"
+        )
     else
-        print(io, "ModelMorphism(\"", m.name, "\": ", m.from, " → ", m.to, ", ",
-              length(m.reductions), " reduction", length(m.reductions) == 1 ? "" : "s", ")")
+        print(
+            io, "ModelMorphism(\"", m.name, "\": ", m.from, " → ", m.to, ", ",
+            length(m.reductions), " reduction", length(m.reductions) == 1 ? "" : "s", ")"
+        )
     end
 end
 
@@ -293,8 +320,12 @@ function component(m::ModelMorphism, stage::Symbol)
             f1 !== nothing && return f1
         end
     end
-    throw(ArgumentError("ModelMorphism \"$(m.name)\" has no component for stage :$stage " *
-                        "(defined stages: $(join((":$k" for k in sort!(collect(keys(m.components)))), ", ")))"))
+    throw(
+        ArgumentError(
+            "ModelMorphism \"$(m.name)\" has no component for stage :$stage " *
+                "(defined stages: $(join((":$k" for k in sort!(collect(keys(m.components)))), ", ")))"
+        )
+    )
 end
 
 Base.getindex(m::ModelMorphism, stage::Symbol) = component(m, stage)
@@ -308,16 +339,18 @@ at every stage `X`.
 """
 function id_morphism(F::Symbol; options::NamedTuple = (;), stages = LIFECYCLE_STAGES)
     check_semantic_functor(F)
-    comps = Dict{Symbol,Function}(Symbol(s) => identity for s in stages)
-    ModelMorphism(F, F, comps;
-                  name = "id_:$F",
-                  from = ":$F",
-                  to = ":$F",
-                  kind = :identity,
-                  statement = "identity natural transformation on :$F semantics",
-                  condition = "always (exact)",
-                  source_options = options,
-                  target_options = options)
+    comps = Dict{Symbol, Function}(Symbol(s) => identity for s in stages)
+    return ModelMorphism(
+        F, F, comps;
+        name = "id_:$F",
+        from = ":$F",
+        to = ":$F",
+        kind = :identity,
+        statement = "identity natural transformation on :$F semantics",
+        condition = "always (exact)",
+        source_options = options,
+        target_options = options
+    )
 end
 
 """
@@ -337,8 +370,12 @@ function compose_morphisms(α::ModelMorphism, β::ModelMorphism)
     (β.source_functor === :unspecified || β.target_functor === :unspecified) &&
         throw(ArgumentError("cannot compose ModelMorphism \"$(β.name)\" without explicit source/target semantic functors"))
     α.target_functor === β.source_functor ||
-        throw(ArgumentError("non-composable natural transformations: \"$(α.name)\" targets :$(α.target_functor), " *
-                            "but \"$(β.name)\" has source :$(β.source_functor)"))
+        throw(
+        ArgumentError(
+            "non-composable natural transformations: \"$(α.name)\" targets :$(α.target_functor), " *
+                "but \"$(β.name)\" has source :$(β.source_functor)"
+        )
+    )
     stages = if α.kind === :identity
         isempty(β.components) ? collect(keys(α.components)) : collect(keys(β.components))
     elseif β.kind === :identity
@@ -351,27 +388,33 @@ function compose_morphisms(α::ModelMorphism, β::ModelMorphism)
         end
         ks
     end
-    comps = Dict{Symbol,Function}()
+    comps = Dict{Symbol, Function}()
     for k in stages
         f = component(α, k)
         g = component(β, k)
-        comps[k] = f === identity ? g : g === identity ? f : (let f_ = f, g_ = g; x -> g_(f_(x)) end)
+        comps[k] = f === identity ? g : g === identity ? f : (
+                let f_ = f, g_ = g
+                    x -> g_(f_(x))
+            end
+            )
     end
     src_opts = (α.kind === :identity && isempty(α.source_options)) ? β.source_options : α.source_options
     tgt_opts = (β.kind === :identity && isempty(β.target_options)) ? α.target_options : β.target_options
     kind = (α.kind === :identity && β.kind === :identity) ? :identity :
-           α.kind === :identity ? β.kind :
-           β.kind === :identity ? α.kind : :natural_transformation
-    ModelMorphism(α.source_functor, β.target_functor, comps;
-                  name = "$(β.name) ⋅ $(α.name)",
-                  from = α.from,
-                  to = β.to,
-                  kind = kind,
-                  statement = "vertical composite of $(α.name) followed by $(β.name)",
-                  condition = isempty(α.condition) ? β.condition :
-                              isempty(β.condition) ? α.condition : "$(α.condition); $(β.condition)",
-                  source_options = src_opts,
-                  target_options = tgt_opts)
+        α.kind === :identity ? β.kind :
+        β.kind === :identity ? α.kind : :natural_transformation
+    return ModelMorphism(
+        α.source_functor, β.target_functor, comps;
+        name = "$(β.name) ⋅ $(α.name)",
+        from = α.from,
+        to = β.to,
+        kind = kind,
+        statement = "vertical composite of $(α.name) followed by $(β.name)",
+        condition = isempty(α.condition) ? β.condition :
+            isempty(β.condition) ? α.condition : "$(α.condition); $(β.condition)",
+        source_options = src_opts,
+        target_options = tgt_opts
+    )
 end
 
 compose_morphisms(α::ModelMorphism, β::ModelMorphism, γ::ModelMorphism, rest::ModelMorphism...) =
@@ -385,10 +428,12 @@ sides (0 when bitwise equal).
 """
 function check_reduction(r::Reduction)
     a, b = r.check()
-    d = isequal(a, b) ? 0.0 : relerr_max(reduce(vcat, (vec(collect(Float64, x)) for x in flat_values(a)); init = Float64[]),
-                                          reduce(vcat, (vec(collect(Float64, x)) for x in flat_values(b)); init = Float64[]))
+    d = isequal(a, b) ? 0.0 : relerr_max(
+            reduce(vcat, (vec(collect(Float64, x)) for x in flat_values(a)); init = Float64[]),
+            reduce(vcat, (vec(collect(Float64, x)) for x in flat_values(b)); init = Float64[])
+        )
     pass = r.exactness === :bitwise ? isequal(a, b) : d <= r.tolerance
-    (pass = pass, difference = d)
+    return (pass = pass, difference = d)
 end
 flat_values(x::Number) = [[x]]
 flat_values(x::AbstractArray{<:Number}) = [x]
@@ -459,4 +504,3 @@ guard's message where one rejects it. Prints a summary to `io` (`nothing` to pri
 nothing) and returns it as a named tuple. Requires Catlab.
 """
 function explain end
-

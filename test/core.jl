@@ -2,7 +2,7 @@
 # the operators; run alone with `julia --project=vignettes test/runtests.jl core`.
 
 @testset "derived quantities (mirror Lean Heritability.lean)" begin
-    p = Params(PhenotypeVar=0.02, Heritability=0.5, MutationScalar=0.001)
+    p = Params(PhenotypeVar = 0.02, Heritability = 0.5, MutationScalar = 0.001)
     @test geneticVar(p) ≈ 0.5 * 0.02
     @test envVar(p) ≈ 0.02 - geneticVar(p)
     @test geneticVar(p) + envVar(p) ≈ p.PhenotypeVar            # V_P = V_G + V_E
@@ -14,8 +14,10 @@ end
 
 @testset "mutational variance input ≈ m·V_E (mirror Lean mutationalVarianceInput_eq)" begin
     # Empirically the Poisson mutation operator injects ≈ muteVar per generation.
-    p = Params(PopSize=20000, NoQTL=1, Ploidy=2, PhenotypeVar=0.02,
-               Heritability=0.5, MutationScalar=0.05, MutationRatePerGamete=0.01)
+    p = Params(
+        PopSize = 20000, NoQTL = 1, Ploidy = 2, PhenotypeVar = 0.02,
+        Heritability = 0.5, MutationScalar = 0.05, MutationRatePerGamete = 0.01
+    )
     w = World(p)
     rng = MersenneTwister(1)
     # the change per individual is a compound Poisson sum, very heavy-tailed (kurtosis ~150
@@ -27,36 +29,44 @@ end
         G = genomes(w; offspring = true)
         var(sum(@view G[:, :, j]) for j in 1:p.PopSize)
     end
-    @test isapprox(mean(v), muteVar(p); rtol=0.08)
+    @test isapprox(mean(v), muteVar(p); rtol = 0.08)
 end
 
 @testset "run smoke + extinction handling" begin
-    p = Params(PopSize=300, NoQTL=1, Ploidy=2, NoGenerations=50,
-               PhenotypeVar=0.02, Heritability=0.5, MutationScalar=0.001, Seed=42)
+    p = Params(
+        PopSize = 300, NoQTL = 1, Ploidy = 2, NoGenerations = 50,
+        PhenotypeVar = 0.02, Heritability = 0.5, MutationScalar = 0.001, Seed = 42
+    )
     out = simulate(p)
     @test out.extinct == false
     @test length(out.gen) == 50
     @test all(out.geno_var .>= 0)
 
     # Guaranteed extinction: impossibly narrow fitness with a moving optimum.
-    pe = Params(PopSize=200, NoQTL=1, Ploidy=2, NoGenerations=500,
-                PhenotypeVar=0.02, Heritability=0.5, MutationScalar=0.001,
-                InitFitnessSD=1e-4, MoveFitnessSDGen=0, MoveFitnessSD=5.0, Seed=1)
+    pe = Params(
+        PopSize = 200, NoQTL = 1, Ploidy = 2, NoGenerations = 500,
+        PhenotypeVar = 0.02, Heritability = 0.5, MutationScalar = 0.001,
+        InitFitnessSD = 1.0e-4, MoveFitnessSDGen = 0, MoveFitnessSD = 5.0, Seed = 1
+    )
     oe = simulate(pe)
     @test oe.extinct == true
 end
 
 @testset "reproducibility (same seed ⇒ identical output)" begin
-    p = Params(PopSize=300, NoQTL=1, Ploidy=2, NoGenerations=40,
-               PhenotypeVar=0.02, Heritability=0.5, MutationScalar=0.001, Seed=7)
+    p = Params(
+        PopSize = 300, NoQTL = 1, Ploidy = 2, NoGenerations = 40,
+        PhenotypeVar = 0.02, Heritability = 0.5, MutationScalar = 0.001, Seed = 7
+    )
     a = simulate(p); b = simulate(p)
     @test a.geno_var == b.geno_var
     @test a.pheno_mean == b.pheno_mean
 end
 
 @testset "generation! composite advances one generation" begin
-    p = Params(PopSize=100, NoQTL=1, Ploidy=2, PhenotypeVar=0.02,
-               Heritability=0.5, MutationScalar=0.001)
+    p = Params(
+        PopSize = 100, NoQTL = 1, Ploidy = 2, PhenotypeVar = 0.02,
+        Heritability = 0.5, MutationScalar = 0.001
+    )
     w = World(p); rng = MersenneTwister(3)
     init_env!(w, rng)
     @test var(w.env) > 0
@@ -66,13 +76,15 @@ end
 end
 
 @testset "run! is init_env! then NoGenerations of generation!" begin
-    p = Params(PopSize=150, NoQTL=5, Ploidy=2, NoGenerations=60, PhenotypeVar=0.02,
-               Heritability=0.5, MutationScalar=0.004, MoveFitnessSDGen=20, MoveFitnessSD=1.0,
-               ChangeFitnessGen=30, ChangeFitnessSD=0.5, Sample=4)
+    p = Params(
+        PopSize = 150, NoQTL = 5, Ploidy = 2, NoGenerations = 60, PhenotypeVar = 0.02,
+        Heritability = 0.5, MutationScalar = 0.004, MoveFitnessSDGen = 20, MoveFitnessSD = 1.0,
+        ChangeFitnessGen = 30, ChangeFitnessSD = 0.5, Sample = 4
+    )
     a = run!(World(p), MersenneTwister(11))
     w = World(p); rng = MersenneTwister(11); rec = QTLSim.records()
     init_env!(w, rng)
-    for it in 0:p.NoGenerations-1
+    for it in 0:(p.NoGenerations - 1)
         w.gen = it
         generation!(w, rng; rec)
     end
@@ -84,25 +96,31 @@ end
 @testset "haploid runs, and extinction when no one survives" begin
     # a wide fitness function (all but certain survival) and frequent mutation, so the
     # outcome does not depend on the random stream, which differs between Julia versions
-    p = Params(PopSize=200, NoQTL=3, Ploidy=1, NoGenerations=50, PhenotypeVar=0.02, MutationScalar=0.004,
-               MutationRatePerGamete=0.05, InitFitnessSD=1.0)
-    o = simulate(p; seed=3)
+    p = Params(
+        PopSize = 200, NoQTL = 3, Ploidy = 1, NoGenerations = 50, PhenotypeVar = 0.02, MutationScalar = 0.004,
+        MutationRatePerGamete = 0.05, InitFitnessSD = 1.0
+    )
+    o = simulate(p; seed = 3)
     @test !o.extinct && length(o.gen) == 50 && o.geno_var[end] > 0
     # one survivor is enough for a haploid, not for a diploid
-    w1 = World(Params(p; PopSize=1, Drift=true)); select!(w1, MersenneTwister(1))
+    w1 = World(Params(p; PopSize = 1, Drift = true)); select!(w1, MersenneTwister(1))
     @test w1.nsurv == 1 && !w1.extinct
-    w0 = World(Params(p; PopSize=5, InitFitnessSD=1e-6)); w0.θ = 100.0
+    w0 = World(Params(p; PopSize = 5, InitFitnessSD = 1.0e-6)); w0.θ = 100.0
     develop!(w0); select!(w0, MersenneTwister(1))
     @test w0.nsurv == 0 && w0.extinct
-    @test simulate(Params(p; InitFitnessSD=1e-6, MoveFitnessSDGen=0, MoveFitnessSD=50.0); seed=1).extinct_gen == 0
+    @test simulate(Params(p; InitFitnessSD = 1.0e-6, MoveFitnessSDGen = 0, MoveFitnessSD = 50.0); seed = 1).extinct_gen == 0
 end
 
 @testset "the optimum moves as QTSim moves it (SetFitnessMean)" begin
-    base = Params(PopSize=50, Ploidy=2, PhenotypeVar=0.02, MoveFitnessSDGen=0, MoveFitnessSD=0.5,
-                  InitFitnessSD=2.0)
-    for (type, expected) in ((:phenotype, (z, w) -> z + sqrt(0.02) * 0.5),
-                             (:fitness, (z, w) -> z + w.ω * 0.5),
-                             (:continuous, (z, w) -> 0.3 + 0.5))
+    base = Params(
+        PopSize = 50, Ploidy = 2, PhenotypeVar = 0.02, MoveFitnessSDGen = 0, MoveFitnessSD = 0.5,
+        InitFitnessSD = 2.0
+    )
+    for (type, expected) in (
+            (:phenotype, (z, w) -> z + sqrt(0.02) * 0.5),
+            (:fitness, (z, w) -> z + w.ω * 0.5),
+            (:continuous, (z, w) -> 0.3 + 0.5),
+        )
         w = World(Params(base; MoveType = type)); init_env!(w, MersenneTwister(2)); develop!(w)
         w.θ = 0.3; moveoptimum!(w)
         @test w.θ ≈ expected(mean(w.phenotype), w)
@@ -112,7 +130,7 @@ end
 end
 
 @testset "Drift and StandardisePhenotype in selection" begin
-    base = Params(PopSize=200, Ploidy=2, PhenotypeVar=0.02, InitFitnessSD=0.1)
+    base = Params(PopSize = 200, Ploidy = 2, PhenotypeVar = 0.02, InitFitnessSD = 0.1)
     rng = MersenneTwister(4)
     w = World(Params(base; Drift = true)); init_env!(w, rng); develop!(w); select!(w, rng)
     @test all(==(1.0), w.fitness) && w.nsurv == 200
@@ -127,25 +145,27 @@ end
 end
 
 @testset "Sample and record = false" begin
-    p = Params(PopSize=100, Ploidy=2, NoGenerations=35, PhenotypeVar=0.02, Sample=10)
-    o = simulate(p; seed=1)
+    p = Params(PopSize = 100, Ploidy = 2, NoGenerations = 35, PhenotypeVar = 0.02, Sample = 10)
+    o = simulate(p; seed = 1)
     @test o.gen == [0, 10, 20, 30]
-    @test isempty(run!(World(p), MersenneTwister(1); record=false).gen)
+    @test isempty(run!(World(p), MersenneTwister(1); record = false).gen)
     oc = run_composed(World(p), MersenneTwister(1))
     @test oc.gen == o.gen && oc.geno_var == o.geno_var
-    @test isempty(run_composed(World(p), MersenneTwister(1); record=false).gen)
+    @test isempty(run_composed(World(p), MersenneTwister(1); record = false).gen)
 end
 
 @testset "checkparams rejects what QTSim would not run" begin
-    ok = Params(PopSize=10, Ploidy=2, PhenotypeVar=0.02)
+    ok = Params(PopSize = 10, Ploidy = 2, PhenotypeVar = 0.02)
     @test checkparams(ok) === ok
-    for kw in ((Ploidy = 3,), (Ploidy = 0,), (PopSize = 1,), (NoQTL = 0,), (Sample = 0,),
-               (NoGenerations = -1,), (PhenotypeVar = 0.0,), (Heritability = 1.5,),
-               (Heritability = -0.1,), (MutationScalar = -1.0,), (MutationRatePerGamete = 0.0,),
-               (RecombPoissonMean = -1.0,), (CrossoverModel = :some,), (MoveType = :Phenotype,),
-               (MoveFitnessSDGen = -2,), (ChangeFitnessGen = -5,), (ChangeFitnessGen = 10,),
-               (InitFitnessSD = -2.0,), (InitFitnessSD = 0.0,), (Heritability = 1.0,),
-               (MutationScalar = 0.0,))
+    for kw in (
+            (Ploidy = 3,), (Ploidy = 0,), (PopSize = 1,), (NoQTL = 0,), (Sample = 0,),
+            (NoGenerations = -1,), (PhenotypeVar = 0.0,), (Heritability = 1.5,),
+            (Heritability = -0.1,), (MutationScalar = -1.0,), (MutationRatePerGamete = 0.0,),
+            (RecombPoissonMean = -1.0,), (CrossoverModel = :some,), (MoveType = :Phenotype,),
+            (MoveFitnessSDGen = -2,), (ChangeFitnessGen = -5,), (ChangeFitnessGen = 10,),
+            (InitFitnessSD = -2.0,), (InitFitnessSD = 0.0,), (Heritability = 1.0,),
+            (MutationScalar = 0.0,),
+        )
         @test_throws ArgumentError World(Params(ok; kw...))
     end
     @test World(Params(ok; Ploidy = 1, PopSize = 1)) isa World

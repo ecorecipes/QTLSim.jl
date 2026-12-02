@@ -26,26 +26,32 @@ const SLIM = find_slim()
 SLIM === nothing && error(slim_missing())
 const R = isempty(ARGS) ? 40 : parse(Int, ARGS[1])
 
-base = Params(PopSize = 1000, Ploidy = 2, NoQTL = 100, NoGenerations = 2500, PhenotypeVar = 0.022,
-              Heritability = 0.32, MutationScalar = 0.004, MutationRatePerGamete = 1e-4,
-              RecombPoissonMean = 3.0, InitFitnessSD = 5.0, MoveType = :continuous, MoveFitnessSDGen = 2000)
+base = Params(
+    PopSize = 1000, Ploidy = 2, NoQTL = 100, NoGenerations = 2500, PhenotypeVar = 0.022,
+    Heritability = 0.32, MutationScalar = 0.004, MutationRatePerGamete = 1.0e-4,
+    RecombPoissonMean = 3.0, InitFitnessSD = 5.0, MoveType = :continuous, MoveFitnessSDGen = 2000
+)
 
 "A run's columns, from the kernel or from SLiM: gen, mean phenotype, geno_var, survivors, θ, popsize, and whether it died."
 function kernel_run(p, seed)
     o = simulate(p; seed)
-    (; gen = o.gen, zbar = o.pheno_mean, geno_var = o.geno_var, nsurv = o.nsurv, theta = o.theta,
-       popsize = o.popsize, extinct = o.extinct)
+    return (;
+        gen = o.gen, zbar = o.pheno_mean, geno_var = o.geno_var, nsurv = o.nsurv, theta = o.theta,
+        popsize = o.popsize, extinct = o.extinct,
+    )
 end
 function slim_rows(path, seed)
     out = read(`$SLIM -s $seed $path`, String)
-    [split(l, '\t') for l in split(out, '\n') if occursin(r"^\d+\t", l)], occursin("Pop all died.", out)
+    return [split(l, '\t') for l in split(out, '\n') if occursin(r"^\d+\t", l)], occursin("Pop all died.", out)
 end
 function slim_run(path, p, seed)
     rows, dead = slim_rows(path, seed)
     col(j, T) = [parse(T, r[j]) for r in rows]
-    (; gen = col(1, Int), zbar = col(2, Float64), geno_var = col(3, Float64), nsurv = col(4, Int),
-       theta = col(5, Float64), popsize = p.Demography === :fixed ? fill(p.PopSize, length(rows)) : col(7, Int),
-       extinct = dead)
+    return (;
+        gen = col(1, Int), zbar = col(2, Float64), geno_var = col(3, Float64), nsurv = col(4, Int),
+        theta = col(5, Float64), popsize = p.Demography === :fixed ? fill(p.PopSize, length(rows)) : col(7, Int),
+        extinct = dead,
+    )
 end
 
 after_move(r, p) = r.gen[end] + 1 - p.MoveFitnessSDGen
@@ -61,14 +67,14 @@ function both(p, seed0)
         j <= R ? (k[j] = kernel_run(p, seed0 + j)) : (s[j - R] = slim_run(path, p, seed0 + j))
     end
     rm(path; force = true)
-    k, s
+    return k, s
 end
 
 const PMIN = Ref(1.0)
 function report(name, a, b)
     pv = pvalue(ApproximateTwoSampleKSTest(Float64.(a), Float64.(b)))
     PMIN[] = min(PMIN[], pv)
-    @printf("  %-40s kernel %9.4g ± %-8.2g SLiM %9.4g ± %-8.2g KS p = %.3f\n", name, mean(a), std(a), mean(b), std(b), pv)
+    return @printf("  %-40s kernel %9.4g ± %-8.2g SLiM %9.4g ± %-8.2g KS p = %.3f\n", name, mean(a), std(a), mean(b), std(b), pv)
 end
 extinctions(name, k, s) = @printf("  %-40s kernel %d/%d  SLiM %d/%d\n", name, count(r -> r.extinct, k), R, count(r -> r.extinct, s), R)
 
@@ -85,8 +91,10 @@ report("genetic variance, gens 2250-2499", [wmean(r, x -> x.geno_var, 2250, 2499
 report("survivors, gens 2250-2499", [wmean(r, x -> x.nsurv, 2250, 2499) for r in k], [wmean(r, x -> x.nsurv, 2250, 2499) for r in s])
 
 println("\n── 2. b = 1, B = 2, cue 5 generations old; periodic optimum (A = 0.3, P = 40) on a trend of 0.005 ──")
-p2 = Params(base; MoveType = :periodic, MoveAmplitude = 0.3, MovePeriod = 40.0, MoveFitnessSD = 0.005,
-            Plasticity = 1.0, OptimumSlope = 2.0, CueLag = 5)
+p2 = Params(
+    base; MoveType = :periodic, MoveAmplitude = 0.3, MovePeriod = 40.0, MoveFitnessSD = 0.005,
+    Plasticity = 1.0, OptimumSlope = 2.0, CueLag = 5
+)
 k, s = both(p2, 120_000)
 extinctions("extinctions", k, s)
 report("θ − z̄, mean over gens 2100-2499", [wmean(r, lag, 2100, 2499) for r in k], [wmean(r, lag, 2100, 2499) for r in s])
@@ -94,8 +102,10 @@ report("θ − z̄, SD over gens 2100-2499", [wstd(r, lag, 2100, 2499) for r in 
 report("survivors, gens 2100-2499", [wmean(r, x -> x.nsurv, 2100, 2499) for r in k], [wmean(r, x -> x.nsurv, 2100, 2499) for r in s])
 
 println("\n── 3. b = 0.6 with the cost ω_b = 1; Beverton-Holt R = 2; the optimum moving 0.03 per generation ──")
-p3 = Params(base; Demography = :beverton_holt, GrowthRate = 2.0, MoveFitnessSD = 0.03, Plasticity = 0.6,
-            PlasticityCostSD = 1.0, NoGenerations = 4000)
+p3 = Params(
+    base; Demography = :beverton_holt, GrowthRate = 2.0, MoveFitnessSD = 0.03, Plasticity = 0.6,
+    PlasticityCostSD = 1.0, NoGenerations = 4000
+)
 k, s = both(p3, 130_000)
 extinctions("extinct within 2000 generations", k, s)
 report("generations after the move", [after_move(r, p3) for r in k], [after_move(r, p3) for r in s])
@@ -114,9 +124,13 @@ Threads.@threads :greedy for j in 1:2R
         kk[j] = [(gen = o.gen[o.deme .== d], zbar = o.pheno_mean[o.deme .== d], theta = o.theta[o.deme .== d]) for d in 1:2]
     else
         rows, _ = slim_rows(path, 140_000 + j)
-        ss[j - R] = [(rs = [r for r in rows if r[7] == string(d)];
-                      (gen = [parse(Int, r[1]) for r in rs], zbar = [parse(Float64, r[2]) for r in rs], theta = [parse(Float64, r[5]) for r in rs]))
-                     for d in 1:2]
+        ss[j - R] = [
+            (
+                rs = [r for r in rows if r[7] == string(d)];
+                (gen = [parse(Int, r[1]) for r in rs], zbar = [parse(Float64, r[2]) for r in rs], theta = [parse(Float64, r[5]) for r in rs])
+            )
+                for d in 1:2
+        ]
     end
 end
 rm(path; force = true)

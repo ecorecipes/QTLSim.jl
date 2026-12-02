@@ -47,8 +47,10 @@ mutable struct STBuf
     r1::Vector{Float64}; r2::Vector{Float64}; rbar::Vector{Float64}
     a1::Vector{Float64}; a2::Vector{Float64}; a3::Vector{Float64}
 end
-STBuf(L, Nmax, u) = STBuf(L, zeros(L, 2Nmax), zeros(2Nmax), qtsim_survival(L, u),
-                          zeros(L), zeros(L), zeros(L), zeros(L), zeros(L), zeros(L), zeros(L), zeros(L), zeros(L), zeros(L))
+STBuf(L, Nmax, u) = STBuf(
+    L, zeros(L, 2Nmax), zeros(2Nmax), qtsim_survival(L, u),
+    zeros(L), zeros(L), zeros(L), zeros(L), zeros(L), zeros(L), zeros(L), zeros(L), zeros(L), zeros(L)
+)
 
 function load_pool!(B::STBuf, pool, chr, N)
     m = 0
@@ -57,7 +59,7 @@ function load_pool!(B::STBuf, pool, chr, N)
         loadchr!(view(B.X, :, m), pool, chr, c, i)
         B.G[m] = sum(view(B.X, :, m))
     end
-    B
+    return B
 end
 
 """
@@ -93,7 +95,7 @@ function moments(B::STBuf, inds, wt)
     VarB = VG .- 2 .* cGx .+ v
     cB = VG .- cGx
     k4 = m4 .- Y .* VG .- 2 .* cB .* cGx     # κ(B, x, G, G)
-    (; Y, v, VarB, c = cB, mu22 = mu, k3 = m3, k4, cx = cGx, xbar, Gbar, VG, W)
+    return (; Y, v, VarB, c = cB, mu22 = mu, k3 = m3, k4, cx = cGx, xbar, Gbar, VG, W)
 end
 
 # R_l = Σ_k ρ_kl x_k for one chromosome x (ρ_kl = |S_k − S_l|): 2P1_l − 2S_l P0_l + S_l T0 − T1
@@ -104,7 +106,7 @@ function rsum!(R, x, S)
         R[l] = 2P1 - 2S[l] * P0 + S[l] * T0 - T1
         P0 += x[l]; P1 += S[l] * x[l]
     end
-    R
+    return R
 end
 
 """
@@ -128,7 +130,7 @@ function gamete_pool(B::STBuf, surv, ms)
         end
     end
     CovRx ./= 2n; VarR ./= 2n; Z ./= 2n
-    (; CovRx, VarR, Z, Ygp = ms.Y .- CovRx .+ Z)
+    return (; CovRx, VarR, Z, Ygp = ms.Y .- CovRx .+ Z)
 end
 
 """
@@ -163,24 +165,24 @@ function class_segments(L, u)
         cur > 0 && (push!(lo, start); push!(hi, L); push!(w, G.ρ[a, cur]); push!(w2, r2[a, cur]))
         push!(off, length(lo) + 1)
     end
-    Segs(off, lo, hi, w, w2)
+    return Segs(off, lo, hi, w, w2)
 end
 
 # R̄_l = Σ_k ρ̄_{s(k,l)} x_k (and with ρ̄² → class mean of ρ² if `sq`), by prefix sums
 function rbin!(R, x, sg::Segs, P0; sq = false)
     P0[1] = 0.0
     @inbounds for l in eachindex(x)
-        P0[l+1] = P0[l] + x[l]
+        P0[l + 1] = P0[l] + x[l]
     end
     ww = sq ? sg.w2 : sg.w
     @inbounds for l in eachindex(x)
         acc = 0.0
-        for q in sg.off[l]:sg.off[l+1]-1
-            acc += ww[q] * (P0[sg.hi[q]+1] - P0[sg.lo[q]])
+        for q in sg.off[l]:(sg.off[l + 1] - 1)
+            acc += ww[q] * (P0[sg.hi[q] + 1] - P0[sg.lo[q]])
         end
         R[l] = acc
     end
-    R
+    return R
 end
 
 """
@@ -198,7 +200,7 @@ function binned_cov(B::STBuf, surv, ms, sg::Segs)
             C[l] += (B.X[l, m] - ms.xbar[l]) * (rb[l] - rbar[l])
         end
     end
-    C ./= 2n
+    return C ./= 2n
 end
 
 """
@@ -222,7 +224,7 @@ function between(B::STBuf, inds, wt, mw)
         end
     end
     Z ./= W; CovRG ./= W
-    (; Z, CovRG)
+    return (; Z, CovRG)
 end
 
 """
@@ -262,10 +264,11 @@ function survival_mc(B::STBuf, N, π, ma, rng; nmc = NMC)
         end
         tot += acc
     end
-    k > 0 ? tot / k : NaN
+    return k > 0 ? tot / k : NaN
 end
 
-const ST_KEYS = [:gen, :N, :n, :Noff, :Sc, :beta, :VGchr, :epsS, :m,
+const ST_KEYS = [
+    :gen, :N, :n, :Noff, :Sc, :beta, :VGchr, :epsS, :m,
     # adults
     :Y2_A, :mu_A, :VBv_A, :Y_A, :vY_A, :v_A, :v2_A, :cY_A,
     # selection: π-weighted, and the recursion's Bulmer step at the adults' state
@@ -277,7 +280,8 @@ const ST_KEYS = [:gen, :N, :n, :Noff, :Sc, :beta, :VGchr, :epsS, :m,
     # gamete pool
     :Y2_G, :Y2_RPR, :Z2_pred, :Z2, :ZX, :Y_G,
     # offspring before mutation
-    :Y2_O, :mu_O, :VBv_O, :Y_O, :v_O, :VB_O]
+    :Y2_O, :mu_O, :VBv_O, :Y_O, :v_O, :VB_O,
+]
 
 function st_run(p, seed; from = ST_FROM, to = ST_TO, nmc = NMC)
     BLAS.set_num_threads(1)
@@ -291,10 +295,10 @@ function st_run(p, seed; from = ST_FROM, to = ST_TO, nmc = NMC)
     sg = class_segments(L, q.RecombPoissonMean)
     VE = QTLSim.envVar(q)
     mloc = q.MutationScalar * VE / (2L)            # mutational variance per locus per chromosome
-    rec = Dict{Symbol,Vector{Float64}}(k => Float64[] for k in ST_KEYS)
+    rec = Dict{Symbol, Vector{Float64}}(k => Float64[] for k in ST_KEYS)
     vgser = Float64[]
     extinct_gen = -1
-    for it in w.gen:q.NoGenerations-1
+    for it in w.gen:(q.NoGenerations - 1)
         it >= to && break
         w.gen = it
         QTLSim.develop!(w)
@@ -337,14 +341,16 @@ function st_run(p, seed; from = ST_FROM, to = ST_TO, nmc = NMC)
             epsS = sum(π .* (1 .- π)) / (2 * sum(π)^2)
             Y2MC = survival_mc(B, N, π, ma, mcrng; nmc)
             gp = ms === nothing ? nothing : gamete_pool(B, surv, ms)
-            vals = Dict{Symbol,Float64}(:gen => it, :N => N, :n => n, :Sc => Sc, :beta => β, :VGchr => ma.VG, :epsS => epsS, :m => mloc,
+            vals = Dict{Symbol, Float64}(
+                :gen => it, :N => N, :n => n, :Sc => Sc, :beta => β, :VGchr => ma.VG, :epsS => epsS, :m => mloc,
                 :Y2_A => sum(abs2, ma.Y), :mu_A => sum(ma.mu22), :VBv_A => sum(ma.VarB .* ma.v), :Y_A => sum(ma.Y),
                 :vY_A => sum(ma.v .* ma.Y), :v_A => sum(ma.v), :v2_A => sum(abs2, ma.v), :cY_A => sum(ma.c .* ma.Y),
                 :Y2_P => sum(abs2, mp.Y), :mu_P => sum(mp.mu22), :VBv_P => sum(mp.VarB .* mp.v), :Y_P => sum(mp.Y),
                 :Y2_bul => sum(abs2, Ybul), :Y2_bulv => sum(abs2, Ybulv), :Y2_MC => Y2MC,
                 :Y2_b1 => sum(abs2, ma.Y .+ dYb), :Y2_full => sum(abs2, ma.Y .+ dYf), :Y2_bind => sum(abs2, ma.Y .- ma.c .* ma.cx ./ Sind),
                 :Y2_k3 => 2sum(ma.Y .* bt .* ma.k3), :Y2_k4 => 2sum(ma.Y .* ((bt^2 - 1 / Sc) / 2) .* ma.k4),
-                :ZA2 => sum(abs2, bA.Z), :ZP2 => sum(abs2, bP.Z), :Zth2 => sum(abs2, Zth), :ZPth => sum(bP.Z .* Zth))
+                :ZA2 => sum(abs2, bA.Z), :ZP2 => sum(abs2, bP.Z), :Zth2 => sum(abs2, Zth), :ZPth => sum(bP.Z .* Zth)
+            )
             if ms !== nothing
                 vals[:Y2_S] = sum(abs2, ms.Y); vals[:mu_S] = sum(ms.mu22); vals[:VBv_S] = sum(ms.VarB .* ms.v); vals[:Y_S] = sum(ms.Y)
                 vals[:Y2_G] = sum(abs2, gp.Ygp); vals[:Y2_RPR] = sum(abs2, ms.Y .- gp.CovRx)
@@ -357,13 +363,21 @@ function st_run(p, seed; from = ST_FROM, to = ST_TO, nmc = NMC)
         end
         if w.extinct
             extinct_gen = it
-            inst && (for k in ST_KEYS; push!(rec[k], get(vals, k, NaN)); end)
+            inst && (
+                for k in ST_KEYS
+                    push!(rec[k], get(vals, k, NaN))
+                end
+            )
             break
         end
         QTLSim.reproduce!(w, rng)
         if w.extinct
             extinct_gen = it
-            inst && (for k in ST_KEYS; push!(rec[k], get(vals, k, NaN)); end)
+            inst && (
+                for k in ST_KEYS
+                    push!(rec[k], get(vals, k, NaN))
+                end
+            )
             break
         end
         if inst
@@ -380,7 +394,7 @@ function st_run(p, seed; from = ST_FROM, to = ST_TO, nmc = NMC)
         QTLSim.mutate!(w, rng)
         QTLSim.swapbuffers!(w)
     end
-    (; seed, extinct_gen, rec, vgser, L, u = q.RecombPoissonMean, PopSize = q.PopSize)
+    return (; seed, extinct_gen, rec, vgser, L, u = q.RecombPoissonMean, PopSize = q.PopSize)
 end
 
 st_file(id, r, set) = joinpath(LL_RAW, replace(id, "/" => "__", ".txt" => "") * "@stage" * set * "#$r.jls")
@@ -389,15 +403,17 @@ function st_check(; id = "QT1000-Possion3.0/Input-09697.txt", j = 89, r = 1)
     p = readp(id)
     t = @elapsed tr = st_run(p, KSEED + 100j + r; to = ST_FROM + 8)
     o = simulate(kernel_params(p); seed = KSEED + 100j + r, init = :equilibrium, burnin = KBURN)
-    k = [findfirst(==(g), o.gen) for g in ST_FROM:ST_FROM+length(tr.vgser)-1]
+    k = [findfirst(==(g), o.gen) for g in ST_FROM:(ST_FROM + length(tr.vgser) - 1)]
     same = all(o.geno_var[k] .== tr.vgser)
     # Σ Y² at the adults agrees with linked_source's Σ yY (same run, same generations)
     t2 = ls_run(p, KSEED + 100j + r; to = ST_FROM + 8, decompose = false)
-    agree = all(abs(tr.rec[:Y2_A][kk] - tot(t2.rec[:yY][kk])) <= 1e-4 * abs(tr.rec[:Y2_A][kk]) for kk in eachindex(tr.vgser))
+    agree = all(abs(tr.rec[:Y2_A][kk] - tot(t2.rec[:yY][kk])) <= 1.0e-4 * abs(tr.rec[:Y2_A][kk]) for kk in eachindex(tr.vgser))
     # mutation stage closes: next adults' Σ Y² is measured from the offspring after mutation
-    @printf("check %s: %d generations, V_G bitwise identical to simulate: %s; Σ Y² as linked_source's Σ yY: %s (%.1f s)\n",
-            id, length(tr.vgser), same, agree, t)
-    (same && agree) || error("check failed")
+    @printf(
+        "check %s: %d generations, V_G bitwise identical to simulate: %s; Σ Y² as linked_source's Σ yY: %s (%.1f s)\n",
+        id, length(tr.vgser), same, agree, t
+    )
+    return (same && agree) || error("check failed")
 end
 
 ll_rows(set) = set == "H" ? hrows() : ls_rows(set)
@@ -418,7 +434,7 @@ function st_kernel(set, R)
         d = Threads.atomic_add!(done, 1) + 1
         @printf("  %d/%d %s #%d  %.0f s\n", d, length(jobs), id, k, time() - t0)
     end
-    @printf("done: %d runs, %.0f s wall, %.0f thread-s\n", length(jobs), time() - t0, cpu[])
+    return @printf("done: %d runs, %.0f s wall, %.0f thread-s\n", length(jobs), time() - t0, cpu[])
 end
 
 # ---------------------------------------------------------------------------------------
@@ -438,8 +454,8 @@ function stage_terms(tr)
     εS = 1 ./ (2nn) .- 1 ./ (2N)            # realised-n factor (the recursion's)
     εB = r[:epsS]                            # Bernoulli(π) factor
     εO = 1 ./ (2No)
-    nxt(k) = k < n && t[k+1] == t[k] + 1
-    cols = Dict{Symbol,Vector{Float64}}(
+    nxt(k) = k < n && t[k + 1] == t[k] + 1
+    cols = Dict{Symbol, Vector{Float64}}(
         :sel_meas => r[:Y2_P] .- r[:Y2_A],
         :sel_recur => r[:Y2_bulv] .- r[:Y2_A],              # y_step!'s Bulmer form (group-mean v̄)
         :sel_bul => r[:Y2_b1] .- r[:Y2_A],                  # −c_B c_x/S_c, unlinearised
@@ -460,23 +476,26 @@ function stage_terms(tr)
         :off_meas => r[:Y2_O] .- r[:Y2_G],
         :off_exact => -3 .* εO .* r[:Y2_G] .+ εO .* r[:mu_O],
         :off_recur => ((1 .- εO) .^ 2 .- 1) .* r[:Y2_G] .+ εO .* r[:VBv_O],
-        :mut_meas => [nxt(k) ? r[:Y2_A][k+1] - r[:Y2_O][k] : NaN for k in 1:n],
+        :mut_meas => [nxt(k) ? r[:Y2_A][k + 1] - r[:Y2_O][k] : NaN for k in 1:n],
         :mut_exact => [(r[:m][k] * (L - 1) * r[:v_O][k] + r[:m][k] * r[:VB_O][k]) / (2No[k]) for k in 1:n],
         :mut_recur => [r[:m][k] * r[:VB_O][k] / (2No[k]) for k in 1:n],
-        :Y2 => r[:Y2_A], :ZA2 => r[:ZA2], :ZP2 => r[:ZP2], :Zth2 => r[:Zth2], :ZPth => r[:ZPth])
-    (; t, cols)
+        :Y2 => r[:Y2_A], :ZA2 => r[:ZA2], :ZP2 => r[:ZP2], :Zth2 => r[:Zth2], :ZPth => r[:ZPth]
+    )
+    return (; t, cols)
 end
 
 const STAGES = (:sel, :surv, :rec, :off, :mut)
-const SHOW = [:sel_meas, :sel_recur, :sel_bul, :sel_ind, :sel_full, :sel_k3, :sel_k4,
-              :surv_meas, :surv_exact, :surv_first, :surv_recur,
-              :rec_meas, :rec_exact, :rec_theory, :rec_recur, :rec_recurb, :rec_Znoise, :rec_Zsel, :rec_Zth, :rec_Zpair,
-              :off_meas, :off_exact, :off_recur, :mut_meas, :mut_exact, :mut_recur]
+const SHOW = [
+    :sel_meas, :sel_recur, :sel_bul, :sel_ind, :sel_full, :sel_k3, :sel_k4,
+    :surv_meas, :surv_exact, :surv_first, :surv_recur,
+    :rec_meas, :rec_exact, :rec_theory, :rec_recur, :rec_recurb, :rec_Znoise, :rec_Zsel, :rec_Zth, :rec_Zpair,
+    :off_meas, :off_exact, :off_recur, :mut_meas, :mut_exact, :mut_recur,
+]
 
 function st_stages(set, R; io = stdout, wins = [(-60, -1), (0, 49), (50, 99)], verbose = true)
     rows = ll_rows(set)
     println(io, "\n== stage accounting of Σ_l Y_l², set $set, R = $R: mean change per generation / mean Σ Y² (window means over runs alive) ==")
-    agg = Dict{Tuple{Symbol,Tuple{Int,Int}},Vector{Float64}}()
+    agg = Dict{Tuple{Symbol, Tuple{Int, Int}}, Vector{Float64}}()
     for rw in rows
         runs = [deserialize(st_file(rw.id, k, set)) for k in 1:R if isfile(st_file(rw.id, k, set))]
         isempty(runs) && continue
@@ -505,7 +524,7 @@ function st_stages(set, R; io = stdout, wins = [(-60, -1), (0, 49), (50, 99)], v
             @printf(io, "    total %-6s %+.4f (%+.4f)\n", kind, mean(filter(isfinite, tot)), medf(tot))
         end
     end
-    agg
+    return agg
 end
 
 # ---------------------------------------------------------------------------------------
@@ -520,7 +539,8 @@ const FIXES = Dict(
     :Bx => (between = true, pairing = true, mutfull = true, sind = true),   # all but the heterogeneity weight
     :Bs => FIX_ALL,                                                    # the corrected level B (B*)
     :Bp0 => (couple = true, hsel = :bulmer),                           # linked_source's level B′
-    :Bps => merge((couple = true, hsel = :bulmer), FIX_ALL))           # B′ fed by the corrected y (B′*)
+    :Bps => merge((couple = true, hsel = :bulmer), FIX_ALL)
+)           # B′ fed by the corrected y (B′*)
 
 """
 Level B / B′ with the corrections `kw` (`yfix_step!`): from t = −60 the stationary state for the
@@ -549,8 +569,8 @@ function levelBfix(tr, G::LDGroups, ρ2; kw...)
             chk && (P0 = copy(st.y.P[a]); H0 = copy(st.H[a]))
             yfix_step!(st, g, d0, a; c, Σ, ρ2 = ρ2r[a], kw0...)
             chk || continue
-            sc = max(maximum(abs, st.y.P[a]), 1e-300)
-            max(maximum(abs, st.y.P[a] .- P0), maximum(abs, st.H[a] .- H0)) <= 1e-9 * sc && break
+            sc = max(maximum(abs, st.y.P[a]), 1.0e-300)
+            max(maximum(abs, st.y.P[a] .- P0), maximum(abs, st.H[a] .- H0)) <= 1.0e-9 * sc && break
         end
     end
     out = (K = fill(NaN, n), C = fill(NaN, n), yY = fill(NaN, n), H = fill(NaN, n))
@@ -566,7 +586,7 @@ function levelBfix(tr, G::LDGroups, ρ2; kw...)
         end
         out.K[k] = Kt; out.C[k] = Ct; out.yY[k] = yt; out.H[k] = Ht
     end
-    out
+    return out
 end
 
 # runs with association records: linked_source's raw (D, G) or linked_decay's (F), in linked_decay's names
@@ -578,7 +598,7 @@ function assoc_runs(id, R, set)
     if set == "F" || set == "Fd"
         return [deserialize(ld_file(id, k, "F")) for k in 1:R if isfile(ld_file(id, k, "F"))]
     end
-    [ldview(deserialize(ls_file(id, k, set))) for k in 1:R if isfile(ls_file(id, k, set))]
+    return [ldview(deserialize(ls_file(id, k, set))) for k in 1:R if isfile(ls_file(id, k, set))]
 end
 has_H(tr) = haskey(tr.rec, :H)
 
@@ -586,8 +606,8 @@ function fix_input(r, R, set; variants = keys(FIXES), io = stdout, withA = false
     runs = assoc_runs(r.id, R, set)
     isempty(runs) && return nothing
     G = ld_groups(runs[1].L, runs[1].u); ρ2 = class_rho2(runs[1].L, runs[1].u)
-    ser = Dict{Symbol,Vector{Any}}()
-    cum = Dict{Symbol,Vector{Float64}}()
+    ser = Dict{Symbol, Vector{Any}}()
+    cum = Dict{Symbol, Vector{Float64}}()
     for tr in runs
         m = measured(tr)
         push!(get!(ser, :yY, []), (m.t, m.yY)); push!(get!(ser, :C, []), (m.t, m.C)); push!(get!(ser, :K, []), (m.t, m.K))
@@ -596,7 +616,7 @@ function fix_input(r, R, set; variants = keys(FIXES), io = stdout, withA = false
         g0 = k0 === nothing ? NaN : mean(m.genic[max(1, k0 - 19):k0])
         ok = k0 !== nothing && k100 !== nothing
         if ok
-            rg = k0+1:k100-1
+            rg = (k0 + 1):(k100 - 1)
             push!(get!(cum, :meas_loss, Float64[]), sum(2 .* m.beta[rg] .* m.C[rg]) / g0)
             push!(get!(cum, :meas_losssym, Float64[]), sum(2 .* m.beta[rg] .* m.Csym[rg]) / g0)
         end
@@ -610,10 +630,10 @@ function fix_input(r, R, set; variants = keys(FIXES), io = stdout, withA = false
             for (s, x) in ((:yY, o.yY), (:K, o.K), (:C, o.C), (:H, o.H))
                 push!(get!(ser, Symbol(v, :_, s), []), (m.t, x))
             end
-            ok && push!(get!(cum, Symbol(v, :_loss), Float64[]), sum(2 .* m.beta[k0+1:k100-1] .* o.C[k0+1:k100-1]) / g0)
+            ok && push!(get!(cum, Symbol(v, :_loss), Float64[]), sum(2 .* m.beta[(k0 + 1):(k100 - 1)] .* o.C[(k0 + 1):(k100 - 1)]) / g0)
         end
     end
-    res = Dict{Symbol,Any}()
+    res = Dict{Symbol, Any}()
     for (s, v) in ser
         res[s] = Dict(w => winmean(v, w) for w in WINS)
     end
@@ -626,7 +646,7 @@ function fix_input(r, R, set; variants = keys(FIXES), io = stdout, withA = false
         @printf(io, "  %s %.3f/%.3f", v, res[Symbol(v, :_yY)][(-60, -1)] / res[:yY][(-60, -1)], res[Symbol(v, :_yY)][(50, 99)] / res[:yY][(50, 99)])
     end
     println(io)
-    res
+    return res
 end
 
 function fix_dev(set, R; variants = [:B0, :Bv, :Bx, :Bs, :Bp0, :Bps], io = stdout)
@@ -664,7 +684,7 @@ function fix_dev(set, R; variants = [:B0, :Bv, :Bx, :Bs, :Bp0, :Bps], io = stdou
         u = [lr(x[2][Symbol(v, :_loss)], x[2][:meas_losssym]) for x in elig]
         @printf(io, "  loss %+.3f/%.3f\n", medf(u), mabs(u))
     end
-    all
+    return all
 end
 
 # ---------------------------------------------------------------------------------------
@@ -684,7 +704,7 @@ function class_seg(L, u)
     S = qtsim_survival(L, u)
     off = [1]; lo = Int[]; hi = Int[]; side = Int8[]; lq = Int[]; coff = [1]; cls = Int[]
     for l in 1:L
-        loc = Dict{Int,Int}()
+        loc = Dict{Int, Int}()
         cur = -1; start = 0
         flush(kend) = if cur > 0
             q = get!(loc, cur) do
@@ -702,7 +722,7 @@ function class_seg(L, u)
         flush(L)
         push!(off, length(lo) + 1); push!(coff, length(cls) + 1)
     end
-    CSeg(off, lo, hi, side, lq, coff, cls)
+    return CSeg(off, lo, hi, side, lq, coff, cls)
 end
 
 # class sums of one centred chromosome d: Bv[coff[l] + q − 1] = Σ_{k ∈ class q of l} d_k, and Rv the ρ-weighted sums
@@ -710,22 +730,22 @@ function class_sums!(Bv, Rv, d, cs::CSeg, S, P0, P1)
     L = length(d)
     P0[1] = 0.0; P1[1] = 0.0
     @inbounds for l in 1:L
-        P0[l+1] = P0[l] + d[l]; P1[l+1] = P1[l] + S[l] * d[l]
+        P0[l + 1] = P0[l] + d[l]; P1[l + 1] = P1[l] + S[l] * d[l]
     end
     fill!(Bv, 0.0); Rv === nothing || fill!(Rv, 0.0)
     @inbounds for l in 1:L
         base = cs.coff[l] - 1; Sl = S[l]
-        for q in cs.off[l]:cs.off[l+1]-1
+        for q in cs.off[l]:(cs.off[l + 1] - 1)
             a, b = cs.lo[q], cs.hi[q]
-            s0 = P0[b+1] - P0[a]
-            Bv[base+cs.lq[q]] += s0
+            s0 = P0[b + 1] - P0[a]
+            Bv[base + cs.lq[q]] += s0
             if Rv !== nothing
-                s1 = P1[b+1] - P1[a]
-                Rv[base+cs.lq[q]] += cs.side[q] < 0 ? s1 - Sl * s0 : Sl * s0 - s1
+                s1 = P1[b + 1] - P1[a]
+                Rv[base + cs.lq[q]] += cs.side[q] < 0 ? s1 - Sl * s0 : Sl * s0 - s1
             end
         end
     end
-    nothing
+    return nothing
 end
 
 mutable struct CSBuf
@@ -748,13 +768,13 @@ function class_y(B::STBuf, C::CSBuf, inds, wt, mw; pairs = false)
         wi = wt[i]; W += 2wi
         m1 = 2(i - 1) + 1
         for l in 1:L
-            C.d[l] = B.X[l, m1] - mw.xbar[l]; C.d2[l] = B.X[l, m1+1] - mw.xbar[l]
+            C.d[l] = B.X[l, m1] - mw.xbar[l]; C.d2[l] = B.X[l, m1 + 1] - mw.xbar[l]
         end
         class_sums!(C.B1, pairs ? C.R1 : nothing, C.d, cs, B.S, C.P0, C.P1)
         class_sums!(C.B2, pairs ? C.R2 : nothing, C.d2, cs, B.S, C.P0, C.P1)
         for l in 1:L
             d1 = C.d[l]; d2 = C.d2[l]
-            for j in cs.coff[l]:cs.coff[l+1]-1
+            for j in cs.coff[l]:(cs.coff[l + 1] - 1)
                 y[j] += wi * (d1 * C.B1[j] + d2 * C.B2[j])
                 if pairs
                     cR[j] += wi * (d1 * C.R1[j] + d2 * C.R2[j])
@@ -765,7 +785,7 @@ function class_y(B::STBuf, C::CSBuf, inds, wt, mw; pairs = false)
     end
     y ./= W
     pairs && (cR ./= W; Z ./= W)
-    (; y, cR, Z)
+    return (; y, cR, Z)
 end
 
 # drivers of the recursion from the adults (as linked_decay's ld_measure!)
@@ -785,7 +805,7 @@ function cs_drivers(B::STBuf, N, ma, binl; Sc, n, Nn, Vm, β = 0.0)
         cb .+= Bs .* dG; Cbb .+= Bs * Bs'
     end
     cb ./= M; Cbb ./= M
-    LDDrivers(β = β, Sc = Sc, dS = 0.0, n = n, N = Nn, Vm = Vm, V = V, V2 = V2, k3 = zeros(NB), g = copy(V), c = cb, Cbb = Cbb)
+    return LDDrivers(β = β, Sc = Sc, dS = 0.0, n = n, N = Nn, Vm = Vm, V = V, V2 = V2, k3 = zeros(NB), g = copy(V), c = cb, Cbb = Cbb)
 end
 
 # summaries of per-locus class vectors: Σ_l (Σ_s y)², and the 7×7 split-class matrix Σ_l (Σ_{s∈r} y)(Σ_{s∈r'} y)
@@ -793,13 +813,13 @@ function cs_summ(vecs, cs::CSeg, L)
     tot = 0.0; rr = zeros(LD_NR, LD_NR); rv = zeros(LD_NR)
     @inbounds for l in 1:L
         fill!(rv, 0.0)
-        for j in cs.coff[l]:cs.coff[l+1]-1
+        for j in cs.coff[l]:(cs.coff[l + 1] - 1)
             rv[(cs.cls[j] - 1) ÷ LD_NB + 1] += vecs[j]
         end
         tot += sum(rv)^2
         rr .+= rv * rv'
     end
-    (tot, rr)
+    return (tot, rr)
 end
 # summary of a class-pair matrix M (ns × ns) for group a: total and 7×7 by split class
 function cs_summ_mat(M)
@@ -807,11 +827,13 @@ function cs_summ_mat(M)
     for s in axes(M, 1), t in axes(M, 2)
         rr[(s - 1) ÷ LD_NB + 1, (t - 1) ÷ LD_NB + 1] += M[s, t]
     end
-    (sum(M), rr)
+    return (sum(M), rr)
 end
 
-const CS_KEYS = [:sel_meas, :sel_recur, :surv_meas, :surv_recur, :rec_meas, :rec_recur, :rec_exact_rho, :rec_fix, :rec_fixb, :rec_fixp,
-                 :off_meas, :off_recur, :mut_meas, :mut_recur, :mut_fix, :A, :Pi, :S, :Gp, :O]
+const CS_KEYS = [
+    :sel_meas, :sel_recur, :surv_meas, :surv_recur, :rec_meas, :rec_recur, :rec_exact_rho, :rec_fix, :rec_fixb, :rec_fixp,
+    :off_meas, :off_recur, :mut_meas, :mut_recur, :mut_fix, :A, :Pi, :S, :Gp, :O,
+]
 
 function cs_run(p, seed; from = ST_FROM, to = ST_TO)
     BLAS.set_num_threads(1)
@@ -824,12 +846,12 @@ function cs_run(p, seed; from = ST_FROM, to = ST_TO)
     G = ld_groups(L, u); ρ2 = class_rho2(L, u)
     binl = [ld_bin(l - 1, L) for l in 1:L]
     VE = QTLSim.envVar(q); Vm = QTLSim.muteVar(q)
-    rec = Dict{Symbol,Any}(k => Tuple{Float64,Matrix{Float64}}[] for k in CS_KEYS)
+    rec = Dict{Symbol, Any}(k => Tuple{Float64, Matrix{Float64}}[] for k in CS_KEYS)
     rec[:gen] = Int[]
     vgser = Float64[]
     prevO = nothing; prevgen = -10
     extinct_gen = -1
-    for it in w.gen:q.NoGenerations-1
+    for it in w.gen:(q.NoGenerations - 1)
         it >= to && break
         w.gen = it
         QTLSim.develop!(w); QTLSim.select!(w, rng)
@@ -851,10 +873,14 @@ function cs_run(p, seed; from = ST_FROM, to = ST_TO)
             yP = class_y(B, C, 1:N, π, mp).y
             cy = class_y(B, C, surv, one, ms; pairs = true)
             yS = cy.y
-            vals = Dict{Symbol,Tuple{Float64,Matrix{Float64}}}()
+            vals = Dict{Symbol, Tuple{Float64, Matrix{Float64}}}()
             vals[:A] = cs_summ(yA, cs, L); vals[:Pi] = cs_summ(yP, cs, L); vals[:S] = cs_summ(yS, cs, L)
             prevO !== nothing && prevgen == it - 1 && (vals[:mut_meas] = (vals[:A][1] - prevO[1][1], vals[:A][2] .- prevO[1][2]))
-            prevO !== nothing && prevgen == it - 1 && (for k in (:mut_recur, :mut_fix); vals[k] = prevO[2][k]; end)
+            prevO !== nothing && prevgen == it - 1 && (
+                for k in (:mut_recur, :mut_fix)
+                    vals[k] = prevO[2][k]
+                end
+            )
             # per-locus recursion maps
             ysel = similar(yA); ygr = similar(yA); yex = similar(yA); yfx = similar(yA); yfb = similar(yA); yfp = similar(yA)
             εs = 1 / (2n) - 1 / (2q.PopSize); fS = 1 - εs
@@ -862,7 +888,7 @@ function cs_run(p, seed; from = ST_FROM, to = ST_TO)
             vbar = [d.V[a] / max(G.nb[a], 1) for a in 1:LD_NB]
             noise_fix = 0.0; rr_fix = zeros(LD_NR, LD_NR)
             for l in 1:L
-                a = binl[l]; c = cvec[a]; r = cs.coff[l]:cs.coff[l+1]-1
+                a = binl[l]; c = cvec[a]; r = cs.coff[l]:(cs.coff[l + 1] - 1)
                 Ysum = sum(view(yA, r))
                 for j in r
                     s = cs.cls[j]; ρ = G.ρ[a, s]; R = 1 - ρ; Rp = R - ρ / (2n - 1)
@@ -884,7 +910,7 @@ function cs_run(p, seed; from = ST_FROM, to = ST_TO)
                 pn_tot += t1; pn_rr .+= r1
             end
             ρy = similar(yS)
-            for l in 1:L, j in cs.coff[l]:cs.coff[l+1]-1
+            for l in 1:L, j in cs.coff[l]:(cs.coff[l + 1] - 1)
                 ρy[j] = G.ρ[binl[l], cs.cls[j]] * yS[j]
             end
             t2, r2 = cs_summ(ρy, cs, L)
@@ -921,7 +947,7 @@ function cs_run(p, seed; from = ST_FROM, to = ST_TO)
             εo = 1 / (2w.Noff)
             vals[:off_meas] = (vals[:O][1] - vals[:Gp][1], vals[:O][2] .- vals[:Gp][2])
             vals[:off_recur] = (((1 - εo)^2 - 1) * vals[:Gp][1] + εo * sd_tot, ((1 - εo)^2 - 1) .* vals[:Gp][2] .+ εo .* sd_rr)
-            mr = (mloc * sd_tot / (2w.Noff) / max(sum(d.V) / L, 1e-300) * 0, zeros(LD_NR, LD_NR))
+            mr = (mloc * sd_tot / (2w.Noff) / max(sum(d.V) / L, 1.0e-300) * 0, zeros(LD_NR, LD_NR))
             # mutation: recursion Σ_a Σ_B m n_a/(2N); fix adds Σ_a V_a n_as m/(2N) on the diagonal
             mrt = 0.0; mrr = zeros(LD_NR, LD_NR)
             for a in 1:LD_NB
@@ -942,7 +968,7 @@ function cs_run(p, seed; from = ST_FROM, to = ST_TO)
         w.extinct && (extinct_gen = it; break)
         QTLSim.rescale!(w); QTLSim.mutate!(w, rng); QTLSim.swapbuffers!(w)
     end
-    (; seed, extinct_gen, rec, vgser, L, u, PopSize = q.PopSize)
+    return (; seed, extinct_gen, rec, vgser, L, u, PopSize = q.PopSize)
 end
 
 cs_file(id, r, set) = joinpath(LL_RAW, replace(id, "/" => "__", ".txt" => "") * "@class" * set * "#$r.jls")
@@ -962,16 +988,18 @@ function cs_kernel(set, R)
         d = Threads.atomic_add!(done, 1) + 1
         @printf("  %d/%d %s #%d  %.0f s\n", d, length(jobs), id, k, time() - t0)
     end
-    @printf("done: %d runs, %.0f s wall, %.0f thread-s\n", length(jobs), time() - t0, cpu[])
+    return @printf("done: %d runs, %.0f s wall, %.0f thread-s\n", length(jobs), time() - t0, cpu[])
 end
 
-const CS_SHOW = [:sel_meas, :sel_recur, :surv_meas, :surv_recur, :rec_meas, :rec_recur, :rec_exact_rho, :rec_fixb, :rec_fixp, :rec_fix,
-                 :off_meas, :off_recur, :mut_meas, :mut_recur, :mut_fix]
+const CS_SHOW = [
+    :sel_meas, :sel_recur, :surv_meas, :surv_recur, :rec_meas, :rec_recur, :rec_exact_rho, :rec_fixb, :rec_fixp, :rec_fix,
+    :off_meas, :off_recur, :mut_meas, :mut_recur, :mut_fix,
+]
 
 function cs_stages(set, R; io = stdout, wins = [(-60, -1), (0, 49), (50, 99)], tight = 1:3)
     rows = ll_rows(set)
     println(io, "\n== class-space stage accounting, set $set, R = $R: change per generation / Σ_l Y_l² at A; total, and the tightly linked block (split classes $(first(tight))..$(last(tight)), ρ < $(LD_REDGES[last(tight)])) ==")
-    agg = Dict{Tuple{Symbol,Symbol,Tuple{Int,Int}},Vector{Float64}}()
+    agg = Dict{Tuple{Symbol, Symbol, Tuple{Int, Int}}, Vector{Float64}}()
     for rw in rows
         runs = [deserialize(cs_file(rw.id, k, set)) for k in 1:R if isfile(cs_file(rw.id, k, set))]
         isempty(runs) && continue
@@ -991,25 +1019,29 @@ function cs_stages(set, R; io = stdout, wins = [(-60, -1), (0, 49), (50, 99)], t
     for wdw in wins
         @printf(io, "  window %d..%d (%d inputs; tight block's share of ΣY² median %.2f)\n", wdw..., length(agg[(:sel_meas, :tot, wdw)]), medf(agg[(:share_tight, :tot, wdw)]))
         for c in CS_SHOW
-            @printf(io, "    %-13s total %+.4f (median %+.4f)   tight %+.4f (median %+.4f)\n", c, mean(agg[(c, :tot, wdw)]), medf(agg[(c, :tot, wdw)]),
-                    mean(agg[(c, :tight, wdw)]), medf(agg[(c, :tight, wdw)]))
+            @printf(
+                io, "    %-13s total %+.4f (median %+.4f)   tight %+.4f (median %+.4f)\n", c, mean(agg[(c, :tot, wdw)]), medf(agg[(c, :tot, wdw)]),
+                mean(agg[(c, :tight, wdw)]), medf(agg[(c, :tight, wdw)])
+            )
         end
-        for (nm, cols) in (("recursion", [:sel_recur, :surv_recur, :rec_recur, :off_recur, :mut_recur]), ("measured", [:sel_meas, :surv_meas, :rec_meas, :off_meas, :mut_meas]),
-                           ("fixed rec+mut", [:sel_recur, :surv_recur, :rec_fix, :off_recur, :mut_fix]))
+        for (nm, cols) in (
+                ("recursion", [:sel_recur, :surv_recur, :rec_recur, :off_recur, :mut_recur]), ("measured", [:sel_meas, :surv_meas, :rec_meas, :off_meas, :mut_meas]),
+                ("fixed rec+mut", [:sel_recur, :surv_recur, :rec_fix, :off_recur, :mut_fix]),
+            )
             for part in (:tot, :tight)
                 tt = [sum(agg[(c, part, wdw)][i] for c in cols) for i in eachindex(agg[(:sel_meas, part, wdw)])]
                 @printf(io, "    sum %-13s %-5s %+.4f (median %+.4f)\n", nm, part, mean(filter(isfinite, tt)), medf(tt))
             end
         end
     end
-    agg
+    return agg
 end
 
 # ---------------------------------------------------------------------------------------
 # the full measured class moments (P_st per group) before the move, to test the recursion's
 # fixed point against the measured state entry by entry
 
-function pm_run(p, seed; gens = MOVE-60:5:MOVE-1)
+function pm_run(p, seed; gens = (MOVE - 60):5:(MOVE - 1))
     BLAS.set_num_threads(1)
     q = kernel_params(p)
     rng = MersenneTwister(seed)
@@ -1028,7 +1060,7 @@ function pm_run(p, seed; gens = MOVE-60:5:MOVE-1)
             ma = moments(B, 1:N, ones(N))
             y = class_y(B, C, 1:N, ones(N), ma).y
             for l in 1:L
-                a = binl[l]; r = cs.coff[l]:cs.coff[l+1]-1
+                a = binl[l]; r = cs.coff[l]:(cs.coff[l + 1] - 1)
                 cl = cs.cls[r]; yl = y[r]
                 msum[a][cl] .+= yl
                 Psum[a][cl, cl] .+= yl * yl'
@@ -1037,7 +1069,7 @@ function pm_run(p, seed; gens = MOVE-60:5:MOVE-1)
         end
         QTLSim.reproduce!(w, rng); QTLSim.rescale!(w); QTLSim.mutate!(w, rng); QTLSim.swapbuffers!(w)
     end
-    (; P = Psum ./ nm, m = msum ./ nm, L, u)
+    return (; P = Psum ./ nm, m = msum ./ nm, L, u)
 end
 pm_file(id, r, set) = joinpath(LL_RAW, replace(id, "/" => "__", ".txt" => "") * "@pm" * set * "#$r.jls")
 function pm_kernel(set, R)
@@ -1049,7 +1081,7 @@ function pm_kernel(set, R)
     Threads.@threads :greedy for (id, j, k) in jobs
         serialize(pm_file(id, k, set), pm_run(readp(id), ll_seed(set, j, k)))
     end
-    @printf("done, %.0f s wall\n", time() - t0)
+    return @printf("done, %.0f s wall\n", time() - t0)
 end
 
 # ---------------------------------------------------------------------------------------
@@ -1069,8 +1101,10 @@ function ld_confirm(set, R; io = stdout, variants = [:B0, :Bs, :Bp0, :Bps])
     println(io, "\n== summary: $(length(allr)) inputs, $(length(elig)) eligible (measured cumulative 2βΣC over 0..99 ≤ −0.05 of the genic variance) ==")
     ratio(x, num, den, w) = x[2][num][w] / x[2][den][w]
     stat(num, den, w; xs = allr) = (v = [lr(x[2][num][w], x[2][den][w]) for x in xs]; (exp(medf(v)), medf(v), mabs(v), count(isfinite, v)))
-    for (lab, num, den) in (("Σ E[yY]", :Bs_yY, :yY), ("Σ E[yY] B0", :B0_yY, :yY), ("Σ E[yY] B′*", :Bps_yY, :yY), ("Σ E[yY] B′", :Bp0_yY, :yY),
-                            ("Σ H B′*", :Bps_H, :H), ("Σ H B′", :Bp0_H, :H), ("Σ K B′*", :Bps_K, :K), ("Σ K B′", :Bp0_K, :K), ("Σ K B*", :Bs_K, :K), ("Σ K B0", :B0_K, :K))
+    for (lab, num, den) in (
+            ("Σ E[yY]", :Bs_yY, :yY), ("Σ E[yY] B0", :B0_yY, :yY), ("Σ E[yY] B′*", :Bps_yY, :yY), ("Σ E[yY] B′", :Bp0_yY, :yY),
+            ("Σ H B′*", :Bps_H, :H), ("Σ H B′", :Bp0_H, :H), ("Σ K B′*", :Bps_K, :K), ("Σ K B′", :Bp0_K, :K), ("Σ K B*", :Bs_K, :K), ("Σ K B0", :B0_K, :K),
+        )
         @printf(io, "  %-12s", lab)
         for w in WINS
             r, l, a, n = stat(num, den, w)
@@ -1089,7 +1123,7 @@ function ld_confirm(set, R; io = stdout, variants = [:B0, :Bs, :Bp0, :Bps])
         @printf(io, "  loss 0..99 vs sign-symmetric %+.3f/%.3f (n %d)\n", medf(u), mabs(u), count(isfinite, u))
     end
     println(io, "  P1 (level A), eligible: log(predicted ΣC / measured ΣC) median / median |.|:")
-    P1 = Dict{Tuple{Symbol,Tuple{Int,Int}},Tuple{Float64,Float64}}()
+    P1 = Dict{Tuple{Symbol, Tuple{Int, Int}}, Tuple{Float64, Float64}}()
     for md in AMODES, w in WINS[3:5]
         u = [lr(x[2][Symbol(:A_, md)][w], x[2][:C][w]) for x in elig]
         P1[(md, w)] = (medf(u), mabs(u))
@@ -1099,12 +1133,24 @@ function ld_confirm(set, R; io = stdout, variants = [:B0, :Bs, :Bp0, :Bps])
     pre, mid = (-60, -1), (50, 99)
     vrd(k, n) = k == n ? "PASS" : (k >= 1 && n == 2 ? "PARTIAL" : (k == n - 1 && n == 3 ? "PARTIAL" : "FAIL"))
     println(io, "\n== pre-specified verdicts (validate/linked_ld_criteria.md) ==")
-    oka = [begin r, _, a, _ = stat(:Bs_yY, :yY, w); 0.80 <= r <= 1.25 && a <= 0.30 end for w in (pre, mid)]
-    @printf(io, "(a) Σ E[yY] level B*: %s -> %s\n", join([(r = stat(:Bs_yY, :yY, w); @sprintf("%d..%d ratio %.3f |lr| %.3f", w..., r[1], r[3])) for w in (pre, mid)], "; "),
-            sum(oka) == 2 ? "PASS" : sum(oka) == 1 ? "PARTIAL" : "FAIL")
-    okb = [begin r, _, a, _ = stat(:Bps_H, :H, w); 0.67 <= r <= 1.5 && a <= 0.40 end for w in (pre, mid)]
-    @printf(io, "(b) Σ H level B′*: %s -> %s\n", join([(r = stat(:Bps_H, :H, w); @sprintf("%d..%d ratio %.3f |lr| %.3f", w..., r[1], r[3])) for w in (pre, mid)], "; "),
-            sum(okb) == 2 ? "PASS" : sum(okb) == 1 ? "PARTIAL" : "FAIL")
+    oka = [
+        begin
+            r, _, a, _ = stat(:Bs_yY, :yY, w); 0.8 <= r <= 1.25 && a <= 0.3
+        end for w in (pre, mid)
+    ]
+    @printf(
+        io, "(a) Σ E[yY] level B*: %s -> %s\n", join([(r = stat(:Bs_yY, :yY, w); @sprintf("%d..%d ratio %.3f |lr| %.3f", w..., r[1], r[3])) for w in (pre, mid)], "; "),
+        sum(oka) == 2 ? "PASS" : sum(oka) == 1 ? "PARTIAL" : "FAIL"
+    )
+    okb = [
+        begin
+            r, _, a, _ = stat(:Bps_H, :H, w); 0.67 <= r <= 1.5 && a <= 0.4
+        end for w in (pre, mid)
+    ]
+    @printf(
+        io, "(b) Σ H level B′*: %s -> %s\n", join([(r = stat(:Bps_H, :H, w); @sprintf("%d..%d ratio %.3f |lr| %.3f", w..., r[1], r[3])) for w in (pre, mid)], "; "),
+        sum(okb) == 2 ? "PASS" : sum(okb) == 1 ? "PARTIAL" : "FAIL"
+    )
     if length(elig) < 6
         println(io, "(c) INCONCLUSIVE (fewer than 6 eligible)"); println(io, "P1 INCONCLUSIVE")
     else
@@ -1115,16 +1161,24 @@ function ld_confirm(set, R; io = stdout, variants = [:B0, :Bs, :Bp0, :Bps])
         end
         u = [lr(x[2][:Bps_loss], x[2][:meas_losssym]) for x in elig]
         push!(okc, abs(medf(u)) <= 0.3 && mabs(u) <= 0.4)
-        @printf(io, "(c) closed level B′*: 25..49 %s, 50..99 %s, cumulative loss %s -> %s\n", okc[1] ? "ok" : "fails", okc[2] ? "ok" : "fails", okc[3] ? "ok" : "fails",
-                sum(okc) == 3 ? "PASS" : sum(okc) == 2 ? "PARTIAL" : "FAIL")
+        @printf(
+            io, "(c) closed level B′*: 25..49 %s, 50..99 %s, cumulative loss %s -> %s\n", okc[1] ? "ok" : "fails", okc[2] ? "ok" : "fails", okc[3] ? "ok" : "fails",
+            sum(okc) == 3 ? "PASS" : sum(okc) == 2 ? "PARTIAL" : "FAIL"
+        )
         acc = [abs(P1[(:derived, w)][1]) <= 0.2 && P1[(:derived, w)][2] <= 0.3 for w in WINS[3:5]]
         comp = all(P1[(:derived, w)][2] < P1[(md, w)][2] for w in WINS[4:5] for md in (:nosel, :spectrum))
-        @printf(io, "P1 (decay rate): accuracy %s, comparator condition %s -> %s\n", join([a ? "ok" : "fails" for a in acc], "/"), comp ? "holds" : "fails",
-                comp && all(acc) ? "PASS" : comp && sum(acc) == 2 ? "PARTIAL" : "FAIL")
+        @printf(
+            io, "P1 (decay rate): accuracy %s, comparator condition %s -> %s\n", join([a ? "ok" : "fails" for a in acc], "/"), comp ? "holds" : "fails",
+            comp && all(acc) ? "PASS" : comp && sum(acc) == 2 ? "PARTIAL" : "FAIL"
+        )
     end
-    okd = [begin r = stat(:Bps_K, :K, w)[1]; 0.75 <= r <= 1.33 end for w in (pre, mid)]
+    okd = [
+        begin
+            r = stat(:Bps_K, :K, w)[1]; 0.75 <= r <= 1.33
+        end for w in (pre, mid)
+    ]
     @printf(io, "(d) source ΣK level B′*: %s -> %s\n", join([@sprintf("%d..%d %.3f", w..., stat(:Bps_K, :K, w)[1]) for w in (pre, mid)], "; "), all(okd) ? "PASS" : "FAIL")
-    allr
+    return allr
 end
 
 # ---------------------------------------------------------------------------------------
@@ -1164,7 +1218,7 @@ function h_rows(; verbose = false)
         end
         verbose && println("  $s: $npass pass of $ntried screened")
     end
-    out
+    return out
 end
 
 """
@@ -1186,7 +1240,7 @@ function as_kernel(set, R)
         d = Threads.atomic_add!(done, 1) + 1
         @printf("  %d/%d %s #%d  %.0f s\n", d, length(jobs), id, k, time() - t0)
     end
-    @printf("done: %d runs, %.0f s wall, %.0f thread-s\n", length(jobs), time() - t0, cpu[])
+    return @printf("done: %d runs, %.0f s wall, %.0f thread-s\n", length(jobs), time() - t0, cpu[])
 end
 
 const _HROWS = Ref{Any}(nothing)
@@ -1209,7 +1263,9 @@ if abspath(PROGRAM_FILE) == @__FILE__
     elseif mode == "assoc"
         as_kernel(ARGS[2], parse(Int, ARGS[3]))
     elseif mode == "hrows"
-        for r in h_rows(; verbose = true); @printf("%5d %-36s k²/V_G %.4f k/k_c %.3f\n", r.j, r.id, r.idx, r.ratio); end
+        for r in h_rows(; verbose = true)
+            @printf("%5d %-36s k²/V_G %.4f k/k_c %.3f\n", r.j, r.id, r.idx, r.ratio)
+        end
     elseif mode == "confirm"
         ld_confirm(ARGS[2], parse(Int, ARGS[3]))
     elseif mode == "fixdev"

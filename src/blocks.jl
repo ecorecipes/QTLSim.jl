@@ -50,14 +50,16 @@ mutable struct BlockPool
     free::Vector{Int32}     # ids of free blocks, a stack
 end
 
-function BlockPool(L::Integer, B::Integer = default_blocksize(L); capacity::Integer = 64,
-                   traits::Integer = 1)
+function BlockPool(
+        L::Integer, B::Integer = default_blocksize(L); capacity::Integer = 64,
+        traits::Integer = 1
+    )
     L >= 1 || throw(ArgumentError("a chromosome needs at least one locus, got $L"))
     1 <= B <= L || throw(ArgumentError("the block size must be in 1:$L, got $B"))
     traits >= 1 || throw(ArgumentError("a locus affects at least one trait, got $traits"))
     pool = BlockPool(L, B, cld(L, B), traits, Float64[], Int32[], Float64[], Int32[])
     grow!(pool, capacity)
-    pool
+    return pool
 end
 
 "The number of loci in block position `k`."
@@ -74,12 +76,12 @@ function grow!(pool::BlockPool, n::Integer = 2 * length(pool.refs))
     resize!(pool.vals, new * pool.B * pool.n)
     resize!(pool.refs, new)
     resize!(pool.sums, new * pool.n)
-    fill!(view(pool.refs, old+1:new), Int32(0))
+    fill!(view(pool.refs, (old + 1):new), Int32(0))
     sizehint!(pool.free, new)
-    for id in new:-1:old+1
+    for id in new:-1:(old + 1)
         push!(pool.free, Int32(id))
     end
-    pool
+    return pool
 end
 
 """
@@ -92,7 +94,7 @@ Growing the pool may move `pool.vals`, so take offsets into it only after this c
     isempty(pool.free) && grow!(pool)
     id = pop!(pool.free)
     @inbounds pool.refs[id] = Int32(1)
-    id
+    return id
 end
 
 "Take one more reference to block `id`."
@@ -104,7 +106,7 @@ end
     r < 0 && throw(ErrorException("block $id released more often than it was taken"))
     @inbounds pool.refs[id] = r
     r == 0 && push!(pool.free, id)
-    nothing
+    return nothing
 end
 
 """
@@ -121,7 +123,7 @@ right (with several traits, one sum per trait, each left to right).
         s += pool.vals[o + t]
     end
     @inbounds pool.sums[id] = s
-    s
+    return s
 end
 
 # blocksum! with n > 1 traits: sum r of block `id` is that of its values for trait r
@@ -135,25 +137,25 @@ function blocksums!(pool::BlockPool, id::Int32, len::Integer)
         end
         pool.sums[so + r] = s
     end
-    0.0
+    return 0.0
 end
 
 "Point slot `(k, c, i)` of `chr` (or linear slot `idx`) at block `id`, whose reference the caller has taken, and release the block it named."
-@inline setslot!(pool::BlockPool, chr::Array{Int32,3}, k, c, i, id::Int32) =
+@inline setslot!(pool::BlockPool, chr::Array{Int32, 3}, k, c, i, id::Int32) =
     setslot!(pool, chr, LinearIndices(chr)[k, c, i], id)
-@inline function setslot!(pool::BlockPool, chr::Array{Int32,3}, idx::Int, id::Int32)
+@inline function setslot!(pool::BlockPool, chr::Array{Int32, 3}, idx::Int, id::Int32)
     @inbounds old = chr[idx]
     @inbounds chr[idx] = id
-    release!(pool, old)
+    return release!(pool, old)
 end
 
 "Point linear slot `idx` of `chr` at block `id`, taking a reference to it, unless the slot already names it."
-@inline function share!(pool::BlockPool, chr::Array{Int32,3}, idx::Int, id::Int32)
+@inline function share!(pool::BlockPool, chr::Array{Int32, 3}, idx::Int, id::Int32)
     @inbounds old = chr[idx]
     old == id && return nothing
     retain!(pool, id)
     @inbounds chr[idx] = id
-    release!(pool, old)
+    return release!(pool, old)
 end
 
 "A new block of length `len` (loci) holding a copy of block `src` of `from` (possibly another pool with as many traits)."
@@ -166,7 +168,7 @@ end
     else
         copyto!(pool.sums, (Int(id) - 1) * n + 1, from.sums, (Int(src) - 1) * n + 1, n)
     end
-    id
+    return id
 end
 
 """
@@ -190,5 +192,5 @@ function check_blocks(pool::BlockPool, chrs::AbstractArray{Int32}...)
     end
     free = sort(Int.(pool.free))
     free == findall(==(0), count) || error("the free list is not the set of unreferenced blocks")
-    n - length(free)
+    return n - length(free)
 end

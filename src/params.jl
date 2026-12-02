@@ -81,48 +81,48 @@ Some fields have no QTSim counterpart, or behave differently:
   the mutational covariance of elevation and slope. See `plasticity_design.md`.
 """
 Base.@kwdef struct Params
-    NoGenerations::Int          = 20000
-    Sample::Int                 = 1
-    PopSize::Int                = 1000
-    NoQTL::Int                  = 1
-    Ploidy::Int                 = 1        # 1 = haploid, 2 = diploid
-    PhenotypeVar::Float64       = 1.0      # V_P
-    Heritability::Float64       = 0.5      # h²
-    MutationScalar::Float64     = 1/1000   # m
+    NoGenerations::Int = 20000
+    Sample::Int = 1
+    PopSize::Int = 1000
+    NoQTL::Int = 1
+    Ploidy::Int = 1        # 1 = haploid, 2 = diploid
+    PhenotypeVar::Float64 = 1.0      # V_P
+    Heritability::Float64 = 0.5      # h²
+    MutationScalar::Float64 = 1 / 1000   # m
     MutationRatePerGamete::Float64 = 0.0002
-    RecombPoissonMean::Float64  = 1.0
-    CrossoverModel::Symbol      = :qtsim   # :qtsim (lowest crossover point only, as QTSim) | :all  — Julia-only
-    InitFitnessSD::Float64      = -1.0     # <0 ⇒ use analytical width
-    ChangeFitnessGen::Int       = -1       # generation to change fitness width
-    ChangeFitnessSD::Float64    = 0.0      # new width at ChangeFitnessGen
-    MoveFitnessSDGen::Int       = -1       # generation the optimum starts moving
-    MoveFitnessSD::Float64      = 1.0      # move size (in the MoveType's units)
-    MoveType::Symbol            = :phenotype  # :phenotype | :fitness | :continuous | :red_noise | :periodic (last two Julia-only)
-    MoveNoiseSD::Float64        = 0.0      # σ, stationary SD of the optimum's AR(1) noise (:red_noise)
-    MoveAutocorr::Float64       = 0.0      # ρ, the noise's autocorrelation between generations (:red_noise)
-    MoveAmplitude::Float64      = 0.0      # A, amplitude of the optimum's cycle (:periodic)
-    MovePeriod::Float64         = 100.0    # P, period of the cycle in generations (:periodic)
-    Drift::Bool                 = false
-    StandardisePhenotype::Bool  = false
-    Demography::Symbol          = :fixed   # :fixed (QTSim: refill to PopSize) | :beverton_holt — Julia-only
-    GrowthRate::Float64         = 2.0      # R, offspring per survivor at low density (:beverton_holt)
-    Selection::Symbol           = :viability  # :viability (QTSim: survive iff U < W) | :fecundity (mate ∝ W) — Julia-only
+    RecombPoissonMean::Float64 = 1.0
+    CrossoverModel::Symbol = :qtsim   # :qtsim (lowest crossover point only, as QTSim) | :all  — Julia-only
+    InitFitnessSD::Float64 = -1.0     # <0 ⇒ use analytical width
+    ChangeFitnessGen::Int = -1       # generation to change fitness width
+    ChangeFitnessSD::Float64 = 0.0      # new width at ChangeFitnessGen
+    MoveFitnessSDGen::Int = -1       # generation the optimum starts moving
+    MoveFitnessSD::Float64 = 1.0      # move size (in the MoveType's units)
+    MoveType::Symbol = :phenotype  # :phenotype | :fitness | :continuous | :red_noise | :periodic (last two Julia-only)
+    MoveNoiseSD::Float64 = 0.0      # σ, stationary SD of the optimum's AR(1) noise (:red_noise)
+    MoveAutocorr::Float64 = 0.0      # ρ, the noise's autocorrelation between generations (:red_noise)
+    MoveAmplitude::Float64 = 0.0      # A, amplitude of the optimum's cycle (:periodic)
+    MovePeriod::Float64 = 100.0    # P, period of the cycle in generations (:periodic)
+    Drift::Bool = false
+    StandardisePhenotype::Bool = false
+    Demography::Symbol = :fixed   # :fixed (QTSim: refill to PopSize) | :beverton_holt — Julia-only
+    GrowthRate::Float64 = 2.0      # R, offspring per survivor at low density (:beverton_holt)
+    Selection::Symbol = :viability  # :viability (QTSim: survive iff U < W) | :fecundity (mate ∝ W) — Julia-only
     # phenotypic plasticity, a linear reaction norm z = g + b·ε + e — Julia-only; off with Plasticity = 0
-    Plasticity::Float64         = 0.0      # b, the slope of the reaction norm on the environment ε
-    OptimumSlope::Float64       = 1.0      # B, the optimum's slope on the environment: θ = B·ε
-    CueLag::Int                 = 0        # τ, generations from the cue that sets the plastic response to selection
-    PlasticityCostSD::Float64   = Inf      # ω_b, width of stabilising selection on the slope (the cost of plasticity); Inf ⇒ no cost
-    ReactionNorm::Bool          = false    # a heritable reaction norm: NoTraits = 2, trait 1 the elevation, trait 2 the slope
+    Plasticity::Float64 = 0.0      # b, the slope of the reaction norm on the environment ε
+    OptimumSlope::Float64 = 1.0      # B, the optimum's slope on the environment: θ = B·ε
+    CueLag::Int = 0        # τ, generations from the cue that sets the plastic response to selection
+    PlasticityCostSD::Float64 = Inf      # ω_b, width of stabilising selection on the slope (the cost of plasticity); Inf ⇒ no cost
+    ReactionNorm::Bool = false    # a heritable reaction norm: NoTraits = 2, trait 1 the elevation, trait 2 the slope
     # several traits with pleiotropy — Julia-only; with NoTraits = 1 the rest are unused
-    NoTraits::Int               = 1        # n, traits each locus affects
-    MutCorr::Float64            = 0.0      # r_μ, mutational correlation between every two traits
-    SelCorr::Float64            = 0.0      # r_ω, correlation of the fitness function between every two traits
-    MutCov::Matrix{Float64}     = zeros(0, 0)   # M, mutational covariance per generation (n×n); empty ⇒ m·V_E with MutCorr
-    SelCov::Matrix{Float64}     = zeros(0, 0)   # Ω, initial fitness-function covariance (n×n); empty ⇒ ω² with SelCorr
+    NoTraits::Int = 1        # n, traits each locus affects
+    MutCorr::Float64 = 0.0      # r_μ, mutational correlation between every two traits
+    SelCorr::Float64 = 0.0      # r_ω, correlation of the fitness function between every two traits
+    MutCov::Matrix{Float64} = zeros(0, 0)   # M, mutational covariance per generation (n×n); empty ⇒ m·V_E with MutCorr
+    SelCov::Matrix{Float64} = zeros(0, 0)   # Ω, initial fitness-function covariance (n×n); empty ⇒ ω² with SelCorr
     MoveDirection::Vector{Float64} = Float64[]  # u, the direction the optimum moves in; empty ⇒ trait 1
     FluctDirection::Vector{Float64} = Float64[] # f, the direction it fluctuates in (:periodic, default :red_noise); empty ⇒ u
     MoveNoiseCov::Matrix{Float64} = zeros(0, 0) # Σ, stationary covariance of the optimum's AR(1) noise (n×n); empty ⇒ MoveNoiseSD² f fᵀ
-    Seed::Union{Nothing,Int}    = nothing
+    Seed::Union{Nothing, Int} = nothing
 end
 
 # Params holds arrays, so equality is by field values rather than by identity.
@@ -163,12 +163,12 @@ A copy of `p` with the fields named in `kw` replaced, for example
 `ArgumentError`.
 """
 function Params(p::Params; kw...)
-    fields = Dict{Symbol,Any}(f => getfield(p, f) for f in fieldnames(Params))
+    fields = Dict{Symbol, Any}(f => getfield(p, f) for f in fieldnames(Params))
     for (k, v) in kw
         haskey(fields, k) || throw(ArgumentError("Params has no field $k"))
         fields[k] = v
     end
-    Params(; fields...)
+    return Params(; fields...)
 end
 
 """
@@ -222,7 +222,7 @@ function checkparams(p::Params)
     else
         p.InitFitnessSD > 0 || bad("InitFitnessSD must be -1 (analytical) or positive, got $(p.InitFitnessSD)")
     end
-    p
+    return p
 end
 
 # --- phenotypic plasticity ---------------------------------------------------
@@ -268,9 +268,11 @@ function checkplasticity(p::Params, bad)
         p.Plasticity == 0 || bad("Plasticity with NoTraits > 1 needs ReactionNorm = true (and NoTraits = 2)")
     end
     isplastic(p) && p.MoveFitnessSDGen != -1 && p.MoveType in (:phenotype, :fitness) &&
-        bad("plasticity needs an optimum with its own trajectory (MoveType :continuous, :red_noise or :periodic); " *
-            ":$(p.MoveType) re-anchors the optimum to the mean phenotype every generation")
-    p
+        bad(
+        "plasticity needs an optimum with its own trajectory (MoveType :continuous, :red_noise or :periodic); " *
+            ":$(p.MoveType) re-anchors the optimum to the mean phenotype every generation"
+    )
+    return p
 end
 
 # --- several traits ---------------------------------------------------------
@@ -279,7 +281,7 @@ end
 equicorrelation(n::Integer, r::Real) = [i == j ? 1.0 : Float64(r) for i in 1:n, j in 1:n]
 
 issymmetric_approx(A) = size(A, 1) == size(A, 2) && all(isfinite, A) &&
-                        all(abs(A[i, j] - A[j, i]) <= 1e-12 * max(1.0, abs(A[i, j])) for i in axes(A, 1), j in axes(A, 2))
+    all(abs(A[i, j] - A[j, i]) <= 1.0e-12 * max(1.0, abs(A[i, j])) for i in axes(A, 1), j in axes(A, 2))
 
 mineigen(A) = minimum(eigvals(Symmetric(Matrix{Float64}(A))))
 
@@ -297,10 +299,10 @@ function checktraits(p::Params, bad)
     -1 <= p.MutCorr <= 1 || bad("MutCorr must be in [-1, 1], got $(p.MutCorr)")
     -1 < p.SelCorr < 1 || bad("SelCorr must be in (-1, 1), got $(p.SelCorr)")
     if isempty(p.MutCov)
-        mineigen(equicorrelation(n, p.MutCorr)) >= -1e-12 ||
+        mineigen(equicorrelation(n, p.MutCorr)) >= -1.0e-12 ||
             bad("MutCorr = $(p.MutCorr) is not a correlation of $n traits (it must be at least -1/(n-1))")
     else
-        size(p.MutCov) == (n, n) && issymmetric_approx(p.MutCov) && mineigen(p.MutCov) >= -1e-12 ||
+        size(p.MutCov) == (n, n) && issymmetric_approx(p.MutCov) && mineigen(p.MutCov) >= -1.0e-12 ||
             bad("MutCov must be a symmetric positive semidefinite $n×$n matrix")
         p.MutCorr == 0 || bad("give MutCov or MutCorr, not both")
     end
@@ -312,19 +314,23 @@ function checktraits(p::Params, bad)
             bad("SelCov must be a symmetric positive definite $n×$n matrix")
         p.SelCorr == 0 || bad("give SelCov or SelCorr, not both")
     end
-    isempty(p.MoveDirection) || (length(p.MoveDirection) == n && all(isfinite, p.MoveDirection) &&
-                                 any(!iszero, p.MoveDirection)) ||
+    isempty(p.MoveDirection) || (
+        length(p.MoveDirection) == n && all(isfinite, p.MoveDirection) &&
+            any(!iszero, p.MoveDirection)
+    ) ||
         bad("MoveDirection must be a nonzero vector of $n numbers, got $(p.MoveDirection)")
-    isempty(p.FluctDirection) || (length(p.FluctDirection) == n && all(isfinite, p.FluctDirection) &&
-                                  any(!iszero, p.FluctDirection)) ||
+    isempty(p.FluctDirection) || (
+        length(p.FluctDirection) == n && all(isfinite, p.FluctDirection) &&
+            any(!iszero, p.FluctDirection)
+    ) ||
         bad("FluctDirection must be a nonzero vector of $n numbers, got $(p.FluctDirection)")
     if !isempty(p.MoveNoiseCov)
-        size(p.MoveNoiseCov) == (n, n) && issymmetric_approx(p.MoveNoiseCov) && mineigen(p.MoveNoiseCov) >= -1e-12 ||
+        size(p.MoveNoiseCov) == (n, n) && issymmetric_approx(p.MoveNoiseCov) && mineigen(p.MoveNoiseCov) >= -1.0e-12 ||
             bad("MoveNoiseCov must be a symmetric positive semidefinite $n×$n matrix")
         p.MoveNoiseSD == 0 || bad("give MoveNoiseCov or MoveNoiseSD, not both")
     end
     p.StandardisePhenotype && bad("StandardisePhenotype is for one trait")
-    p
+    return p
 end
 
 """
@@ -368,7 +374,7 @@ function move_direction(p::Params)
     n = p.NoTraits
     isempty(p.MoveDirection) && return [i == 1 ? 1.0 : 0.0 for i in 1:n]
     u = Float64.(p.MoveDirection)
-    u ./ sqrt(sum(abs2, u))
+    return u ./ sqrt(sum(abs2, u))
 end
 
 """
@@ -381,7 +387,7 @@ direction [`move_direction`](@ref) by default. For one trait, `[1.0]`.
 function fluct_direction(p::Params)
     isempty(p.FluctDirection) && return move_direction(p)
     f = Float64.(p.FluctDirection)
-    f ./ sqrt(sum(abs2, f))
+    return f ./ sqrt(sum(abs2, f))
 end
 
 """
@@ -395,5 +401,5 @@ The stationary covariance `Σ` (n×n) of the AR(1) noise of a `:red_noise` optim
 function move_noise_covariance(p::Params)
     isempty(p.MoveNoiseCov) || return Matrix{Float64}(p.MoveNoiseCov)
     f = fluct_direction(p)
-    p.MoveNoiseSD^2 .* (f * f')
+    return p.MoveNoiseSD^2 .* (f * f')
 end

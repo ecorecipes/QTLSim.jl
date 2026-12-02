@@ -55,7 +55,7 @@ function _house_of_gauss(p::Params, ng::Real)
     α2, Vs = mutation_effect_variance(p), selection_variance(p)
     nu, μ = rare_units(p)
     b = α2 / (2Vs) + 1 / ng
-    nu * 2μ * α2 / (b + sqrt(b^2 + 4μ * α2 / Vs))
+    return nu * 2μ * α2 / (b + sqrt(b^2 + 4μ * α2 / Vs))
 end
 
 # breeders n, adults N and mean fitness W̄ of a population with variance VG at lag λ and log
@@ -68,7 +68,7 @@ function _feedback_size(p::Params, VG::Real, λ::Real, c::Real)
     R = p.GrowthRate
     R * W <= 1 && return (n = 0.0, N = 0.0, Wbar = W)
     n = K * (R * W - 1) / (R - 1)
-    (; n, N = n / W, Wbar = W)
+    return (; n, N = n / W, Wbar = W)
 end
 
 # the variance that mutation, selection and the drift of the breeders hold in a population
@@ -77,7 +77,7 @@ end
 # most one root.
 function _feedback_map(p::Params, VG::Real, λ::Real, c::Real, ne::Symbol)
     sz = _feedback_size(p, VG, λ, c)
-    sz.n < p.Ploidy ? 0.0 : _house_of_gauss(p, p.Ploidy * effective_size(sz.N, sz.n; scheme = ne))
+    return sz.n < p.Ploidy ? 0.0 : _house_of_gauss(p, p.Ploidy * effective_size(sz.N, sz.n; scheme = ne))
 end
 
 # the unique steady state by bisection on V = f(V), for the lags at which the iteration of
@@ -86,7 +86,7 @@ function _feedback_root(p::Params, λ::Real, c::Real, ne::Symbol, dead)
     lo, hi = 0.0, _house_of_gauss(p, p.Ploidy * float(p.PopSize))
     f0 = _feedback_map(p, lo, λ, c, ne)
     f0 > 0 || return dead                              # no population even without the variance's load
-    f0 >= hi && (hi = 2f0)
+    f0 >= hi && (hi = 2.0f0)
     for _ in 1:200
         mid = (lo + hi) / 2
         (mid == lo || mid == hi) && break
@@ -94,9 +94,9 @@ function _feedback_root(p::Params, λ::Real, c::Real, ne::Symbol, dead)
     end
     # f falls to 0 in a jump where the breeders fall below Ploidy: the root may be that jump, not a steady state
     V = lo
-    abs(_feedback_map(p, V, λ, c, ne) - V) <= 1e-9 * V || return dead
+    abs(_feedback_map(p, V, λ, c, ne) - V) <= 1.0e-9 * V || return dead
     sz = _feedback_size(p, V, λ, c)
-    (VG = V, n = sz.n, N = sz.N, Wbar = sz.Wbar)
+    return (VG = V, n = sz.n, N = sz.N, Wbar = sz.Wbar)
 end
 
 # the steady state of the feedback at lag λ and log cost c: V_G, breeders, adults, W̄.
@@ -134,12 +134,12 @@ function _feedback_state(p::Params, λ::Real, c::Real; ne::Symbol = :breeders, s
             return robust ? _feedback_root(p, λ, c, ne, dead) : dead
         end
         V = _house_of_gauss(p, p.Ploidy * effective_size(N, n; scheme = ne))
-        done = abs(V - VG) <= 1e-13 * V
+        done = abs(V - VG) <= 1.0e-13 * V
         VG = V
         done && break
     end
     robust && !done && return _feedback_root(p, λ, c, ne, (; VG, n, N, Wbar = W))
-    (; VG, n, N, Wbar = W)
+    return (; VG, n, N, Wbar = W)
 end
 
 """
@@ -220,14 +220,18 @@ cells. (With `ne = :falconer` the same test had passed 24 of 24 within 0.054 and
 `validate/critical_rate_falconer.log`: that agreement depended on the overstated
 effective size.)
 """
-function drift_critical_rate(p::Params; cost::Real = -log(plasticity_cost(p)), ne::Symbol = :breeders,
-                             solver::Symbol = :bisection)
+function drift_critical_rate(
+        p::Params; cost::Real = -log(plasticity_cost(p)), ne::Symbol = :breeders,
+        solver::Symbol = :bisection
+    )
     p.NoTraits == 1 || throw(ArgumentError("drift_critical_rate is for one trait; NoTraits = $(p.NoTraits)"))
     p.Demography in (:fixed, :beverton_holt) ||
         throw(ArgumentError("drift_critical_rate needs Demography = :fixed or :beverton_holt, got :$(p.Demography)"))
     cost >= 0 || throw(ArgumentError("the cost is a log-fitness cost ≥ 0, got $cost"))
     Vs = selection_variance(p)
-    rate(λ) = (st = _feedback_state(p, λ, cost; ne, solver); st.VG * λ / (st.VG + Vs))
+    rate(λ) = let s = _feedback_state(p, λ, cost; ne, solver)
+        s.VG * λ / (s.VG + Vs)
+    end
     λs = range(0, 12 * sqrt(initFitSD(p)^2 + envVar(p) + _house_of_gauss(p, p.Ploidy * float(p.PopSize))), length = 600)
     ks = rate.(λs)
     i = argmax(ks)
@@ -240,7 +244,7 @@ function drift_critical_rate(p::Params; cost::Real = -log(plasticity_cost(p)), n
     λ = (a + b) / 2
     st = _feedback_state(p, λ, cost; ne, solver)
     s = initFitSD(p)^2 + st.VG + envVar(p)
-    (k = rate(λ) / abs(1 - plasticity_ratio(p)), λ, st.VG, st.n, st.N, st.Wbar, M = λ^2 / s)
+    return (k = rate(λ) / abs(1 - plasticity_ratio(p)), λ, st.VG, st.n, st.N, st.Wbar, M = λ^2 / s)
 end
 
 """
@@ -275,21 +279,25 @@ rate over this prediction is 0.90–1.10 with 100 loci (16 of 16 within 0.75–1
 and R = 2 and 1.5 without or with a small cost, 0.69–0.74). The first run, on other seeds,
 gave 0.89–1.11 and 0.68–1.09 with the same cells failing.
 """
-function half_survival_rate(p::Params; cost::Real = -log(plasticity_cost(p)), horizon::Integer = 2000,
-                            burnin::Integer = 2000, loci::Symbol = :spectrum, VG::Real = burnin_start_vg(p),
-                            steps::Integer = 12, ne::Symbol = :breeders, solver::Symbol = :bisection)
+function half_survival_rate(
+        p::Params; cost::Real = -log(plasticity_cost(p)), horizon::Integer = 2000,
+        burnin::Integer = 2000, loci::Symbol = :spectrum, VG::Real = burnin_start_vg(p),
+        steps::Integer = 12, ne::Symbol = :breeders, solver::Symbol = :bisection
+    )
     p.MoveType === :continuous || throw(ArgumentError("half_survival_rate is for MoveType = :continuous"))
     cost >= 0 || throw(ArgumentError("the cost is a log-fitness cost ≥ 0, got $cost"))
     q = Params(p; Sample = 1, NoGenerations = burnin + horizon, MoveFitnessSDGen = burnin)
     if p.Plasticity == 0 && cost > 0
-        q = Params(q; Plasticity = 1.0, OptimumSlope = 1e12, PlasticityCostSD = 1 / sqrt(2cost))
+        q = Params(q; Plasticity = 1.0, OptimumSlope = 1.0e12, PlasticityCostSD = 1 / sqrt(2cost))
     elseif cost != -log(plasticity_cost(p))
         throw(ArgumentError("p has plasticity; its cost is that of its PlasticityCostSD (leave `cost` out)"))
     end
     kc = drift_critical_rate(p; cost, ne, solver).k
     kc > 0 || return (k50 = 0.0, kc)
-    psurv(k) = (r = Params(q; MoveFitnessSD = k);
-                extinction_distribution(r, run_moments(r; VG, erosion = true, loci); from = burnin).psurvive)
+    psurv(k) = (
+        r = Params(q; MoveFitnessSD = k);
+        extinction_distribution(r, run_moments(r; VG, erosion = true, loci); from = burnin).psurvive
+    )
     lo, hi = log(kc / 8), log(2kc)
     psurv(exp(hi)) >= 0.5 && return (k50 = Inf, kc)
     psurv(exp(lo)) < 0.5 && return (k50 = 0.0, kc)
@@ -297,5 +305,5 @@ function half_survival_rate(p::Params; cost::Real = -log(plasticity_cost(p)), ho
         mid = (lo + hi) / 2
         psurv(exp(mid)) >= 0.5 ? (lo = mid) : (hi = mid)
     end
-    (k50 = exp((lo + hi) / 2), kc)
+    return (k50 = exp((lo + hi) / 2), kc)
 end

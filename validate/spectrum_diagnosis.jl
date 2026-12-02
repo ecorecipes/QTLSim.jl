@@ -70,15 +70,17 @@ function e6p_module()
     src = replace(src, r"\nmain\(\)\s*$" => "\n")
     m = Module(:E6P)
     Core.eval(m, :(include(f) = Base.include($m, f)))
-    Base.include_string(m, "using QTLSim, Statistics, Random, Printf, LinearAlgebra; import Catlab\n" *
-                           replace(src, "const MODE = isempty(ARGS) ? \"full\" : ARGS[1]" => "const MODE = \"select\""),
-                        joinpath(HERE, "emulator_spectrum.jl"))
-    m
+    Base.include_string(
+        m, "using QTLSim, Statistics, Random, Printf, LinearAlgebra; import Catlab\n" *
+            replace(src, "const MODE = isempty(ARGS) ? \"full\" : ARGS[1]" => "const MODE = \"select\""),
+        joinpath(HERE, "emulator_spectrum.jl")
+    )
+    return m
 end
 
 function e6p_order()
     m = e6p_module()
-    Base.invokelatest() do
+    return Base.invokelatest() do
         ids, ps, strat = m.read_inputs()
         ex = m.excluded_ids()
         S = m.main_sample(ids, strat, ex)
@@ -88,17 +90,17 @@ function e6p_order()
 end
 
 function load_e6p()
-    kr = Dict{String,Vector{Tuple{Int,Bool,Int}}}()
+    kr = Dict{String, Vector{Tuple{Int, Bool, Int}}}()
     for l in readlines(joinpath(HERE, "emulator_spectrum_kernel.csv"))[2:end]
         f = split(l, ","); id, r = split(f[1], "#")
-        push!(get!(kr, String(id), Tuple{Int,Bool,Int}[]), (parse(Int, r), f[2] == "true", parse(Int, f[3])))
+        push!(get!(kr, String(id), Tuple{Int, Bool, Int}[]), (parse(Int, r), f[2] == "true", parse(Int, f[3])))
     end
-    em = Dict{String,Float64}()
+    em = Dict{String, Float64}()
     for l in readlines(joinpath(HERE, "emulator_spectrum_runs.csv"))[2:end]
         f = split(l, ","); startswith(f[1], "e6p-spectrum|") || continue
         em[String(split(f[1], "|")[2])] = parse(Float64, f[2])
     end
-    kr, em
+    return kr, em
 end
 
 function make_inputs()
@@ -111,7 +113,7 @@ function make_inputs()
     # discovery / confirmation: discordant inputs alternately in id order; controls: one
     # concordant input per stratum drawn at random (MersenneTwister(20261114)), split the same way
     sort!(disc; by = r -> r.id)
-    set = Dict{String,String}()
+    set = Dict{String, String}()
     for (k, r) in enumerate(disc)
         set[r.id] = isodd(k) ? "D" : "C"
     end
@@ -128,8 +130,10 @@ function make_inputs()
             println(io, r.j, ",", r.id, ",", get(set, r.id, ""), ",", r.f, ",", r.P)
         end
     end
-    println("wrote $INPUTS: $(length(disc)) discordant (D $(count(==("D"), values(set))), C $(count(==("C"), values(set)))), " *
-            "controls Dctl $(count(==("Dctl"), values(set))), Cctl $(count(==("Cctl"), values(set)))")
+    return println(
+        "wrote $INPUTS: $(length(disc)) discordant (D $(count(==("D"), values(set))), C $(count(==("C"), values(set)))), " *
+            "controls Dctl $(count(==("Dctl"), values(set))), Cctl $(count(==("Cctl"), values(set)))"
+    )
 end
 
 function read_inputs_csv()
@@ -138,10 +142,10 @@ function read_inputs_csv()
         f = split(l, ",")
         push!(out, (j = parse(Int, f[1]), id = String(f[2]), set = String(f[3]), f = parse(Float64, f[4]), P = parse(Float64, f[5])))
     end
-    out
+    return out
 end
 inset(rows, set) = set == "all" ? filter(r -> !isempty(r.set), rows) :
-                   filter(r -> r.set in split(set, "+"), rows)
+    filter(r -> r.set in split(set, "+"), rows)
 
 # ---------------------------------------------------------------------------------------
 # the kernel, with the extra statistics; the same random draws as `simulate`, so the run of
@@ -161,14 +165,14 @@ function genic_stats(w; seg = true)
         seg || continue
         sort!(buf)
         for k in 2:length(buf)
-            buf[k] != buf[k-1] && (nseg += 1)
+            buf[k] != buf[k - 1] && (nseg += 1)
         end
     end
     g = vec(sum(G; dims = (1, 2)))
     m = mean(g); v = var(g)
     sk = v > 0 ? mean((g .- m) .^ 3) / v^1.5 : NaN
     ku = v > 0 ? mean((g .- m) .^ 4) / v^2 - 3 : NaN
-    (genic, seg ? float(nseg) : NaN, sk, ku)
+    return (genic, seg ? float(nseg) : NaN, sk, ku)
 end
 
 function kernel_traj(p, seed; from = MOVE - 1000, every = EVERY)
@@ -180,7 +184,7 @@ function kernel_traj(p, seed; from = MOVE - 1000, every = EVERY)
     Wbar = Float64[]; nsurv = Int[]; sg = Float64[]
     xg = Int[]; genic = Float64[]; nseg = Float64[]; skew = Float64[]; kurt = Float64[]
     extinct_gen = -1
-    for it in w.gen:q.NoGenerations-1
+    for it in w.gen:(q.NoGenerations - 1)
         w.gen = it
         if it >= MOVE - 300 && it % every == 0
             s = genic_stats(w; seg = it % 50 == 0)
@@ -203,7 +207,7 @@ function kernel_traj(p, seed; from = MOVE - 1000, every = EVERY)
         QTLSim.mutate!(w, rng)
         QTLSim.swapbuffers!(w)
     end
-    (; seed, extinct_gen, gen, VG, VP, zbar, gbar, θ, Wbar, nsurv, sg, xg, genic, nseg, skew, kurt)
+    return (; seed, extinct_gen, gen, VG, VP, zbar, gbar, θ, Wbar, nsurv, sg, xg, genic, nseg, skew, kurt)
 end
 
 rawfile(id, r) = joinpath(RAW, replace(id, "/" => "__", ".txt" => "") * (VARIANT == "" ? "" : "@" * VARIANT) * "#$r.jls")
@@ -222,7 +226,7 @@ function run_kernel(set, R)
         d = Threads.atomic_add!(done, 1) + 1
         d % 20 == 0 && @printf("  %d/%d  %.0f s\n", d, length(jobs), time() - t0)
     end
-    @printf("kernel: %d runs, %.0f s wall\n", length(jobs), time() - t0)
+    return @printf("kernel: %d runs, %.0f s wall\n", length(jobs), time() - t0)
 end
 
 # ---------------------------------------------------------------------------------------
@@ -233,8 +237,10 @@ function spectrum_traj(p; spectrum = (;), VG = QTLSim.burnin_start_vg(p), burnin
     q = Params(p; Sample = 1, NoGenerations = burnin + HORIZON, MoveFitnessSDGen = burnin)
     m = run_moments(q; VG, erosion = true, loci = :spectrum, spectrum)
     t = m.gen .- burnin
-    (; t, VG = m.geno_var, VP = m.pheno_var, lag = m.theta .- m.pheno_mean, Wbar = m.mean_fitness,
-     nsurv = m.nsurv, extinct = m.extinct, extinct_gen = m.extinct ? m.extinct_gen - burnin : -1, q, m)
+    return (;
+        t, VG = m.geno_var, VP = m.pheno_var, lag = m.theta .- m.pheno_mean, Wbar = m.mean_fitness,
+        nsurv = m.nsurv, extinct = m.extinct, extinct_gen = m.extinct ? m.extinct_gen - burnin : -1, q, m,
+    )
 end
 
 const C0 = 1 / (0.4 * sqrt(2π))
@@ -259,14 +265,14 @@ function lag_recursion(p, VGt; T = HORIZON, λ0 = 0.0, resp = 1.0)
         W[t] = C0 * ω / sqrt(S) * exp(-λ^2 / (2S))
         λ -= resp * V * λ / S
     end
-    (; lag, Wbar = W)
+    return (; lag, Wbar = W)
 end
 
 "P2000 and median T (counted from 1) of extinction_distribution along a W̄ for t = 0:T−1 of the move."
 function survival(p, W)
     q = kernel_params(p)
     d = extinction_distribution(q, collect(Float64, W))
-    (P = d.psurvive, T = d.median === missing ? missing : d.median + 1)
+    return (P = d.psurvive, T = d.median === missing ? missing : d.median + 1)
 end
 
 # ---------------------------------------------------------------------------------------
@@ -278,7 +284,7 @@ function load_runs(id, R)
         f = rawfile(id, k)
         isfile(f) && push!(runs, deserialize(f))
     end
-    runs
+    return runs
 end
 
 # the mean over the runs alive at each generation t = gen − MOVE in `ts` of the field `f`
@@ -296,7 +302,7 @@ function mean_alive(runs, f, ts; x = :gen)
         end
         out[i] = n > 0 ? s / n : NaN; nal[i] = n
     end
-    out, nal
+    return out, nal
 end
 
 wmean(v) = (u = filter(isfinite, v); isempty(u) ? NaN : mean(u))
@@ -312,12 +318,12 @@ function analyse_input(r, R; io = stdout, verbose = true)
     Tk = nd > length(runs) / 2 ? median(sort(collect(skipmissing(death)))[1:end]) : missing
     # the kernel's own fraction alive at +2000 among these R runs
     fk = 1 - nd / length(runs)
-    ts = -200:HORIZON-1
+    ts = -200:(HORIZON - 1)
     kVG, nal = mean_alive(runs, :VG, ts)
     kVP, _ = mean_alive(runs, :VP, ts)
     klag = mean_alive(runs, :θ, ts)[1] .- mean_alive(runs, :zbar, ts)[1]
     kW, _ = mean_alive(runs, :Wbar, ts)
-    tx = collect(-200:EVERY:HORIZON-1)
+    tx = collect(-200:EVERY:(HORIZON - 1))
     kgen, _ = mean_alive(runs, :genic, tx; x = :xg)
     kseg, _ = mean_alive(runs, :nseg, tx; x = :xg)
     kkurt, _ = mean_alive(runs, :kurt, tx; x = :xg)
@@ -329,7 +335,7 @@ function analyse_input(r, R; io = stdout, verbose = true)
     # substitutions: the Gaussian recursion with (a) the spectrum's own V_G (a check of the
     # recursion), (b) the kernel's mean V_G over the runs alive, (c) per run, its own V_G
     nT = HORIZON
-    sVG = [sval(st.VG, t) for t in 0:nT-1]
+    sVG = [sval(st.VG, t) for t in 0:(nT - 1)]
     lastfin(v) = (k = findlast(isfinite, v); k === nothing ? NaN : v[k])
     sVG = [isfinite(v) ? v : lastfin(sVG) for v in sVG]
     λ0s = sval(st.lag, -1); λ0k = klag[kidx(-1)]
@@ -363,18 +369,22 @@ function analyse_input(r, R; io = stdout, verbose = true)
         end
         x.extinct_gen >= 0 && push!(lastW, x.Wbar[end])
     end
-    res = (; id = r.id, set = r.set, L = p.NoQTL, u = p.RecombPoissonMean, rate = p.MoveFitnessSD / sqrt(p.PhenotypeVar),
-           f40 = r.f, fk, Tk, P_em = r.P, T_sp = st.extinct ? st.extinct_gen + 1 : missing,
-           VGpre_k = vpre, VGpre_s = spre, genpre_k = wmean(kgen[1:xidx(-10)]),
-           VG = [(t, kVG[kidx(t)], sval(st.VG, t), nal[kidx(t)]) for t in (100, 250, 500, 1000, 1999)],
-           genic = [(t, kgen[xidx(t)], kseg[xidx(t)], kkurt[xidx(t)], kskew[xidx(t)]) for t in (-50, 100, 250, 500, 1000)],
-           lag = [(t, klag[kidx(t)], sval(st.lag, t)) for t in (100, 250, 500, 1000, 1999)],
-           P_a = sa.P, T_a = sa.T, P_b = sb.P, T_b = sb.T, P_b2 = sb2.P, T_b2 = sb2.T, P_a2 = sa2.P, T_a2 = sa2.T,
-           resp_ratio = num / den, W_ratio = wnum / wden, lastW = isempty(lastW) ? NaN : median(lastW),
-           seg_s = nothing)
+    res = (;
+        id = r.id, set = r.set, L = p.NoQTL, u = p.RecombPoissonMean, rate = p.MoveFitnessSD / sqrt(p.PhenotypeVar),
+        f40 = r.f, fk, Tk, P_em = r.P, T_sp = st.extinct ? st.extinct_gen + 1 : missing,
+        VGpre_k = vpre, VGpre_s = spre, genpre_k = wmean(kgen[1:xidx(-10)]),
+        VG = [(t, kVG[kidx(t)], sval(st.VG, t), nal[kidx(t)]) for t in (100, 250, 500, 1000, 1999)],
+        genic = [(t, kgen[xidx(t)], kseg[xidx(t)], kkurt[xidx(t)], kskew[xidx(t)]) for t in (-50, 100, 250, 500, 1000)],
+        lag = [(t, klag[kidx(t)], sval(st.lag, t)) for t in (100, 250, 500, 1000, 1999)],
+        P_a = sa.P, T_a = sa.T, P_b = sb.P, T_b = sb.T, P_b2 = sb2.P, T_b2 = sb2.T, P_a2 = sa2.P, T_a2 = sa2.T,
+        resp_ratio = num / den, W_ratio = wnum / wden, lastW = isempty(lastW) ? NaN : median(lastW),
+        seg_s = nothing,
+    )
     if verbose
-        @printf(io, "\n  %s [%s] L=%d u=%g rate=%.4f  E6′ f=%.3f, P2000=%.3f; these %d runs: alive %.2f, kernel median T %s; spectrum T %s\n",
-                r.id, r.set, p.NoQTL, p.RecombPoissonMean, res.rate, r.f, r.P, length(runs), fk, fmt(Tk), fmt(res.T_sp))
+        @printf(
+            io, "\n  %s [%s] L=%d u=%g rate=%.4f  E6′ f=%.3f, P2000=%.3f; these %d runs: alive %.2f, kernel median T %s; spectrum T %s\n",
+            r.id, r.set, p.NoQTL, p.RecombPoissonMean, res.rate, r.f, r.P, length(runs), fk, fmt(Tk), fmt(res.T_sp)
+        )
         @printf(io, "    pre-move V_G: kernel %.4g (genic %.4g), spectrum %.4g, ratio k/s %.3f\n", vpre, res.genpre_k, spre, vpre / spre)
         @printf(io, "    V_G (kernel alive-mean / spectrum / n alive):")
         for (t, a1, b1, n) in res.VG
@@ -389,12 +399,16 @@ function analyse_input(r, R; io = stdout, verbose = true)
         for (t, a1, b1) in res.lag
             @printf(io, "  +%d %.3g/%.3g", t, a1, b1)
         end
-        @printf(io, "\n    substitutions (P2000, T): spectrum's V_G in the Gaussian recursion %.3f %s; kernel mean V_G %.3f %s; kernel pre-move V_G constant %.3f %s; spectrum pre-move V_G constant %.3f %s\n",
-                res.P_a, fmt(res.T_a), res.P_b, fmt(res.T_b), res.P_b2, fmt(res.T_b2), res.P_a2, fmt(res.T_a2))
-        @printf(io, "    response realised/Gaussian %.3f; W̄ realised/Gaussian %.3f; median W̄ in a run's last generation %.4f\n",
-                res.resp_ratio, res.W_ratio, res.lastW)
+        @printf(
+            io, "\n    substitutions (P2000, T): spectrum's V_G in the Gaussian recursion %.3f %s; kernel mean V_G %.3f %s; kernel pre-move V_G constant %.3f %s; spectrum pre-move V_G constant %.3f %s\n",
+            res.P_a, fmt(res.T_a), res.P_b, fmt(res.T_b), res.P_b2, fmt(res.T_b2), res.P_a2, fmt(res.T_a2)
+        )
+        @printf(
+            io, "    response realised/Gaussian %.3f; W̄ realised/Gaussian %.3f; median W̄ in a run's last generation %.4f\n",
+            res.resp_ratio, res.W_ratio, res.lastW
+        )
     end
-    res
+    return res
 end
 
 """
@@ -421,7 +435,7 @@ function driven_spectrum(p, x; linkage = :barton, t0 = MOVE - 300)
         j = findfirst(==(g + 1), x.xg)
         j === nothing || (out[j] = QTLSim.spectrum_vg(sp))
     end
-    out
+    return out
 end
 
 """
@@ -437,7 +451,7 @@ function linked_c(sp, n, V; dS = 1.0, Vδ = V)
     for k in 2:length(sp.ω)
         acc += sp.ω[k] / (2 * (sp.ρ[k] + δ)^2)
     end
-    b2V * acc / (2n)
+    return b2V * acc / (2n)
 end
 
 """
@@ -467,7 +481,7 @@ function driven_variant(p, x; mode = :barton, t0 = MOVE - 300)
         j = findfirst(==(g + 1), x.xg)
         j === nothing || (out[j] = QTLSim.spectrum_vg(sp))
     end
-    out
+    return out
 end
 
 function analyse(set, R)
@@ -477,7 +491,7 @@ function analyse(set, R)
         x = analyse_input(r, R)
         x === nothing || push!(out, x)
     end
-    out
+    return out
 end
 
 # ---------------------------------------------------------------------------------------
@@ -485,35 +499,41 @@ end
 # of the input's MoveFitnessSD), the emulator's, and the Gaussian recursion's with V_G held
 # constant at the spectrum's or the kernel's pre-move value
 
-const K50_IDS = ["QT0500-Possion3.0/Input-04943.txt", "QT1000-Possion3.0/Input-09697.txt", "QT1000-Possion5.0/Input-14110.txt",
-                 "QT5000-Possion3.0/Input-12000.txt", "QT5000-Possion5.0/Input-12463.txt", "QT5000-Possion5.0/Input-01925.txt"]
+const K50_IDS = [
+    "QT0500-Possion3.0/Input-04943.txt", "QT1000-Possion3.0/Input-09697.txt", "QT1000-Possion5.0/Input-14110.txt",
+    "QT5000-Possion3.0/Input-12000.txt", "QT5000-Possion5.0/Input-12463.txt", "QT5000-Possion5.0/Input-01925.txt",
+]
 const K50_MULT = [0.25, 0.35, 0.5, 0.7, 1.0]
 const K50_R, K50_SEED = 10, 50261114000
 
 function kernel_k50_runs(ids)
-    jobs = [(; key = "$(id)×$(m)#$r", id, m, seed = K50_SEED + 1000i + 100j + r)
-            for (i, id) in enumerate(ids) for (j, m) in enumerate(K50_MULT) for r in 1:K50_R]
-    sweep(jobs; id = j -> j.key, cost = j -> readp(j.id).NoQTL, progress = 50,
-          cache = joinpath(HERE, "spectrum_diagnosis_k50_kernel" * (VARIANT == "" ? "" : "_" * VARIANT) * ".csv")) do j
+    jobs = [
+        (; key = "$(id)×$(m)#$r", id, m, seed = K50_SEED + 1000i + 100j + r)
+            for (i, id) in enumerate(ids) for (j, m) in enumerate(K50_MULT) for r in 1:K50_R
+    ]
+    sweep(
+        jobs; id = j -> j.key, cost = j -> readp(j.id).NoQTL, progress = 50,
+        cache = joinpath(HERE, "spectrum_diagnosis_k50_kernel" * (VARIANT == "" ? "" : "_" * VARIANT) * ".csv")
+    ) do j
         p = readp(j.id)
         o = simulate(kernel_params(Params(p; MoveFitnessSD = j.m * p.MoveFitnessSD)); seed = j.seed, init = :equilibrium, burnin = KBURN)
         (; alive = !o.extinct, extinct_gen = o.extinct_gen)
     end
-    jobs
+    return jobs
 end
 
 # x50 by linear interpolation in log rate between the grid points around fraction alive ½
 function interp50(x, f)
-    for i in 1:length(x)-1
-        if f[i] >= 0.5 > f[i+1]
-            return exp(log(x[i]) + (f[i] - 0.5) / (f[i] - f[i+1]) * (log(x[i+1]) - log(x[i])))
+    for i in 1:(length(x) - 1)
+        if f[i] >= 0.5 > f[i + 1]
+            return exp(log(x[i]) + (f[i] - 0.5) / (f[i] - f[i + 1]) * (log(x[i + 1]) - log(x[i])))
         end
     end
-    f[end] >= 0.5 ? Inf : (f[1] < 0.5 ? 0.0 : NaN)
+    return f[end] >= 0.5 ? Inf : (f[1] < 0.5 ? 0.0 : NaN)
 end
 
 # the rate at which the Gaussian recursion with V_G(t) = VGfun(k) keeps half alive at +2000
-function bisect_k50(p, VGfun; lo = 1e-4, hi = 10.0)
+function bisect_k50(p, VGfun; lo = 1.0e-4, hi = 10.0)
     P(k) = survival(p, lag_recursion(Params(p; MoveFitnessSD = k), VGfun(k)).Wbar).P
     P(hi) >= 0.5 && return Inf
     P(lo) < 0.5 && return 0.0
@@ -521,7 +541,7 @@ function bisect_k50(p, VGfun; lo = 1e-4, hi = 10.0)
         m = sqrt(lo * hi)
         P(m) >= 0.5 ? (lo = m) : (hi = m)
     end
-    sqrt(lo * hi)
+    return sqrt(lo * hi)
 end
 
 # ---------------------------------------------------------------------------------------
@@ -529,7 +549,7 @@ end
 # haplotype moments at the fixed optimum with drift (multilocus_equilibrium, a model
 # quantity, nothing fitted to the kernel), `spectrum = (; ldratio = r)`
 
-ld_ratio(p) = (e = multilocus_equilibrium(p; drift = true, loci = :multilocus); clamp(e.VG / e.genic, 1e-3, 1.0))
+ld_ratio(p) = (e = multilocus_equilibrium(p; drift = true, loci = :multilocus); clamp(e.VG / e.genic, 1.0e-3, 1.0))
 
 "P2000 of the emulator pipeline (emulate's) with the spectrum keywords `kw`."
 function proto_P2000(p; kw = (;))
@@ -537,7 +557,7 @@ function proto_P2000(p; kw = (;))
     q = st.q
     m = st.m
     length(m.gen) <= BURNIN && return 0.0
-    extinction_distribution(q, m; from = BURNIN).psurvive
+    return extinction_distribution(q, m; from = BURNIN).psurvive
 end
 
 function proto_k50(p; kw = (;), lo = nothing, hi = nothing)
@@ -550,14 +570,16 @@ function proto_k50(p; kw = (;), lo = nothing, hi = nothing)
         m = sqrt(lo * hi)
         P(m) >= 0.5 ? (lo = m) : (hi = m)
     end
-    sqrt(lo * hi)
+    return sqrt(lo * hi)
 end
 
-function k50_decomposition(R = 10; protos = Dict{String,Any}())
+function k50_decomposition(R = 10; protos = Dict{String, Any}())
     jobs = kernel_k50_runs(K50_IDS)
-    res = Dict{Tuple{String,Float64},Vector{Bool}}()
-    cache = Dict(String(split(l, ",")[1]) => split(l, ",")[2] == "true"
-                 for l in readlines(joinpath(HERE, "spectrum_diagnosis_k50_kernel" * (VARIANT == "" ? "" : "_" * VARIANT) * ".csv"))[2:end])
+    res = Dict{Tuple{String, Float64}, Vector{Bool}}()
+    cache = Dict(
+        String(split(l, ",")[1]) => split(l, ",")[2] == "true"
+            for l in readlines(joinpath(HERE, "spectrum_diagnosis_k50_kernel" * (VARIANT == "" ? "" : "_" * VARIANT) * ".csv"))[2:end]
+    )
     for j in jobs
         push!(get!(res, (j.id, j.m), Bool[]), cache[j.key])
     end
@@ -574,17 +596,21 @@ function k50_decomposition(R = 10; protos = Dict{String,Any}())
         vs = mean(st.VG[k] for k in eachindex(st.t) if -200 <= st.t[k] < 0)
         kA2 = bisect_k50(p, k -> [vs]); kB2 = bisect_k50(p, k -> [vk])
         pr = Dict(name => fn(p) for (name, fn) in protos)
-        @printf("  %-34s kernel f at ×%s = %s → k50 %.4g; emulator %.4g (ratio %.2f); const V_G spectrum %.4g, kernel %.4g",
-                id, join(K50_MULT, "/"), join(f, "/"), kK, kE, kE / kK, kA2, kB2)
+        @printf(
+            "  %-34s kernel f at ×%s = %s → k50 %.4g; emulator %.4g (ratio %.2f); const V_G spectrum %.4g, kernel %.4g",
+            id, join(K50_MULT, "/"), join(f, "/"), kK, kE, kE / kK, kA2, kB2
+        )
         for (name, v) in pr
             @printf("; %s %.4g (ratio %.2f)", name, v, v / kK)
         end
         println()
-        @printf("      log(E/K) = %.3f = log(E/constS) %.3f + log(constS/constK) %.3f [V_G at the move] + log(constK/K) %.3f [decline during the move]\n",
-                log(kE / kK), log(kE / kA2), log(kA2 / kB2), log(kB2 / kK))
+        @printf(
+            "      log(E/K) = %.3f = log(E/constS) %.3f + log(constS/constK) %.3f [V_G at the move] + log(constK/K) %.3f [decline during the move]\n",
+            log(kE / kK), log(kE / kA2), log(kA2 / kB2), log(kB2 / kK)
+        )
         push!(out, (; id, kK, kE, kA2, kB2, pr))
     end
-    out
+    return out
 end
 
 # ---------------------------------------------------------------------------------------
@@ -593,21 +619,25 @@ end
 
 function e6p_compare(label, P, f, rate; m)
     M = f .> 0.5; C = P .> 0.5
-    @printf("  %-28s n %d: emulator alive & kernel dead %d, emulator dead & kernel alive %d, accuracy %.3f, mean |f − P2000| %.3f\n",
-            label, length(P), count(C .& .!M), count(.!C .& M), mean(C .== M), mean(abs.(f .- P)))
+    @printf(
+        "  %-28s n %d: emulator alive & kernel dead %d, emulator dead & kernel alive %d, accuracy %.3f, mean |f − P2000| %.3f\n",
+        label, length(P), count(C .& .!M), count(.!C .& M), mean(C .== M), mean(abs.(f .- P))
+    )
     rk = reduce(vcat, [fill(rate[i], RK) for i in eachindex(rate)])
     yk = reduce(vcat, [[k <= round(Int, f[i] * RK) for k in 1:RK] for i in eachindex(rate)])
     xk, hk = Base.invokelatest(() -> m.x50_rule(rk, yk))
     xe, he = Base.invokelatest(() -> m.x50_rule(rate, P))
-    @printf("      pooled x50: kernel %.4f (%s), emulator %.4f (%s), ratio %.3f\n", xk, hk, xe, he, xe / xk)
+    return @printf("      pooled x50: kernel %.4f (%s), emulator %.4f (%s), ratio %.3f\n", xk, hk, xe, he, xe / xk)
 end
 
 function confirm_e6p(; sets = ("", "C", "Cctl"))
     m = e6p_module()
     rows = filter(r -> r.set in sets, read_inputs_csv())
     ps = [readp(r.id) for r in rows]
-    res = sweep(collect(zip(rows, ps)); id = x -> x[1].id, cost = x -> x[2].NoQTL, progress = 20,
-                cache = joinpath(HERE, "spectrum_diagnosis_proto_e6p.csv")) do (r, p)
+    res = sweep(
+        collect(zip(rows, ps)); id = x -> x[1].id, cost = x -> x[2].NoQTL, progress = 20,
+        cache = joinpath(HERE, "spectrum_diagnosis_proto_e6p.csv")
+    ) do (r, p)
         rr = ld_ratio(p)
         (; ldratio = rr, P = proto_P2000(p; kw = (; ldratio = rr)))
     end
@@ -619,9 +649,12 @@ function confirm_e6p(; sets = ("", "C", "Cctl"))
     strata = [first(split(r.id, "/")) for r in rows]
     for s in sort(unique(strata))
         k = strata .== s
-        @printf("    %s: discordant spectrum %d → spectrum+ldratio %d (of %d)\n", s, count((Ps[k] .> 0.5) .!= (f[k] .> 0.5)),
-                count((Pp[k] .> 0.5) .!= (f[k] .> 0.5)), count(k))
+        @printf(
+            "    %s: discordant spectrum %d → spectrum+ldratio %d (of %d)\n", s, count((Ps[k] .> 0.5) .!= (f[k] .> 0.5)),
+            count((Pp[k] .> 0.5) .!= (f[k] .> 0.5)), count(k)
+        )
     end
+    return
 end
 
 # ---------------------------------------------------------------------------------------
@@ -633,7 +666,7 @@ const NFRESH, FRESH_R, FRESH_SEED, FRESH_KSEED = 8, 20, 20261119, 60261114000
 
 function fresh_inputs()
     m = e6p_module()
-    Base.invokelatest() do
+    return Base.invokelatest() do
         ids, ps, strat = m.read_inputs()
         ex = m.excluded_ids()
         S = m.main_sample(ids, strat, ex)
@@ -663,35 +696,43 @@ function confirm_fresh()
     fids = filter(!isempty, readlines(file))
     println("fresh inputs: $(length(fids)) ($file)")
     jobs = [(; key = "$(id)#$r", id, seed = FRESH_KSEED + 100j + r) for (j, id) in enumerate(fids) for r in 1:FRESH_R]
-    kr = sweep(jobs; id = j -> j.key, cost = j -> readp(j.id).NoQTL, progress = 200,
-               cache = joinpath(HERE, "spectrum_diagnosis_fresh_kernel.csv")) do j
+    kr = sweep(
+        jobs; id = j -> j.key, cost = j -> readp(j.id).NoQTL, progress = 200,
+        cache = joinpath(HERE, "spectrum_diagnosis_fresh_kernel.csv")
+    ) do j
         o = simulate(kernel_params(readp(j.id)); seed = j.seed, init = :equilibrium, burnin = KBURN)
         (; alive = !o.extinct, extinct_gen = o.extinct_gen)
     end
     ps = [readp(id) for id in fids]
-    em = sweep(collect(zip(fids, ps)); id = x -> x[1], cost = x -> x[2].NoQTL, progress = 20,
-               cache = joinpath(HERE, "spectrum_diagnosis_fresh_emulator.csv")) do (id, p)
+    em = sweep(
+        collect(zip(fids, ps)); id = x -> x[1], cost = x -> x[2].NoQTL, progress = 20,
+        cache = joinpath(HERE, "spectrum_diagnosis_fresh_emulator.csv")
+    ) do (id, p)
         rr = ld_ratio(p)
         (; P_spectrum = proto_P2000(p), ldratio = rr, P_proto = proto_P2000(p; kw = (; ldratio = rr)))
     end
-    f = [count(kr[(j-1)*FRESH_R+r].alive for r in 1:FRESH_R) / FRESH_R for j in eachindex(fids)]
+    f = [count(kr[(j - 1) * FRESH_R + r].alive for r in 1:FRESH_R) / FRESH_R for j in eachindex(fids)]
     rate = [p.MoveFitnessSD / sqrt(p.PhenotypeVar) for p in ps]
     m = e6p_module()
-    @printf("kernel fraction alive: mean %.3f; inputs with none %d, all %d, some %d\n", mean(f), count(==(0), f), count(==(1), f),
-            count(x -> 0 < x < 1, f))
+    @printf(
+        "kernel fraction alive: mean %.3f; inputs with none %d, all %d, some %d\n", mean(f), count(==(0), f), count(==(1), f),
+        count(x -> 0 < x < 1, f)
+    )
     e6p_compare_R("spectrum", [x.P_spectrum for x in em], f, rate, FRESH_R; m)
-    e6p_compare_R("spectrum + ldratio", [x.P_proto for x in em], f, rate, FRESH_R; m)
+    return e6p_compare_R("spectrum + ldratio", [x.P_proto for x in em], f, rate, FRESH_R; m)
 end
 
 function e6p_compare_R(label, P, f, rate, R; m)
     M = f .> 0.5; C = P .> 0.5
-    @printf("  %-22s n %d: emulator alive & kernel dead %d, emulator dead & kernel alive %d, accuracy %.3f, mean |f − P2000| %.3f\n",
-            label, length(P), count(C .& .!M), count(.!C .& M), mean(C .== M), mean(abs.(f .- P)))
+    @printf(
+        "  %-22s n %d: emulator alive & kernel dead %d, emulator dead & kernel alive %d, accuracy %.3f, mean |f − P2000| %.3f\n",
+        label, length(P), count(C .& .!M), count(.!C .& M), mean(C .== M), mean(abs.(f .- P))
+    )
     rk = reduce(vcat, [fill(rate[i], R) for i in eachindex(rate)])
     yk = reduce(vcat, [[k <= round(Int, f[i] * R) for k in 1:R] for i in eachindex(rate)])
     xk, hk = Base.invokelatest(() -> m.x50_rule(rk, yk))
     xe, he = Base.invokelatest(() -> m.x50_rule(rate, P))
-    @printf("      pooled x50: kernel %.4f (%s), emulator %.4f (%s), ratio %.3f\n", xk, hk, xe, he, xe / xk)
+    return @printf("      pooled x50: kernel %.4f (%s), emulator %.4f (%s), ratio %.3f\n", xk, hk, xe, he, xe / xk)
 end
 
 if abspath(PROGRAM_FILE) == @__FILE__

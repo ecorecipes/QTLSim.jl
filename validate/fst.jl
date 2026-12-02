@@ -47,7 +47,7 @@ const G = L.generation
 
 const out = IOBuffer()
 say(args...) = (s = string(args...); println(s); println(out, s))
-const zs = Tuple{String,Float64}[]
+const zs = Tuple{String, Float64}[]
 check!(name, z) = (push!(zs, (name, z)); z)
 
 ringdist(a, b, k) = min(mod(a - b, k), mod(b - a, k))
@@ -61,7 +61,7 @@ function forward_rate(Mof, k, N, m)
         mid = (lo + hi) / 2
         f(mid) < 0 ? (lo = mid) : (hi = mid)
     end
-    (lo + hi) / 2
+    return (lo + hi) / 2
 end
 
 # --- 1. migrate! against backward_migration, and the law of pairs' origins ---
@@ -86,7 +86,9 @@ function migration_check(M, k, N, ncalls, seed; nbatch = 4)
     nsum = [zeros(k, k) for _ in 1:nbatch]
     n = zeros(k, k)
     for t in 1:ncalls
-        for (a, w) in enumerate(s.demes); fill!(view(w.env, 1:w.N), a); end
+        for (a, w) in enumerate(s.demes)
+            fill!(view(w.env, 1:w.N), a)
+        end
         migrate!(s, rng; rate = M)
         fill!(n, 0)
         for (a, w) in enumerate(s.demes), i in 1:w.N
@@ -106,15 +108,17 @@ function migration_check(M, k, N, ncalls, seed; nbatch = 4)
         for a in 1:k, b in 1:k, c in 1:k, d in 1:k
             x = Q[bt][a + (c - 1) * k, b + (d - 1) * k]
             Jb[a + (b - 1) * k, c + (d - 1) * k] = a == b ? (x - (c == d) * nsum[bt][a, c]) / (nc * N * (N - 1)) :
-                                                            x / (nc * N^2)
+                x / (nc * N^2)
         end
         Jb
     end
-    (; Pf, qs, qd, J)
+    return (; Pf, qs, qd, J)
 end
 
-qpair(J, k) = (mean(sum(J[a + (a - 1) * k, c + (c - 1) * k] for c in 1:k) for a in 1:k),
-               mean(sum(J[a + (b - 1) * k, c + (c - 1) * k] for c in 1:k) for a in 1:k, b in 1:k if a != b))
+qpair(J, k) = (
+    mean(sum(J[a + (a - 1) * k, c + (c - 1) * k] for c in 1:k) for a in 1:k),
+    mean(sum(J[a + (b - 1) * k, c + (c - 1) * k] for c in 1:k) for a in 1:k, b in 1:k if a != b),
+)
 
 function report_migration(name, M, k, N; ncalls = 20_000, seed = 1)
     P = backward_migration(M, N)
@@ -142,14 +146,22 @@ function report_migration(name, M, k, N; ncalls = 20_000, seed = 1)
     end
     # deme sizes are kept, so (N−1)q + (k−1)N q′ = N − 1 in every call (pairs counted exactly)
     ident = maximum(abs((N - 1) * o.qs[t] + (k - 1) * N * o.qd[t] - (N - 1)) for t in 1:ncalls)
-    say(@sprintf("  size conservation (N−1)q + (k−1)Nq′ = N−1: max deviation over calls %.1e; the pool law gives %.4f",
-                 ident, (N - 1) * qp[1] + (k - 1) * N * qp[2]))
-    if island
+    say(
+        @sprintf(
+            "  size conservation (N−1)q + (k−1)Nq′ = N−1: max deviation over calls %.1e; the pool law gives %.4f",
+            ident, (N - 1) * qp[1] + (k - 1) * N * qp[2]
+        )
+    )
+    return if island
         m = 1 - P[1, 1]
         λe = mean(o.qs) - mean(o.qd)
         r = λe / (2N * (1 - λe)) * (k - 1) / k
-        say(@sprintf("  λ = q − q′: pool %.6f, migrate! %.6f; equilibrium Q_ST %.5f (pool) vs %.5f (migrate!'s λ)",
-                     qp[1] - qp[2], λe, qst_island(N, m; k), r / (r + 1)))
+        say(
+            @sprintf(
+                "  λ = q − q′: pool %.6f, migrate! %.6f; equilibrium Q_ST %.5f (pool) vs %.5f (migrate!'s λ)",
+                qp[1] - qp[2], λe, qst_island(N, m; k), r / (r + 1)
+            )
+        )
     end
 end
 
@@ -159,17 +171,19 @@ function runmeta(p, k, M, cycle, seed, census)
     s = p ⊗ demes(k)
     idx = IdDict(w => i for (i, w) in enumerate(s.demes))
     mg = zeros(k, length(census)); vg = zeros(k, length(census))
-    rec = operator(:record, function (w, rng)
-        j = searchsortedfirst(census, w.gen)
-        if j <= length(census) && census[j] == w.gen
-            g = view(w.genotype, 1:w.N); a = idx[w]
-            mg[a, j] = mean(g); vg[a, j] = var(g)
+    rec = operator(
+        :record, function (w, rng)
+            j = searchsortedfirst(census, w.gen)
+            if j <= length(census) && census[j] == w.gen
+                g = view(w.genotype, 1:w.N); a = idx[w]
+                mg[a, j] = mean(g); vg[a, j] = var(g)
+            end
+            return w
         end
-        w
-    end)
+    )
     o = run_composed(s, Xoshiro(seed); cycle, record = false, images = Dict(:record => rec), migration_rate = M)
     any(o.extinct_gen .>= 0) && error("a neutral deme died")
-    (; mg, vg)
+    return (; mg, vg)
 end
 
 # per-replicate summaries, averaged over the census generations
@@ -177,14 +191,20 @@ function summaries(r, k, N, ring)
     nc = size(r.mg, 2)
     within = mean(r.vg)
     among = mean(var(view(r.mg, :, j)) for j in 1:nc)
-    dists = ring ? (1:k÷2) : (1:0)
-    pairs = [mean(mean((r.mg[a, j] - r.mg[b, j])^2 / 2 for a in 1:k for b in 1:k if a < b && ringdist(a, b, k) == d)
-                  for j in 1:nc) for d in dists]
-    (; within, among, pairs)
+    dists = ring ? (1:(k ÷ 2)) : (1:0)
+    pairs = [
+        mean(
+            mean((r.mg[a, j] - r.mg[b, j])^2 / 2 for a in 1:k for b in 1:k if a < b && ringdist(a, b, k) == d)
+                for j in 1:nc
+        ) for d in dists
+    ]
+    return (; within, among, pairs)
 end
 
-runjob(plans, (i, rep)) = (pl = plans[i];
-    summaries(runmeta(pl.p, pl.k, pl.M, pl.cycle, 100_000 * i + rep, pl.census), pl.k, pl.N, pl.ring))
+runjob(plans, (i, rep)) = (
+    pl = plans[i];
+    summaries(runmeta(pl.p, pl.k, pl.M, pl.cycle, 100_000 * i + rep, pl.census), pl.k, pl.N, pl.ring)
+)
 
 qst_of(within, among, k, N) = (σ2 = (k - 1) / k * (among - within / N); σ2 / (σ2 + 2within))
 
@@ -197,7 +217,7 @@ function scenarios()
     for Nm in (1.0, 10.0)
         push!(sc, (name = "ring k=8 Nm=$Nm", k = 8, N, m = Nm / N, ring = true, Mof = (k, r) -> stepping_stone(k, r)))
     end
-    sc
+    return sc
 end
 
 function main()
@@ -211,11 +231,17 @@ function main()
     report_migration("ring r=0.1", stepping_stone(8, 0.1), 8, 50)
 
     say("\n== 2. neutral metapopulations against the exact recursion ==")
-    p0 = Params(Ploidy = 2, NoQTL = 20, RecombPoissonMean = 1.0, PhenotypeVar = 1.0, Heritability = 0.5,
-                MutationScalar = 0.002, MutationRatePerGamete = 0.05, Drift = true)
+    p0 = Params(
+        Ploidy = 2, NoQTL = 20, RecombPoissonMean = 1.0, PhenotypeVar = 1.0, Heritability = 0.5,
+        MutationScalar = 0.002, MutationRatePerGamete = 0.05, Drift = true
+    )
     Vm = muteVar(p0)
-    say(@sprintf("N = 50 diploids per deme, %d loci, %g mutations per chromosome per generation, V_m = %g", p0.NoQTL,
-                 p0.NoQTL * p0.MutationRatePerGamete, Vm))
+    say(
+        @sprintf(
+            "N = 50 diploids per deme, %d loci, %g mutations per chromosome per generation, V_m = %g", p0.NoQTL,
+            p0.NoQTL * p0.MutationRatePerGamete, Vm
+        )
+    )
     say("Predictions use migrate!'s own law of pairs' origins, estimated from 40,000 calls in 4 batches;")
     say("their SE (from the batches) is combined with the simulation's in z. 'pool' is the prediction with")
     say("independent origins (the textbook island model), shown for comparison.")
@@ -228,7 +254,7 @@ function main()
         eq = neutral_deme_variances(P, s.N, Vm; origins = J)
         T = maximum(eq.S)                         # the slowest mean coalescence time
         gens = ceil(Int, 5T / 100) * 100
-        census = collect(gens ÷ 2:10:gens-1)
+        census = collect((gens ÷ 2):10:(gens - 1))
         p = Params(p0; PopSize = s.N, NoGenerations = gens)
         cycle = foldl(⊗, fill(G, s.k)) ⋅ L.migrate(s.k)
         (; s..., r, M, P, Js, J, eq, gens, census, p, cycle)
@@ -239,7 +265,7 @@ function main()
     t0 = time()
     Threads.@threads :greedy for j in eachindex(jobs)
         res[j] = runjob(plans, jobs[j])    # a function: `i` and `pl` are also variables of main, which a
-                                           # closure would share between threads
+        # closure would share between threads
     end
     say(@sprintf("%d runs in %.0f s", length(jobs), time() - t0))
 
@@ -247,13 +273,13 @@ function main()
     for (i, pl) in enumerate(plans)
         rs = [res[j] for j in eachindex(jobs) if jobs[j][1] == i]
         k, N = pl.k, pl.N
-        dists = pl.ring ? (1:k÷2) : (1:0)
+        dists = pl.ring ? (1:(k ÷ 2)) : (1:0)
         bydist(x, d) = mean(x.pairs[a, b] for a in 1:k for b in 1:k if a < b && ringdist(a, b, k) == d)
         # the predicted statistics, averaged over the census generations, for a law of origins
         function predict(origins)
             th = neutral_deme_variances(pl.P, N, Vm; t = pl.census, origins)
             tw, ta = mean(mean(x.within) for x in th), mean(x.among for x in th)
-            [tw; ta; qst_of(tw, ta, k, N); [mean(bydist(x, d) for x in th) for d in dists]]
+            return [tw; ta; qst_of(tw, ta, k, N); [mean(bydist(x, d) for x in th) for d in dists]]
         end
         pred = predict(pl.J)
         pbatch = reduce(hcat, predict(J) for J in pl.Js)
@@ -266,15 +292,27 @@ function main()
         eqs = [mean(pl.eq.within); pl.eq.among; pl.eq.qst; [bydist(pl.eq, d) for d in dists]]
         labels = ["V_W (within demes)"; "var of deme means"; "Q_ST"; ["½(Ḡa−Ḡb)², distance $d" for d in dists]]
         m = 1 - pl.P[1, 1]
-        say("\n", pl.name, @sprintf(": forward rate %.5f, backward m = %.5f, Nm = %.3g; %d generations, census %d:10:%d, %d replicates",
-                                     pl.r, m, N * m, pl.gens, first(pl.census), last(pl.census), length(rs)))
-        say(@sprintf("  %-26s %10s %9s %10s %9s %21s %6s %10s %10s", "statistic", "predicted", "pred. SE", "simulated", "SE",
-                     "95% CI", "z", "pool", "equilib."))
+        say(
+            "\n", pl.name, @sprintf(
+                ": forward rate %.5f, backward m = %.5f, Nm = %.3g; %d generations, census %d:10:%d, %d replicates",
+                pl.r, m, N * m, pl.gens, first(pl.census), last(pl.census), length(rs)
+            )
+        )
+        say(
+            @sprintf(
+                "  %-26s %10s %9s %10s %9s %21s %6s %10s %10s", "statistic", "predicted", "pred. SE", "simulated", "SE",
+                "95% CI", "z", "pool", "equilib."
+            )
+        )
         for j in eachindex(labels)
             se = sqrt(ses[j]^2 + pse[j]^2)
             z = check!("$(pl.name) $(labels[j])", (sims[j] - pred[j]) / se)
-            say(@sprintf("  %-26s %10.5g %9.2g %10.5g %9.2g [%9.4g, %9.4g] %6.2f %10.5g %10.5g", labels[j], pred[j], pse[j],
-                         sims[j], ses[j], sims[j] - 1.96ses[j], sims[j] + 1.96ses[j], z, pool[j], eqs[j]))
+            say(
+                @sprintf(
+                    "  %-26s %10.5g %9.2g %10.5g %9.2g [%9.4g, %9.4g] %6.2f %10.5g %10.5g", labels[j], pred[j], pse[j],
+                    sims[j], ses[j], sims[j] - 1.96ses[j], sims[j] + 1.96ses[j], z, pool[j], eqs[j]
+                )
+            )
         end
         if pl.ring
             say("  pairwise F_ST at equilibrium (two demes, total convention): exact vs Slatkin 1991 eq 17:")
@@ -283,13 +321,25 @@ function main()
                 say(@sprintf("    distance %d: %.4f exact, %.4f Slatkin", d, σ2 / (σ2 + 2pl.eq.within[1]), fst_stepping_stone(N, m, k, d)))
             end
         else
-            say(@sprintf("  equilibrium Q_ST: %.4f (migrate!'s law), %.4f (qst_island, pool law), Takahata %.4f, Wright 1/(1+4Nm) %.4f",
-                         pl.eq.qst, qst_island(N, m; k), 1 / (1 + 4N * m * (k / (k - 1))^2), 1 / (1 + 4N * m)))
-            say(@sprintf("  equilibrium V_W: %.5g (migrate!'s law), 2NkV_m = %.5g (Lande 1992), 2NV_m(kN−1)/(N−1) = %.5g (exchange)",
-                         mean(pl.eq.within), 2N * k * Vm, 2N * Vm * (k * N - 1) / (N - 1)))
+            say(
+                @sprintf(
+                    "  equilibrium Q_ST: %.4f (migrate!'s law), %.4f (qst_island, pool law), Takahata %.4f, Wright 1/(1+4Nm) %.4f",
+                    pl.eq.qst, qst_island(N, m; k), 1 / (1 + 4N * m * (k / (k - 1))^2), 1 / (1 + 4N * m)
+                )
+            )
+            say(
+                @sprintf(
+                    "  equilibrium V_W: %.5g (migrate!'s law), 2NkV_m = %.5g (Lande 1992), 2NV_m(kN−1)/(N−1) = %.5g (exchange)",
+                    mean(pl.eq.within), 2N * k * Vm, 2N * Vm * (k * N - 1) / (N - 1)
+                )
+            )
         end
-        say(@sprintf("  at the census the expected V_W is %.1f%% and the variance among means %.1f%% of equilibrium",
-                     100pred[1] / eqs[1], 100pred[2] / eqs[2]))
+        say(
+            @sprintf(
+                "  at the census the expected V_W is %.1f%% and the variance among means %.1f%% of equilibrium",
+                100pred[1] / eqs[1], 100pred[2] / eqs[2]
+            )
+        )
     end
 
     # --- 3. the moments lowering ---
@@ -298,9 +348,13 @@ function main()
     mo = run_moments(fill(pl.p, pl.k); cycle = pl.cycle, erosion = true, migration_rate = pl.M, loci = :multilocus)
     last_gen = maximum(mo.gen)
     sel = mo.gen .== last_gen
-    say(@sprintf("%s, generation %d: moments V_G within %.4g (exact expectation %.4g), variance among deme means %.4g (exact %.4g)",
-                 pl.name, last_gen, mean(mo.geno_var[sel]), mean(neutral_deme_variances(pl.P, pl.N, Vm; t = last_gen, origins = pl.J).within),
-                 var(mo.pheno_mean[sel]), neutral_deme_variances(pl.P, pl.N, Vm; t = last_gen, origins = pl.J).among))
+    say(
+        @sprintf(
+            "%s, generation %d: moments V_G within %.4g (exact expectation %.4g), variance among deme means %.4g (exact %.4g)",
+            pl.name, last_gen, mean(mo.geno_var[sel]), mean(neutral_deme_variances(pl.P, pl.N, Vm; t = last_gen, origins = pl.J).within),
+            var(mo.pheno_mean[sel]), neutral_deme_variances(pl.P, pl.N, Vm; t = last_gen, origins = pl.J).among
+        )
+    )
     say("The moments lowering is deterministic: deme means that start equal stay equal, so it has no between-deme")
     say("variance, and erosion removes V_G/(2N) per deme without the variance migrants bring back from other demes;")
     say("its within-deme fixed point is an isolated deme's 2N·V_m, not the metapopulation's 2Nk·V_m.")
@@ -314,7 +368,7 @@ function main()
         foreach(((n, z),) -> say(@sprintf("  %-50s z = %.2f", n, z)), bad)
     end
     write(LOG, String(take!(out)))
-    isempty(bad) || exit(1)
+    return isempty(bad) || exit(1)
 end
 
 Dates_now() = (t = time(); Libc.strftime("%Y-%m-%d %H:%M", t))

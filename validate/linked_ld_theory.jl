@@ -45,13 +45,13 @@ function class_rho2(L::Integer, u::Real; nb = LD_NB)
     S = qtsim_survival(L, u)
     ns = nb * LD_NR
     r2 = zeros(nb, ns); cnt = zeros(nb, ns)
-    for i in 0:L-1, j in 0:L-1
+    for i in 0:(L - 1), j in 0:(L - 1)
         i == j && continue
-        r = abs(S[i+1] - S[j+1])
+        r = abs(S[i + 1] - S[j + 1])
         a = ld_bin(i, L; nb); s = (ld_rclass(r) - 1) * nb + ld_bin(j, L; nb)
         r2[a, s] += r^2; cnt[a, s] += 1
     end
-    r2 ./ max.(cnt, 1)
+    return r2 ./ max.(cnt, 1)
 end
 
 """
@@ -68,7 +68,7 @@ function class_covR(G::LDGroups, d::LDDrivers, a, ρ2, Σ)
         fs = G.n[a, s] / max(G.nb[b], 1)
         C[s, s] += (ρ2[a, s] - ρ[s]^2) * fs * d.g[b]
     end
-    C
+    return C
 end
 
 # The selection maps are rank-one updates of a multiple of I: y ↦ α y + u (1ᵀy) (A: α = 1 − v̄/S,
@@ -78,7 +78,7 @@ rmul1(P, α, u) = α .* P .+ sum(P; dims = 2) * u'
 apply1(α, u, m) = α .* m .+ u .* sum(m)
 # Σ_l (X y_l + x v_l)(W y_l + w v_l)ᵀ with Σ_l y_l v_l ≈ v̄ m (as y_step!), X = (αx, ux), W = (αw, uw)
 crossmom(X, W, x, w, m, P, vbar, V2) = rmul1(lmul1(X..., P), W...) .+ apply1(X..., m) * (vbar .* w') .+
-                                        (vbar .* x) * apply1(W..., m)' .+ (x * w') .* V2
+    (vbar .* x) * apply1(W..., m)' .+ (x * w') .* V2
 
 """
     yfix_step!(st, G, d, a; between, pairing, mutfull, sind, ρ2, couple, hsel)
@@ -88,9 +88,11 @@ with the corrections above switched by keywords; all `false` is `y_step!` exactl
 `couple = true` (H in `st.H`, an `LSState`) and `hsel` it is `yH_step!` exactly (level B′).
 `st` is an `LSState` (its `.y` an `LDState`).
 """
-function yfix_step!(st::LSState, G::LDGroups, d::LDDrivers, a; between = false, pairing = false, mutfull = false,
-                    sind = false, vhet = false, ρ2 = nothing, couple = false, hsel = :none,
-                    c = class_c(G, d, a), Σ = class_cov(G, d, a))
+function yfix_step!(
+        st::LSState, G::LDGroups, d::LDDrivers, a; between = false, pairing = false, mutfull = false,
+        sind = false, vhet = false, ρ2 = nothing, couple = false, hsel = :none,
+        c = class_c(G, d, a), Σ = class_cov(G, d, a)
+    )
     m, P, H = st.y.m[a], st.y.P[a], st.H[a]
     na = max(G.nb[a], 1)
     vbar = d.V[a] / na
@@ -102,7 +104,7 @@ function yfix_step!(st::LSState, G::LDGroups, d::LDDrivers, a; between = false, 
     β = -c .* isc
     # weight of the mean × Bulmer-offset cross term Σ_l E[y_l] v_l: v̄ m (old) or, as E[y_l] ∝ v_l
     # under the recursion itself, (Σv²/Σv) m (`vhet`)
-    vw = vhet ? d.V2[a] / max(d.V[a], 1e-300) : vbar
+    vw = vhet ? d.V2[a] / max(d.V[a], 1.0e-300) : vbar
     # selection: within-chromosome (Bulmer) and, for `between`, the between-chromosome association Δ
     Pw = crossmom(A, A, β, β, m, P, vw, d.V2[a]); mw = apply1(A..., m) .+ β .* d.V[a]
     if couple && hsel === :bulmer
@@ -160,14 +162,14 @@ function yfix_step!(st::LSState, G::LDGroups, d::LDDrivers, a; between = false, 
         end
     end
     m .= mg; P .= Pn
-    st
+    return st
 end
 
 """
 Stationary y (and H) moments for fixed drivers, iterating `yfix_step!` per group on its active
 classes only (n[a, s] > 0; the others stay zero exactly), then writing them back into `st`.
 """
-function yfix_stationary!(st::LSState, G::LDGroups, d::LDDrivers; maxit = 40000, tol = 1e-9, ρ2 = nothing, kw...)
+function yfix_stationary!(st::LSState, G::LDGroups, d::LDDrivers; maxit = 40000, tol = 1.0e-9, ρ2 = nothing, kw...)
     for a in axes(G.n, 1)
         G.nb[a] == 0 && continue
         idx = findall(>(0), G.n[a, :])
@@ -181,11 +183,11 @@ function yfix_stationary!(st::LSState, G::LDGroups, d::LDDrivers; maxit = 40000,
             chk && (P0 = copy(sr.y.P[a]); H0 = copy(sr.H[a]))
             yfix_step!(sr, Gr, d, a; c, Σ, ρ2 = ρ2r, kw...)
             chk || continue
-            sc = max(maximum(abs, sr.y.P[a]), 1e-300)
+            sc = max(maximum(abs, sr.y.P[a]), 1.0e-300)
             max(maximum(abs, sr.y.P[a] .- P0), maximum(abs, sr.H[a] .- H0)) <= tol * sc && break
         end
         fill!(st.y.m[a], 0.0); fill!(st.y.P[a], 0.0); fill!(st.H[a], 0.0)
         st.y.m[a][idx] .= sr.y.m[a]; st.y.P[a][idx, idx] .= sr.y.P[a]; st.H[a][idx, idx] .= sr.H[a]
     end
-    st
+    return st
 end

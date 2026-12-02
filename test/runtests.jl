@@ -8,17 +8,13 @@ using Catlab: ⋅, ⊗, dom, codom, Hom
 const Ext = Base.get_extension(QTLSim, :QTLSimCatlabExt)
 (; develop, select, reproduce, mutate, swap, generation) = operators()
 
-# Package hygiene (ambiguities, piracy, stale dependencies, compat bounds), when Aqua is
-# available, as it is under Pkg.test.
+# Package hygiene (ambiguities, piracy, stale dependencies, compat bounds) and static
+# analysis (JET.jl), when Aqua / JET are available, as they are under Pkg.test.
 if Base.find_package("Aqua") !== nothing && isempty(ARGS) && isempty(get(ENV, "QTLSIM_TEST", ""))
-    @eval using Aqua
-    @testset "Aqua" begin
-        # `QTLSim.effective_size === EcologicalInterfaces.effective_size` preserves the
-        # legacy `(N::Real, nsurv::Real; scheme)` method for backwards compatibility;
-        # all new effective_size methods dispatch on QTLSim-owned types.
-        Aqua.test_all(QTLSim; persistent_tasks = false,
-                      piracies = (; treat_as_own = [QTLSim.effective_size]))
-    end
+    include(joinpath(@__DIR__, "test_aqua.jl"))
+end
+if Base.find_package("JET") !== nothing && isempty(ARGS) && isempty(get(ENV, "QTLSIM_TEST", ""))
+    include(joinpath(@__DIR__, "test_jet.jl"))
 end
 
 # Topics, in the order they run. Run a subset by naming topics as arguments,

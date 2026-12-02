@@ -19,12 +19,16 @@
         @test readline(csv) == "id,j,x,flag,name"
         # resumption: done jobs are not rerun, and the rows equal an uninterrupted sweep's
         ran = Int[]; lk = ReentrantLock()
-        g(j) = (lock(lk) do; push!(ran, j); end; f(j))
+        g(j) = (
+            lock(lk) do;
+                push!(ran, j)
+            end; f(j)
+        )
         @test sweep(g, 1:8; cache = csv, ntasks = 3) == f.(1:8)
         @test sort(ran) == 6:8
         # a line cut short by an interruption is dropped and its job rerun
         last_id = parse(Int, split(readlines(csv)[end], ',')[1])
-        write(csv, read(csv, String)[1:end-3]); empty!(ran)
+        write(csv, read(csv, String)[1:(end - 3)]); empty!(ran)
         @test sweep(g, 1:8; cache = csv) == f.(1:8) && ran == [last_id]
         @test countlines(csv) == 9
         # the cache is keyed by id; replicate keys by seed

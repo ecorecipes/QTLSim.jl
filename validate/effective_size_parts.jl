@@ -22,11 +22,11 @@ function old_feedback_state(p::Params, λ::Real, c::Real)
         end
         n < p.Ploidy && return (VG = 0.0, n, N, Wbar = W)
         V = QTLSim._house_of_gauss(p, p.Ploidy * effective_size(N, n; scheme = :falconer))
-        done = abs(V - VG) <= 1e-13 * V
+        done = abs(V - VG) <= 1.0e-13 * V
         VG = V
         done && break
     end
-    (; VG, n, N, Wbar = W)
+    return (; VG, n, N, Wbar = W)
 end
 
 function old_drift_critical_rate(p::Params; cost::Real = -log(QTLSim.plasticity_cost(p)))
@@ -44,7 +44,7 @@ function old_drift_critical_rate(p::Params; cost::Real = -log(QTLSim.plasticity_
     λ = (a + b) / 2
     st = old_feedback_state(p, λ, cost)
     s = initFitSD(p)^2 + st.VG + QTLSim.envVar(p)
-    (k = rate(λ) / abs(1 - QTLSim.plasticity_ratio(p)), λ, st.VG, st.n, st.N, st.Wbar, M = λ^2 / s)
+    return (k = rate(λ) / abs(1 - QTLSim.plasticity_ratio(p)), λ, st.VG, st.n, st.N, st.Wbar, M = λ^2 / s)
 end
 
 "How the old iteration ends at lag λ: :converged, :dead_first (no population at the variance of N = K), :dead_later, :cycling."
@@ -55,10 +55,10 @@ function old_iteration_fate(p::Params, λ::Real, c::Real)
         sz = QTLSim._feedback_size(p, VG, λ, c)
         sz.n < p.Ploidy && return it == 1 ? :dead_first : :dead_later
         V = QTLSim._house_of_gauss(p, p.Ploidy * effective_size(sz.N, sz.n; scheme = :falconer))
-        abs(V - VG) <= 1e-13 * V && return :converged
+        abs(V - VG) <= 1.0e-13 * V && return :converged
         VG = V
     end
-    :cycling
+    return :cycling
 end
 
 """
@@ -79,10 +79,10 @@ function all_states_kc(p::Params; cost::Real = 0.0, ne::Symbol = :falconer, grid
             mid = (lo + hi) / 2
             f(V, mid) > V ? (lo = mid) : (hi = mid)
         end
-        V * (lo + hi) / 2 / (V + Vs)
+        return V * (lo + hi) / 2 / (V + Vs)
     end
     Vmax = QTLSim._house_of_gauss(p, Inf)
-    Vg = range(0, Vmax, length = grid + 2)[2:end-1]
+    Vg = range(0, Vmax, length = grid + 2)[2:(end - 1)]
     ks = rate.(Vg)
     i = argmax(ks)
     ks[i] > 0 || return 0.0
@@ -91,7 +91,7 @@ function all_states_kc(p::Params; cost::Real = 0.0, ne::Symbol = :falconer, grid
         m1, m2 = b - 0.618034 * (b - a), a + 0.618034 * (b - a)
         rate(m1) < rate(m2) ? (a = m1) : (b = m2)
     end
-    max(rate((a + b) / 2), ks[i])
+    return max(rate((a + b) / 2), ks[i])
 end
 
 "The deterministic recursion P-D of validate/bistability.jl (N_e = effective_size, the default), returning the final state."
@@ -109,7 +109,7 @@ function pd_run(p::Params, λ0, V0, N0; k, T::Integer, ne::Symbol = :falconer)
         V = max(V + Vm - V^2 / (nu * Vs) - V * (α2 / (2Vs) + 1 / (p.Ploidy * effective_size(N, n; scheme = ne))), 0.0)
         N = min(K, R * n / (1 + (R - 1) * n / K))
     end
-    (dead = 0, λ, V, N, n)
+    return (dead = 0, λ, V, N, n)
 end
 
 "validate/xu_shen.jl's `qtl_from`: a Params whose mapped Xu–Shen parameters are (r, ω2, VM, K, ne)."
@@ -119,13 +119,15 @@ function qtl_from(; r, ω2, VM, K, ne, μ = 0.1, L = 100)
     R = exp(r - log(PEAK) + 0.5 * log(1 + VE / ω^2))
     ploidy = ne == 1 ? 1 : 2
     loci = ne == 1 ? L : Int(ne ÷ 2)
-    Params(PopSize = round(Int, K * log(R) / ploidy), Ploidy = ploidy, NoQTL = loci, RecombPoissonMean = 3.0, PhenotypeVar = 2VE, Heritability = 0.5,
-           MutationScalar = VM / VE, MutationRatePerGamete = μ, InitFitnessSD = ω, MoveType = :continuous, Demography = :beverton_holt, GrowthRate = R,
-           CrossoverModel = :all)
+    return Params(
+        PopSize = round(Int, K * log(R) / ploidy), Ploidy = ploidy, NoQTL = loci, RecombPoissonMean = 3.0, PhenotypeVar = 2VE, Heritability = 0.5,
+        MutationScalar = VM / VE, MutationRatePerGamete = μ, InitFitnessSD = ω, MoveType = :continuous, Demography = :beverton_holt, GrowthRate = R,
+        CrossoverModel = :all
+    )
 end
 
 function xs_cases()
-    cases = Pair{String,Params}[]
+    cases = Pair{String, Params}[]
     for ne in (1, 100)
         base = (; r = 0.2, ω2 = 50.0, VM = 0.1, K = 1000.0, ne)
         push!(cases, @sprintf("n_e = %d: standard", ne) => qtl_from(; base...))
@@ -135,7 +137,7 @@ function xs_cases()
             end
         end
     end
-    cases
+    return cases
 end
 
 const STRATA = [(L, u) for L in (100, 500, 1000, 5000) for u in (3, 5)]
@@ -154,11 +156,13 @@ function published_inputs(per::Integer; seed = 20261119)
             push!(v, (; L, u, id, p = Params(read_qtsim_options(f); Seed = nothing)))
         end
     end
-    v
+    return v
 end
 
-const DEMOS = (("fixed", p -> Params(p; Demography = :fixed)), ("R = 5", p -> Params(p; Demography = :beverton_holt, GrowthRate = 5.0)),
-               ("R = 2", p -> Params(p; Demography = :beverton_holt, GrowthRate = 2.0)), ("R = 1.5", p -> Params(p; Demography = :beverton_holt, GrowthRate = 1.5)))
+const DEMOS = (
+    ("fixed", p -> Params(p; Demography = :fixed)), ("R = 5", p -> Params(p; Demography = :beverton_holt, GrowthRate = 5.0)),
+    ("R = 2", p -> Params(p; Demography = :beverton_holt, GrowthRate = 2.0)), ("R = 1.5", p -> Params(p; Demography = :beverton_holt, GrowthRate = 1.5)),
+)
 
 q3(v) = isempty(v) ? (NaN, NaN, NaN) : (minimum(v), median(v), maximum(v))
 
@@ -182,17 +186,19 @@ function branch_part()
         RW = p.GrowthRate * QTLSim._feedback_size(p, VK, 0.0, 0.0).Wbar
         # slope of the map V ↦ f(V) at the steady state of lag 0 (the iteration converges iff |f′| < 1)
         st = QTLSim._feedback_state(p, 0.0, 0.0; solver = :bisection)
-        h = 1e-6 * max(st.VG, 1e-12)
+        h = 1.0e-6 * max(st.VG, 1.0e-12)
         fp = st.VG > 0 ? (QTLSim._feedback_map(p, st.VG + h, 0.0, 0.0, :falconer) - QTLSim._feedback_map(p, st.VG - h, 0.0, 0.0, :falconer)) / 2h : NaN
-        abs(o - nw.k) > 1e-12 * max(nw.k, 1e-300) && push!(differ, name)
-        sayf("  %-22s %9.4f %9.4f %10.4f | conv %3d dead1 %3d dead+ %3d cyc %3d | %8.3f %8.3f %8.2f%s", name, o, nw.k, al, cnt(:converged), cnt(:dead_first),
-             cnt(:dead_later), cnt(:cycling), VK, RW, abs(fp), abs(o - nw.k) > 1e-12 * max(nw.k, 1e-300) ? "  *" : "")
+        abs(o - nw.k) > 1.0e-12 * max(nw.k, 1.0e-300) && push!(differ, name)
+        sayf(
+            "  %-22s %9.4f %9.4f %10.4f | conv %3d dead1 %3d dead+ %3d cyc %3d | %8.3f %8.3f %8.2f%s", name, o, nw.k, al, cnt(:converged), cnt(:dead_first),
+            cnt(:dead_later), cnt(:cycling), VK, RW, abs(fp), abs(o - nw.k) > 1.0e-12 * max(nw.k, 1.0e-300) ? "  *" : ""
+        )
     end
     say("  * old ≠ new: ", isempty(differ) ? "none" : join(differ, "; "))
     say("  conv: the old iteration converged; dead1: \"no population\" at the variance of N = K (first step); dead+: the iteration jumped to")
     say("  \"no population\" at a later step; cyc: no convergence in 100 steps. R·W̄(V(K)) ≤ 1 means a population of size K with its house-of-Gauss variance")
     say("  cannot replace itself at lag 0. f(V) is the variance that the population sized by V holds; it falls with V, so V = f(V) has one root.")
-    worst = maximum(abs(drift_critical_rate(p; solver = :bisection, ne = :falconer).k - all_states_kc(p)) / max(all_states_kc(p), 1e-300) for (_, p) in cases)
+    worst = maximum(abs(drift_critical_rate(p; solver = :bisection, ne = :falconer).k - all_states_kc(p)) / max(all_states_kc(p), 1.0e-300) for (_, p) in cases)
     sayf("  new against all states: largest relative difference %.2e", worst)
 
     say("\n2. Uniqueness: is f non-increasing in V? On each of the 16 inputs and 40 lags, a grid of 2000 variances, both schemes of N_e")
@@ -201,17 +207,19 @@ function branch_part()
         for (_, p) in cases
             VK = QTLSim._house_of_gauss(p, Inf)
             for λ in range(0, 6 * sqrt(selection_variance(p)), length = 40)
-                Vg = range(1e-9 * VK, VK, length = 2000)
+                Vg = range(1.0e-9 * VK, VK, length = 2000)
                 g = [QTLSim._feedback_map(p, V, λ, 0.0, ne) for V in Vg]
                 d = diff(g); j = argmax(d)
-                if d[j] > 1e-12 * VK
+                if d[j] > 1.0e-12 * VK
                     bad += 1; worstd = max(worstd, d[j] / VK)
                     worstn = min(worstn, QTLSim._feedback_size(p, Vg[j], λ, 0.0).n)
                 end
             end
         end
-        sayf("  ne = :%-9s f non-increasing in %d of %d (input, lag) pairs%s", ne, 640 - bad, 640,
-             bad == 0 ? "" : @sprintf("; the exceptions rise by at most %.1e of the largest variance, all in haploid inputs with %.2f–1.02 breeders (the default formula's N_e rises as n falls toward 1), where f < V", worstd, worstn))
+        sayf(
+            "  ne = :%-9s f non-increasing in %d of %d (input, lag) pairs%s", ne, 640 - bad, 640,
+            bad == 0 ? "" : @sprintf("; the exceptions rise by at most %.1e of the largest variance, all in haploid inputs with %.2f–1.02 breeders (the default formula's N_e rises as n falls toward 1), where f < V", worstd, worstn)
+        )
     end
 
     say("\n3. Published inputs (75 per stratum, 600) × fixed size and Beverton–Holt R = 5, 2, 1.5, without a cost and, on every fifth input, with log costs 0.25 and 1.")
@@ -225,32 +233,44 @@ function branch_part()
             q = dem(x.p)
             o, df, nw = old_drift_critical_rate(q; cost = c), drift_critical_rate(q; cost = c, ne = :falconer, solver = :iteration), drift_critical_rate(q; cost = c, solver = :bisection, ne = :falconer)
             same = all(isequal(getfield(o, f), getfield(df, f)) for f in keys(o))
-            rel = abs(o.k - nw.k) / max(nw.k, 1e-300)
-            al = rel > 1e-12 ? all_states_kc(q; cost = c) : NaN
-            push!(v, (; x.L, x.u, x.id, dn, c, same, rel, old = o.k, new = nw.k, al, n = nw.n, N = nw.N,
-                      RW = q.Demography === :fixed ? NaN : q.GrowthRate * QTLSim._feedback_size(q, QTLSim._house_of_gauss(q, 2.0 * q.PopSize), 0.0, c).Wbar))
+            rel = abs(o.k - nw.k) / max(nw.k, 1.0e-300)
+            al = rel > 1.0e-12 ? all_states_kc(q; cost = c) : NaN
+            push!(
+                v, (;
+                    x.L, x.u, x.id, dn, c, same, rel, old = o.k, new = nw.k, al, n = nw.n, N = nw.N,
+                    RW = q.Demography === :fixed ? NaN : q.GrowthRate * QTLSim._feedback_size(q, QTLSim._house_of_gauss(q, 2.0 * q.PopSize), 0.0, c).Wbar,
+                )
+            )
         end
         recs[i] = v
     end
     rec = reduce(vcat, recs)
     sayf("   (a) %d comparisons: %d identical in every field", length(rec), count(r -> r.same, rec))
-    sayf("   (b) solver = :bisection differs from old by more than 1e-12 in %d of %d (largest difference below that threshold: %.1e):", count(r -> r.rel > 1e-12, rec), length(rec),
-         maximum(r.rel for r in rec if r.rel <= 1e-12))
+    sayf(
+        "   (b) solver = :bisection differs from old by more than 1e-12 in %d of %d (largest difference below that threshold: %.1e):", count(r -> r.rel > 1.0e-12, rec), length(rec),
+        maximum(r.rel for r in rec if r.rel <= 1.0e-12)
+    )
     sayf("       %-10s %-22s %-22s", "", "no cost", "cost 0.25 or 1")
     for (dn, _) in DEMOS
         a = [r for r in rec if r.dn == dn && r.c == 0]; b = [r for r in rec if r.dn == dn && r.c > 0]
-        sayf("       %-10s %3d of %4d             %3d of %4d", dn, count(r -> r.rel > 1e-12, a), length(a), count(r -> r.rel > 1e-12, b), length(b))
+        sayf("       %-10s %3d of %4d             %3d of %4d", dn, count(r -> r.rel > 1.0e-12, a), length(a), count(r -> r.rel > 1.0e-12, b), length(b))
     end
     for r in rec
-        r.rel > 1e-12 || continue
-        sayf("       QT%04d-%d Input-%05d %-8s cost %.2f: old %.5f, bisection %.5f, all states %.5f; at the critical lag %.0f breeders of %.0f adults; R·W̄ at the variance of N = K: %.3f",
-             r.L, r.u, r.id, r.dn, r.c, r.old, r.new, r.al, r.n, r.N, r.RW)
+        r.rel > 1.0e-12 || continue
+        sayf(
+            "       QT%04d-%d Input-%05d %-8s cost %.2f: old %.5f, bisection %.5f, all states %.5f; at the critical lag %.0f breeders of %.0f adults; R·W̄ at the variance of N = K: %.3f",
+            r.L, r.u, r.id, r.dn, r.c, r.old, r.new, r.al, r.n, r.N, r.RW
+        )
     end
-    dif = [r for r in rec if r.rel > 1e-12]
-    sayf("       in all %d the bisection equals the independent maximum over all steady states (largest relative difference %.1e) and is above old", length(dif),
-         maximum(abs(r.new - r.al) / r.al for r in dif; init = 0.0))
-    tc = Params(PopSize = 1000, Ploidy = 2, NoQTL = 100, RecombPoissonMean = 3.0, PhenotypeVar = 0.03, Heritability = 0.4,
-                MutationScalar = 0.005, MutationRatePerGamete = 1e-4, InitFitnessSD = 4.0, MoveType = :continuous)
+    dif = [r for r in rec if r.rel > 1.0e-12]
+    sayf(
+        "       in all %d the bisection equals the independent maximum over all steady states (largest relative difference %.1e) and is above old", length(dif),
+        maximum(abs(r.new - r.al) / r.al for r in dif; init = 0.0)
+    )
+    tc = Params(
+        PopSize = 1000, Ploidy = 2, NoQTL = 100, RecombPoissonMean = 3.0, PhenotypeVar = 0.03, Heritability = 0.4,
+        MutationScalar = 0.005, MutationRatePerGamete = 1.0e-4, InitFitnessSD = 4.0, MoveType = :continuous
+    )
     same = all(isequal(old_drift_critical_rate(dem(tc); cost = c), drift_critical_rate(dem(tc); cost = c, solver = :bisection, ne = :falconer)) for (_, dem) in DEMOS for c in (0.0, 0.1, 0.5, 1.0))
     say("   test/critical.jl's input, 4 demographies × 4 costs, solver = :bisection against old: ", same ? "identical" : "DIFFERENT")
 
@@ -258,13 +278,17 @@ function branch_part()
     say("   (a) the deterministic recursion of the same ingredients (lag, house-of-Gauss variance per gene, breeders, Beverton–Holt; validate/bistability.jl's P-D),")
     say("       started at N = K with the variance of N = K and no lag; (b) the kernel: 2000 generations at a fixed optimum, then 2000 of a continuous move; 12 runs per rate.")
     pin = first(x for x in published_inputs(75) if x.L == 5000 && x.u == 3 && x.id == 12144)
-    for (name, p) in (("Xu–Shen-type, n_e = 100: ω2 = 20", Dict(cases)["n_e = 100: ω2 = 20"]),
-                      ("published QT5000-3 Input-12144, R = 1.5", Params(pin.p; Demography = :beverton_holt, GrowthRate = 1.5, MoveType = :continuous)))
+    for (name, p) in (
+            ("Xu–Shen-type, n_e = 100: ω2 = 20", Dict(cases)["n_e = 100: ω2 = 20"]),
+            ("published QT5000-3 Input-12144, R = 1.5", Params(pin.p; Demography = :beverton_holt, GrowthRate = 1.5, MoveType = :continuous)),
+        )
         o, nw = old_drift_critical_rate(p).k, drift_critical_rate(p; solver = :bisection, ne = :falconer)
         st0 = QTLSim._feedback_state(p, 0.0, 0.0; solver = :bisection)
         VK = QTLSim._house_of_gauss(p, p.Ploidy * float(p.PopSize))
-        sayf("   %s: K = %d, R = %.3f, %d loci; old k_c %.4f, bisection k_c %.4f (λ* %.2f, V* %.4f, n* %.1f); steady state without a move: V %.4f, n %.1f, N %.1f (variance of N = K: %.4f)", name,
-             p.PopSize, p.GrowthRate, p.NoQTL, o, nw.k, nw.λ, nw.VG, nw.n, st0.VG, st0.n, st0.N, VK)
+        sayf(
+            "   %s: K = %d, R = %.3f, %d loci; old k_c %.4f, bisection k_c %.4f (λ* %.2f, V* %.4f, n* %.1f); steady state without a move: V %.4f, n %.1f, N %.1f (variance of N = K: %.4f)", name,
+            p.PopSize, p.GrowthRate, p.NoQTL, o, nw.k, nw.λ, nw.VG, nw.n, st0.VG, st0.n, st0.N, VK
+        )
         for kf in (0.0, 0.5, 0.9, 1.1)
             r = pd_run(p, 0.0, VK, float(p.PopSize); k = kf * nw.k, T = 20_000)
             sayf("     (a) k = %.2f × bisection k_c: %s", kf, r.dead > 0 ? @sprintf("extinct at generation %d", r.dead) : @sprintf("alive at 20,000: V %.4f, breeders %.1f, adults %.1f, lag %.3f", r.V, r.n, r.N, r.λ))
@@ -276,19 +300,23 @@ function branch_part()
             q = Params(p; NoGenerations = 4000, MoveFitnessSDGen = 2000, MoveFitnessSD = rates[ik], Sample = 10)
             o2 = simulate(q; seed = 78_000_000 + 1000 * ik + rep + (p.NoQTL == 5000 ? 500_000 : 0))
             w1 = (o2.gen .>= 100) .& (o2.gen .< 2000)
-            res[j] = (alive = !o2.extinct, tdead = o2.extinct ? o2.extinct_gen : 4000, vg = any(w1) ? mean(o2.geno_var[w1]) : NaN, n = any(w1) ? mean(o2.nsurv[w1]) : NaN,
-                      N = any(w1) ? mean(o2.popsize[w1]) : NaN)
+            res[j] = (
+                alive = !o2.extinct, tdead = o2.extinct ? o2.extinct_gen : 4000, vg = any(w1) ? mean(o2.geno_var[w1]) : NaN, n = any(w1) ? mean(o2.nsurv[w1]) : NaN,
+                N = any(w1) ? mean(o2.popsize[w1]) : NaN,
+            )
         end
         for (ik, k) in enumerate(rates)
-            rs = res[(ik-1)*12+1:ik*12]
+            rs = res[((ik - 1) * 12 + 1):(ik * 12)]
             td = sort([r.tdead for r in rs])
-            sayf("     (b) k = %.4f (%.1f × bisection k_c): alive at the start of the move %2d/12, 2000 generations later %2d/12; time of death (4000 = alive): median %d, range %d–%d; while alive in generations 100–1999: V_G %.4f, breeders %.1f, adults %.1f",
-                 k, k / nw.k, count(r -> r.tdead >= 2000, rs), count(r -> r.alive, rs), td[6], td[1], td[end], mean(filter(isfinite, [r.vg for r in rs])),
-                 mean(filter(isfinite, [r.n for r in rs])), mean(filter(isfinite, [r.N for r in rs])))
+            sayf(
+                "     (b) k = %.4f (%.1f × bisection k_c): alive at the start of the move %2d/12, 2000 generations later %2d/12; time of death (4000 = alive): median %d, range %d–%d; while alive in generations 100–1999: V_G %.4f, breeders %.1f, adults %.1f",
+                k, k / nw.k, count(r -> r.tdead >= 2000, rs), count(r -> r.alive, rs), td[6], td[1], td[end], mean(filter(isfinite, [r.vg for r in rs])),
+                mean(filter(isfinite, [r.n for r in rs])), mean(filter(isfinite, [r.N for r in rs]))
+            )
         end
     end
     sayf("\nwall time %.1f min", (time() - t0) / 60)
-    write(joinpath(HERE, "effective_size_branch.log"), String(take!(out)))
+    return write(joinpath(HERE, "effective_size_branch.log"), String(take!(out)))
 end
 
 # ------------------------------------------------------------------------------------------
@@ -305,10 +333,10 @@ function hog_consistent(p::Params; ne::Symbol)
     for _ in 1:200
         n = p.PopSize * PEAK * initFitSD(p) / sqrt(initFitSD(p)^2 + V + QTLSim.envVar(p))
         Vn = house_of_gauss_vg(p; nsurv = n, ne)
-        abs(Vn - V) <= 1e-12 * Vn && break
+        abs(Vn - V) <= 1.0e-12 * Vn && break
         V = Vn
     end
-    (; V, n)
+    return (; V, n)
 end
 
 function impact_part()
@@ -320,7 +348,7 @@ function impact_part()
 
     say("\n1. drift_critical_rate on published inputs (75 per stratum, the move's own rate not used): k_c(:breeders)/k_c(:falconer), min / median / max")
     sayf("  %-8s %-26s %-26s %-26s %-26s", "loci", DEMOS[1][1], DEMOS[2][1], DEMOS[3][1], DEMOS[4][1])
-    ratios = Dict{Tuple{Int,String},Vector{Float64}}()
+    ratios = Dict{Tuple{Int, String}, Vector{Float64}}()
     lk = ReentrantLock()
     Threads.@threads :greedy for x in pubs
         for (dn, dem) in DEMOS
@@ -349,7 +377,11 @@ function impact_part()
                 rowsv[i] = nothing
             else
                 f, b = hog_consistent(x.p; ne = :falconer), hog_consistent(x.p; ne = :breeders)
-                me = try multilocus_equilibrium(x.p; drift = true).VG catch; NaN end
+                me = try
+                    multilocus_equilibrium(x.p; drift = true).VG
+                catch
+                    NaN
+                end
                 rowsv[i] = (; x.L, x.u, gv = tab.gv[r], f = f.V, b = b.V, N = house_of_gauss_vg(x.p; ne = :falconer), me, nfrac = b.n / x.p.PopSize)
             end
         end
@@ -393,8 +425,10 @@ function impact_part()
             push!(Mr, Mo / d0.M)
             c2[2] += 1; c2[1] += 0.8 <= Mo / d0.M <= 1.25
         end
-        sayf("  ne = :%-9s C1 (cost ratio within 0.06) %d/%d, largest |error| %.3f, observed ≥ predicted in %d; C2 (M_obs/M_theory in 0.8–1.25) %d/%d, M_obs/M_theory %.2f–%.2f;",
-             ne, c1..., maxerr, nsign, c2..., extrema(Mr)...)
+        sayf(
+            "  ne = :%-9s C1 (cost ratio within 0.06) %d/%d, largest |error| %.3f, observed ≥ predicted in %d; C2 (M_obs/M_theory in 0.8–1.25) %d/%d, M_obs/M_theory %.2f–%.2f;",
+            ne, c1..., maxerr, nsign, c2..., extrema(Mr)...
+        )
         sayf("  %-14s k50/k_c %.2f–%.2f (100 loci), %.2f–%.2f (500 loci)", "", extrema(kk[:L100])..., extrema(kk[:L500])...)
     end
     say("  C3 (half_survival_rate within 0.75–1.33 of the kernel, 26/32) does not depend on the scheme: its survival is the moments lowering's, and ne only")
@@ -402,8 +436,10 @@ function impact_part()
     for (set, dem, c) in ((:L100, :fixed, 0.0), (:L100, :R2, 0.2))
         p0 = CR.demp(set, dem)
         a = half_survival_rate(p0; cost = c, ne = :falconer, solver = :iteration); b = half_survival_rate(p0; cost = c, ne = :breeders, solver = :iteration)
-        sayf("    %s %s c = %.1f: k50 %.6f (:falconer; cached prediction %.6f), %.6f (:breeders); ln ratio %+.1e; k_c %.5f → %.5f", set, dem, c, a.k50,
-             hsr[(set, dem, c)], b.k50, log(b.k50 / a.k50), a.kc, b.kc)
+        sayf(
+            "    %s %s c = %.1f: k50 %.6f (:falconer; cached prediction %.6f), %.6f (:breeders); ln ratio %+.1e; k_c %.5f → %.5f", set, dem, c, a.k50,
+            hsr[(set, dem, c)], b.k50, log(b.k50 / a.k50), a.kc, b.kc
+        )
     end
 
     say("\n4. The emulator's half-survival rate on 32 published inputs (4 per stratum; emulated_half_survival_rate, loci = :spectrum with the beta solver).")
@@ -412,9 +448,9 @@ function impact_part()
     res = Vector{Any}(undef, length(sub))
     Threads.@threads :greedy for i in eachindex(sub)
         p = sub[i].p
-        a = emulated_half_survival_rate(p; loci = :spectrum, spectrum = (; solver = :beta), rtol = 1e-8)
+        a = emulated_half_survival_rate(p; loci = :spectrum, spectrum = (; solver = :beta), rtol = 1.0e-8)
         kf, kb = drift_critical_rate(p; ne = :falconer, solver = :iteration).k, drift_critical_rate(p; ne = :breeders, solver = :iteration).k
-        b = kb > 0 ? emulated_half_survival_rate(p; loci = :spectrum, spectrum = (; solver = :beta), rtol = 1e-8, bracket = (kb / 8, 2kb)) : (k50 = 0.0,)
+        b = kb > 0 ? emulated_half_survival_rate(p; loci = :spectrum, spectrum = (; solver = :beta), rtol = 1.0e-8, bracket = (kb / 8, 2kb)) : (k50 = 0.0,)
         res[i] = (; sub[i].L, sub[i].u, a = a.k50, b = b.k50, kf, kb)
     end
     fin = [r for r in res if isfinite(r.a) && r.a > 0 && isfinite(r.b) && r.b > 0]
@@ -422,9 +458,11 @@ function impact_part()
     for L in (100, 500, 1000, 5000)
         v = [r for r in fin if r.L == L]
         isempty(v) && continue
-        sayf("   %4d loci: emulator k50/k_c  %.2f / %.2f / %.2f with :falconer,  %.2f / %.2f / %.2f with :breeders (min / median / max, %d inputs)", L,
-             q3([r.a / r.kf for r in v])..., q3([r.a / r.kb for r in v])..., length(v))
+        sayf(
+            "   %4d loci: emulator k50/k_c  %.2f / %.2f / %.2f with :falconer,  %.2f / %.2f / %.2f with :breeders (min / median / max, %d inputs)", L,
+            q3([r.a / r.kf for r in v])..., q3([r.a / r.kb for r in v])..., length(v)
+        )
     end
     sayf("\nwall time %.1f min", (time() - t0) / 60)
-    write(joinpath(HERE, "effective_size_impact.log"), String(take!(out)))
+    return write(joinpath(HERE, "effective_size_impact.log"), String(take!(out)))
 end

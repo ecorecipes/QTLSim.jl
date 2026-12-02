@@ -15,7 +15,7 @@ diagonal. Equivalent in distribution to `migration_rate = m`.
 """
 function island_migration(k::Integer, m::Real)
     k >= 2 || throw(ArgumentError("migration needs at least two demes; got $k"))
-    [a == b ? 0.0 : m / (k - 1) for a in 1:k, b in 1:k]
+    return [a == b ? 0.0 : m / (k - 1) for a in 1:k, b in 1:k]
 end
 
 """
@@ -35,7 +35,7 @@ function stepping_stone(k::Integer, m::Real; circular::Bool = true)
             M[a, mod1(b, k)] += m / 2
         end
     end
-    M
+    return M
 end
 
 """
@@ -49,7 +49,7 @@ function check_migration(M::AbstractMatrix, k::Integer)
     all(>=(0), M) || throw(ArgumentError("migration rates must be non-negative"))
     all(iszero, (M[a, a] for a in 1:k)) || throw(ArgumentError("a migration matrix has zeros on its diagonal"))
     all(<=(1), sum(M; dims = 2)) || throw(ArgumentError("each row of a migration matrix sums to at most one"))
-    M
+    return M
 end
 
 """
@@ -80,7 +80,7 @@ function migration_mixing(M::AbstractMatrix, N::AbstractVector, alive::AbstractV
     k = length(N)
     k <= 1 && return migration_mixing(M, N, alive, collect(1:k))
     orders = k <= 8 ? _permutations(k) : (rng = Xoshiro(20261107); [randperm(rng, k) for _ in 1:20_000])
-    sum(migration_mixing(M, N, alive, o) for o in orders) ./ length(orders)
+    return sum(migration_mixing(M, N, alive, o) for o in orders) ./ length(orders)
 end
 
 # all permutations of 1:k, by Heap's algorithm
@@ -99,7 +99,7 @@ function _permutations(k::Integer)
             i += 1
         end
     end
-    out
+    return out
 end
 
 # the expected composition for one visiting order of the demes
@@ -121,6 +121,5 @@ function migration_mixing(M::AbstractMatrix, N::AbstractVector, alive::AbstractV
         end
         P[a, :] .= ((N[a] - sent) .* cs .+ received) ./ N[a]
     end
-    P
+    return P
 end
-

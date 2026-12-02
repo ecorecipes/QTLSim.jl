@@ -33,7 +33,7 @@ function _innovation_var(m::Moments, Csel)
         return c.ploidy^2 * max(_cmean(c, m.idx, m.Noff) - Csel, 0.0)
     end
     # without haplotype moments (:spectrum, :aggregate): the leading order, V_Gs/n + V_m/N
-    m.VGs / max(m.nsurv, 1.0) + QTLSim.muteVar(m.p) / max(m.Noff, 1.0)
+    return m.VGs / max(m.nsurv, 1.0) + QTLSim.muteVar(m.p) / max(m.Noff, 1.0)
 end
 
 # the variance of the mean genotype about the deterministic one at the start of a
@@ -45,7 +45,7 @@ function _initial_var(m::Moments)
     β = m.VG * m.sinv
     0 < β < 2 || return 0.0
     σ2 = m.VGs / max(m.nsurv, 1.0) + QTLSim.muteVar(m.p) / max(m.N, 1.0)
-    σ2 / (β * (2 - β))
+    return σ2 / (β * (2 - β))
 end
 
 # add δ to the within-population genic variance of the deme of m (DemeCov), clamped
@@ -57,12 +57,14 @@ function _vg_kick!(m::Moments, δ, N)
     g = c.T[a, 1] - C1                         # the genic within-haplotype variance
     d = c.ploidy == 2 ? δ / 2 : δ
     c.T[a, 1] += max(d, -0.9 * max(g, 0.0))
-    m
+    return m
 end
 
-function moments_replicates(p::Params; replicates::Integer, rng::AbstractRNG, from::Integer,
-                            VG::Real = 0.0, zbar::Real = 0.0, loci::Symbol = :auto, scale::Real = 1.0,
-                            spectrum = (;), vg = nothing)
+function moments_replicates(
+        p::Params; replicates::Integer, rng::AbstractRNG, from::Integer,
+        VG::Real = 0.0, zbar::Real = 0.0, loci::Symbol = :auto, scale::Real = 1.0,
+        spectrum = (;), vg = nothing
+    )
     QTLSim.checkparams(p)
     p.NoTraits == 1 || throw(ArgumentError("moments_replicates is for one trait; NoTraits = $(p.NoTraits)"))
     replicates >= 1 || throw(ArgumentError("replicates must be at least 1, got $replicates"))
@@ -74,20 +76,23 @@ function moments_replicates(p::Params; replicates::Integer, rng::AbstractRNG, fr
     loci === :rare_local && (loci = :rare_alleles)        # one deme: the same closure
     noisy = Ref(false)
     Csel = Ref(NaN)
-    images = Dict{Symbol,Any}(
+    images = Dict{Symbol, Any}(
         :select => Operator(:select, (m, _) -> (moments_select!(m); noisy[] && (Csel[] = _noise_c(m, m.N)); m)),
-        :swap => Operator(:swap, function (m, _)
-            if noisy[] && !m.extinct
-                v = scale^2 * _innovation_var(m, Csel[])
-                v > 0 && (m.zoff += sqrt(v) * randn(rng))
-                vg === nothing || vg.innovation <= 0 || _vg_kick!(m, scale * sqrt(vg.innovation) * randn(rng), m.Noff)
+        :swap => Operator(
+            :swap, function (m, _)
+                if noisy[] && !m.extinct
+                    v = scale^2 * _innovation_var(m, Csel[])
+                    v > 0 && (m.zoff += sqrt(v) * randn(rng))
+                    vg === nothing || vg.innovation <= 0 || _vg_kick!(m, scale * sqrt(vg.innovation) * randn(rng), m.Noff)
+                end
+                return moments_swap!(m)
             end
-            moments_swap!(m)
-        end))
+        )
+    )
     rec = records()
     step = lower(cycle, :moments; images, record = rec)
     cov = loci === :aggregate ? nothing : loci === :spectrum ? spectrum_state(p, cycle, VG; spectrum...) :
-          DemeCov(p, [float(p.PopSize)], [float(VG)]; α2, drift = true)
+        DemeCov(p, [float(p.PopSize)], [float(VG)]; α2, drift = true)
     m = Moments(p; zbar, VG, erosion = true, cov)
     function advance!(m, stop)
         while m.gen < stop
@@ -96,7 +101,7 @@ function moments_replicates(p::Params; replicates::Integer, rng::AbstractRNG, fr
             m.extinct && return m
             m.gen = max(m.gen, it + 1)
         end
-        m
+        return m
     end
     m.gen = 0
     advance!(m, from)
@@ -116,5 +121,5 @@ function moments_replicates(p::Params; replicates::Integer, rng::AbstractRNG, fr
         advance!(mr, p.NoGenerations)
         spectrum_result((extinct = mr.extinct, extinct_gen = mr.extinct ? mr.gen : -1, map(copy, rec)...), mr.cov)
     end
-    (; det, from, replicates = reps)
+    return (; det, from, replicates = reps)
 end

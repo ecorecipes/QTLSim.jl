@@ -43,13 +43,13 @@ function plastic_cue!(w::World)
         end
         if w.cuegen != w.gen
             @inbounds for i in length(c):-1:2
-                c[i] = c[i-1]
+                c[i] = c[i - 1]
             end
         end
         @inbounds c[1] = w.θ
     end
     w.cuegen = w.gen
-    @inbounds c[n]
+    return @inbounds c[n]
 end
 
 """
@@ -69,7 +69,7 @@ function express_plasticity!(w::World)
         end
     end
     w.plastic = shift
-    w
+    return w
 end
 
 # the cost of a fixed slope: every fitness times exp(−b²/(2ω_b²))
@@ -79,7 +79,7 @@ function plasticity_cost!(w::World)
     @inbounds for i in 1:w.N
         w.fitness[i] *= c
     end
-    w
+    return w
 end
 
 """
@@ -113,7 +113,7 @@ function select_norm!(w::World, rng)
         w.fitness[i] = p.Drift ? 1.0 : TRAIT_FITNESS_PEAK * exp(-(z - θ)^2 * iω2 - b^2 * ic)
     end
     w.plastic = b0 * ε
-    survive!(w, rng)
+    return survive!(w, rng)
 end
 
 # --- theory -------------------------------------------------------------------------------
@@ -166,7 +166,7 @@ function sustainable_rate(p::Params; VG::Real, ω::Real = initFitSD(p), b::Real 
     W0 = TRAIT_FITNESS_PEAK * plasticity_cost(p; b) * ω / sqrt(s)
     Wmin = p.Demography === :beverton_holt ? 1 / p.GrowthRate : p.Ploidy / p.PopSize
     W0 > Wmin || return 0.0
-    VG / s * sqrt(2s * log(W0 / Wmin)) / abs(1 - b / p.OptimumSlope)
+    return VG / s * sqrt(2s * log(W0 / Wmin)) / abs(1 - b / p.OptimumSlope)
 end
 
 """
@@ -190,8 +190,10 @@ the matrix `K = Q (I + G Q)⁻¹` with `G_s = G − G K G`, the mean phenotype, 
 the phenotypic variance `vᵀ G v + V_E`, the mean fitness as a fraction of the peak and the
 mean squared fitness likewise.
 """
-function reaction_norm_response(G::AbstractMatrix, ε::Real; ω::Real, VE::Real, θ::Real, abar::Real, bbar::Real,
-                                ωb::Real = Inf)
+function reaction_norm_response(
+        G::AbstractMatrix, ε::Real; ω::Real, VE::Real, θ::Real, abar::Real, bbar::Real,
+        ωb::Real = Inf
+    )
     size(G) == (2, 2) || throw(ArgumentError("G is the 2×2 covariance matrix of elevation and slope; got size $(size(G))"))
     v = [1.0, Float64(ε)]
     c = 1 / ωb^2
@@ -204,8 +206,10 @@ function reaction_norm_response(G::AbstractMatrix, ε::Real; ω::Real, VE::Real,
     lag = θ - zbar
     Δ = Gs * (v .* (lag / (ω^2 + VE)) .- [0.0, c * bbar])
     Vz = dot(v, G * v) + VE
-    (; Δ, Gs, K, zbar, lag, Vz, Wbar = norm_mean_fitness(G, v, VE, lag, bbar, ω^2, ωb^2),
-     W2bar = norm_mean_fitness(G, v, VE, lag, bbar, ω^2 / 2, ωb^2 / 2))
+    return (;
+        Δ, Gs, K, zbar, lag, Vz, Wbar = norm_mean_fitness(G, v, VE, lag, bbar, ω^2, ωb^2),
+        W2bar = norm_mean_fitness(G, v, VE, lag, bbar, ω^2 / 2, ωb^2 / 2),
+    )
 end
 
 # E[exp(−(z−θ)²/(2ω²))·exp(−b²/(2ω_b²))] for a Gaussian population: selection on the phenotype,
@@ -217,7 +221,7 @@ function norm_mean_fitness(G, v, VE, lag, bbar, ω2, ωb2)
     Gv2 = G[2, 1] * v[1] + G[2, 2] * v[2]
     b1 = bbar + Gv2 * lag / s
     V1 = G[2, 2] - Gv2^2 / s
-    W * sqrt(ωb2 / (ωb2 + V1)) * exp(-b1^2 / (2 * (ωb2 + V1)))
+    return W * sqrt(ωb2 / (ωb2 + V1)) * exp(-b1^2 / (2 * (ωb2 + V1)))
 end
 
 """
@@ -236,8 +240,10 @@ with `v = (1, ε)` (the cost term to first order in `1/ω_b²`). It generalises
 slope's variance dominates, `λ → (1 − b̄/B) k s/(G_bb ε²)`, and the slope itself approaches
 `B` as `d b̄/dt ≈ (B − b̄)/t`.
 """
-function reaction_norm_lag(G::AbstractMatrix, ε::Real; k::Real, B::Real = 1, bbar::Real, ω::Real, VE::Real,
-                           ωb::Real = Inf)
+function reaction_norm_lag(
+        G::AbstractMatrix, ε::Real; k::Real, B::Real = 1, bbar::Real, ω::Real, VE::Real,
+        ωb::Real = Inf
+    )
     Vg = G[1, 1] + 2 * G[1, 2] * ε + G[2, 2] * ε^2
-    ((1 - bbar / B) * k + (G[1, 2] + G[2, 2] * ε) * bbar / ωb^2) * (ω^2 + VE + Vg) / Vg
+    return ((1 - bbar / B) * k + (G[1, 2] + G[2, 2] * ε) * bbar / ωb^2) * (ω^2 + VE + Vg) / Vg
 end

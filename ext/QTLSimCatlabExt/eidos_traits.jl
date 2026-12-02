@@ -14,7 +14,8 @@ const EIDOS_TRAIT_SCOPE = Dict(
     :Zygotes => "the individuals of @POP@ carry a0 and a1, L·NT values each; @POP@ holds THETA (NT values), OMEGA and extinct",
     :Adults => "adults_@POP@, a0_@POP@, a1_@POP@, na_@POP@, G_@POP@, env_@POP@ and pheno_@POP@ (NT × na matrices: trait by individual)",
     :Survivors => "W_@POP@, survived_@POP@, sidx_@POP@ and ns_@POP@ ≥ 2 (and, when a model or step has fecundity selection, weighted_@POP@, sw_@POP@ and nw_@POP@)",
-    :Offspring => "c0_@POP@ and c1_@POP@, the offspring's chromosomes (L·NT values per offspring)")
+    :Offspring => "c0_@POP@ and c1_@POP@, the offspring's chromosomes (L·NT values per offspring)"
+)
 
 const EIDOS_TRAIT_VIABILITY_REPRODUCE = """
     // reproduce: NOFF offspring of two distinct survivors; each gamete copies a parental
@@ -44,83 +45,96 @@ const EIDOS_TRAIT_VIABILITY_REPRODUCE = """
 eidos_viability_reproduce(::TraitModel) = EidosCode(:reproduce, EIDOS_TRAIT_VIABILITY_REPRODUCE)
 
 "The Eidos image of each step of the life cycle of several traits, by name."
-eidos_trait_images() = Dict{Symbol,Any}(
-    :develop => EidosCode(:develop, """
-    // develop: genotype the sum of the effect vectors, phenotype genotype + e with
-    // e ~ N(0, V_E I); G, env and pheno are NT × na matrices   [Zygotes → Adults]
-    adults_@POP@ = @POP@.individuals;
-    na_@POP@ = size(adults_@POP@);
-    a0_@POP@ = adults_@POP@.getValue("a0");
-    a1_@POP@ = adults_@POP@.getValue("a1");
-    gm_@POP@ = matrix(a0_@POP@ + a1_@POP@, nrow = NT * L);
-    gsum_@POP@ = NULL;
-    for (r_@POP@ in 0:(NT - 1)) gsum_@POP@ = c(gsum_@POP@, colSums(gm_@POP@[seq(r_@POP@, NT * L - 1, by = NT), ]));
-    G_@POP@ = matrix(gsum_@POP@, nrow = NT, byrow = T);
-    env_@POP@ = matrix(rnorm(NT * na_@POP@, 0.0, ESD), nrow = NT);
-    pheno_@POP@ = G_@POP@ + env_@POP@;
-    genotype_@POP@ = drop(G_@POP@[0, ]);
-"""),
-    :select => EidosCode(:select, """
-    // select: move the optimum along UDIR, multivariate Gaussian fitness with QTSim's 0.4,
-    // W = exp(-(z - θ)' S⁻¹ (z - θ) / 2 OMEGA²) / (0.4 √(2π)), viability   [Adults → Survivors]
-    THETA_@POP@ = @POP@.getValue("THETA");
-    OMEGA_@POP@ = @POP@.getValue("OMEGA");
-    zbar_@POP@ = rowSums(pheno_@POP@) / na_@POP@;
-    if (moveGen >= 0 & gen >= moveGen) {
-        if (moveType == "phenotype") THETA_@POP@ = zbar_@POP@ + sqrt(VP) * moveSD * UDIR;
-        else if (moveType == "fitness") THETA_@POP@ = zbar_@POP@ + OMEGA_@POP@ * moveSD * UDIR;
-        else THETA_@POP@ = THETA_@POP@ + moveSD * UDIR;
-        @POP@.setValue("THETA", THETA_@POP@);
-    }
-    D_@POP@ = pheno_@POP@ - matrix(rep(THETA_@POP@, na_@POP@), nrow = NT);
-    Q_@POP@ = colSums(D_@POP@ * matrixMult(matrix(SINV, nrow = NT, byrow = T), D_@POP@));
-    W_@POP@ = drift ? rep(1.0, size(adults_@POP@)) else exp(-0.5 * Q_@POP@ / OMEGA_@POP@^2) / (0.4 * sqrt(2 * PI));
-    survived_@POP@ = runif(size(adults_@POP@)) < W_@POP@;
-    sidx_@POP@ = which(survived_@POP@);
-    ns_@POP@ = size(sidx_@POP@);
-    if (ns_@POP@ < 2) { @POP@.setValue("extinct", T); adults_@POP@.fitnessScaling = 0.0; break; }
-"""),
+eidos_trait_images() = Dict{Symbol, Any}(
+    :develop => EidosCode(
+        :develop, """
+            // develop: genotype the sum of the effect vectors, phenotype genotype + e with
+            // e ~ N(0, V_E I); G, env and pheno are NT × na matrices   [Zygotes → Adults]
+            adults_@POP@ = @POP@.individuals;
+            na_@POP@ = size(adults_@POP@);
+            a0_@POP@ = adults_@POP@.getValue("a0");
+            a1_@POP@ = adults_@POP@.getValue("a1");
+            gm_@POP@ = matrix(a0_@POP@ + a1_@POP@, nrow = NT * L);
+            gsum_@POP@ = NULL;
+            for (r_@POP@ in 0:(NT - 1)) gsum_@POP@ = c(gsum_@POP@, colSums(gm_@POP@[seq(r_@POP@, NT * L - 1, by = NT), ]));
+            G_@POP@ = matrix(gsum_@POP@, nrow = NT, byrow = T);
+            env_@POP@ = matrix(rnorm(NT * na_@POP@, 0.0, ESD), nrow = NT);
+            pheno_@POP@ = G_@POP@ + env_@POP@;
+            genotype_@POP@ = drop(G_@POP@[0, ]);
+        """
+    ),
+    :select => EidosCode(
+        :select, """
+            // select: move the optimum along UDIR, multivariate Gaussian fitness with QTSim's 0.4,
+            // W = exp(-(z - θ)' S⁻¹ (z - θ) / 2 OMEGA²) / (0.4 √(2π)), viability   [Adults → Survivors]
+            THETA_@POP@ = @POP@.getValue("THETA");
+            OMEGA_@POP@ = @POP@.getValue("OMEGA");
+            zbar_@POP@ = rowSums(pheno_@POP@) / na_@POP@;
+            if (moveGen >= 0 & gen >= moveGen) {
+                if (moveType == "phenotype") THETA_@POP@ = zbar_@POP@ + sqrt(VP) * moveSD * UDIR;
+                else if (moveType == "fitness") THETA_@POP@ = zbar_@POP@ + OMEGA_@POP@ * moveSD * UDIR;
+                else THETA_@POP@ = THETA_@POP@ + moveSD * UDIR;
+                @POP@.setValue("THETA", THETA_@POP@);
+            }
+            D_@POP@ = pheno_@POP@ - matrix(rep(THETA_@POP@, na_@POP@), nrow = NT);
+            Q_@POP@ = colSums(D_@POP@ * matrixMult(matrix(SINV, nrow = NT, byrow = T), D_@POP@));
+            W_@POP@ = drift ? rep(1.0, size(adults_@POP@)) else exp(-0.5 * Q_@POP@ / OMEGA_@POP@^2) / (0.4 * sqrt(2 * PI));
+            survived_@POP@ = runif(size(adults_@POP@)) < W_@POP@;
+            sidx_@POP@ = which(survived_@POP@);
+            ns_@POP@ = size(sidx_@POP@);
+            if (ns_@POP@ < 2) { @POP@.setValue("extinct", T); adults_@POP@.fitnessScaling = 0.0; break; }
+        """
+    ),
     :reproduce => eidos_fecundity_reproduce(EIDOS_TRAIT_VIABILITY_REPRODUCE),
-    :record => EidosCode(:record, """
-    // record: the parent generation's statistics, every `sampleEvery` generations: QTSim's
-    // columns for trait 1, then the trait means, the G matrix (upper triangle, row by row)
-    // and the optimum   [Offspring → Offspring]
-    if (gen % sampleEvery == 0) {
-        zb_@POP@ = rowSums(pheno_@POP@) / na_@POP@;
-        gv_@POP@ = NULL;
-        for (r_@POP@ in 0:(NT - 1)) for (s_@POP@ in r_@POP@:(NT - 1)) gv_@POP@ = c(gv_@POP@, cov(drop(G_@POP@[r_@POP@, ]), drop(G_@POP@[s_@POP@, ])));
-        catn(gen + "\\t" + zb_@POP@[0] + "\\t" + gv_@POP@[0] + "\\t" + ns_@POP@ + "\\t" + @POP@.getValue("THETA")[0] + "\\t" + @POP@.getValue("OMEGA") + ((DEMES > 1) ? "\\t" + @POP@.id else "") + ((demography != "fixed") ? "\\t" + size(adults_@POP@) else "") + "\\t" + paste(zb_@POP@, sep = "\\t") + "\\t" + paste(gv_@POP@, sep = "\\t") + "\\t" + paste(@POP@.getValue("THETA"), sep = "\\t"));
-    }
-"""),
-    :rescale => EidosCode(:rescale, """
-    // rescale: the scheduled change of the fitness width, from the next generation; Ω = OMEGA² S   [Offspring → Offspring]
-    if (gen == changeGen) @POP@.setValue("OMEGA", changeSD);
-"""),
-    :mutate => EidosCode(:mutate, """
-    // mutate: Poisson(L·rate) mutations per offspring chromosome, each adding a draw from
-    // N(0, MUTCOV) to the NT effects of a random locus   [Offspring → Offspring]
-    k0_@POP@ = rpois(NOFF_@POP@, L * rate);
-    k1_@POP@ = rpois(NOFF_@POP@, L * rate);
-    if (sum(k0_@POP@) > 0) {
-        at_@POP@ = repEach(0:(NOFF_@POP@ - 1), k0_@POP@) * L + rdunif(sum(k0_@POP@), 0, L - 1);
-        eff_@POP@ = rmvnorm(sum(k0_@POP@), rep(0.0, NT), MUTCOV);
-        for (j_@POP@ in seqAlong(at_@POP@)) { x_@POP@ = at_@POP@[j_@POP@] * NT + 0:(NT - 1); c0_@POP@[x_@POP@] = c0_@POP@[x_@POP@] + drop(eff_@POP@[j_@POP@, ]); }
-    }
-    if (sum(k1_@POP@) > 0) {
-        at_@POP@ = repEach(0:(NOFF_@POP@ - 1), k1_@POP@) * L + rdunif(sum(k1_@POP@), 0, L - 1);
-        eff_@POP@ = rmvnorm(sum(k1_@POP@), rep(0.0, NT), MUTCOV);
-        for (j_@POP@ in seqAlong(at_@POP@)) { x_@POP@ = at_@POP@[j_@POP@] * NT + 0:(NT - 1); c1_@POP@[x_@POP@] = c1_@POP@[x_@POP@] + drop(eff_@POP@[j_@POP@, ]); }
-    }
-"""),
-    :swap => EidosCode(:swap, """
-    // swap: the offspring replace their parents   [Offspring → Zygotes]
-    kids_@POP@ = @POP@.addEmpty(count = NOFF_@POP@);
-    for (k_@POP@ in seqLen(NOFF_@POP@)) {
-        kids_@POP@[k_@POP@].setValue("a0", c0_@POP@[(k_@POP@ * L * NT):(k_@POP@ * L * NT + L * NT - 1)]);
-        kids_@POP@[k_@POP@].setValue("a1", c1_@POP@[(k_@POP@ * L * NT):(k_@POP@ * L * NT + L * NT - 1)]);
-    }
-    adults_@POP@.fitnessScaling = 0.0;
-"""))
+    :record => EidosCode(
+        :record, """
+            // record: the parent generation's statistics, every `sampleEvery` generations: QTSim's
+            // columns for trait 1, then the trait means, the G matrix (upper triangle, row by row)
+            // and the optimum   [Offspring → Offspring]
+            if (gen % sampleEvery == 0) {
+                zb_@POP@ = rowSums(pheno_@POP@) / na_@POP@;
+                gv_@POP@ = NULL;
+                for (r_@POP@ in 0:(NT - 1)) for (s_@POP@ in r_@POP@:(NT - 1)) gv_@POP@ = c(gv_@POP@, cov(drop(G_@POP@[r_@POP@, ]), drop(G_@POP@[s_@POP@, ])));
+                catn(gen + "\\t" + zb_@POP@[0] + "\\t" + gv_@POP@[0] + "\\t" + ns_@POP@ + "\\t" + @POP@.getValue("THETA")[0] + "\\t" + @POP@.getValue("OMEGA") + ((DEMES > 1) ? "\\t" + @POP@.id else "") + ((demography != "fixed") ? "\\t" + size(adults_@POP@) else "") + "\\t" + paste(zb_@POP@, sep = "\\t") + "\\t" + paste(gv_@POP@, sep = "\\t") + "\\t" + paste(@POP@.getValue("THETA"), sep = "\\t"));
+            }
+        """
+    ),
+    :rescale => EidosCode(
+        :rescale, """
+            // rescale: the scheduled change of the fitness width, from the next generation; Ω = OMEGA² S   [Offspring → Offspring]
+            if (gen == changeGen) @POP@.setValue("OMEGA", changeSD);
+        """
+    ),
+    :mutate => EidosCode(
+        :mutate, """
+            // mutate: Poisson(L·rate) mutations per offspring chromosome, each adding a draw from
+            // N(0, MUTCOV) to the NT effects of a random locus   [Offspring → Offspring]
+            k0_@POP@ = rpois(NOFF_@POP@, L * rate);
+            k1_@POP@ = rpois(NOFF_@POP@, L * rate);
+            if (sum(k0_@POP@) > 0) {
+                at_@POP@ = repEach(0:(NOFF_@POP@ - 1), k0_@POP@) * L + rdunif(sum(k0_@POP@), 0, L - 1);
+                eff_@POP@ = rmvnorm(sum(k0_@POP@), rep(0.0, NT), MUTCOV);
+                for (j_@POP@ in seqAlong(at_@POP@)) { x_@POP@ = at_@POP@[j_@POP@] * NT + 0:(NT - 1); c0_@POP@[x_@POP@] = c0_@POP@[x_@POP@] + drop(eff_@POP@[j_@POP@, ]); }
+            }
+            if (sum(k1_@POP@) > 0) {
+                at_@POP@ = repEach(0:(NOFF_@POP@ - 1), k1_@POP@) * L + rdunif(sum(k1_@POP@), 0, L - 1);
+                eff_@POP@ = rmvnorm(sum(k1_@POP@), rep(0.0, NT), MUTCOV);
+                for (j_@POP@ in seqAlong(at_@POP@)) { x_@POP@ = at_@POP@[j_@POP@] * NT + 0:(NT - 1); c1_@POP@[x_@POP@] = c1_@POP@[x_@POP@] + drop(eff_@POP@[j_@POP@, ]); }
+            }
+        """
+    ),
+    :swap => EidosCode(
+        :swap, """
+            // swap: the offspring replace their parents   [Offspring → Zygotes]
+            kids_@POP@ = @POP@.addEmpty(count = NOFF_@POP@);
+            for (k_@POP@ in seqLen(NOFF_@POP@)) {
+                kids_@POP@[k_@POP@].setValue("a0", c0_@POP@[(k_@POP@ * L * NT):(k_@POP@ * L * NT + L * NT - 1)]);
+                kids_@POP@[k_@POP@].setValue("a1", c1_@POP@[(k_@POP@ * L * NT):(k_@POP@ * L * NT + L * NT - 1)]);
+            }
+            adults_@POP@.fitnessScaling = 0.0;
+        """
+    )
+)
 
 "The fields of `Params` for several traits, which the demes of a SLiM model share."
 const TRAIT_FIELDS = (:NoTraits, :MutCorr, :SelCorr, :MutCov, :SelCov, :MoveDirection, :FluctDirection, :MoveNoiseCov, :MoveNoiseSD)
@@ -134,7 +148,7 @@ which `initialize()` derives MUTCOV = M/(2·L·rate).
 function eidos_trait_constants(p::Params)
     n = p.NoTraits
     Mshape = isempty(p.MutCov) ? ("MCORR" => rowwise(QTLSim.equicorrelation(n, p.MutCorr))) : ("MCOV" => rowwise(p.MutCov))
-    ("NT" => n, "SINV" => rowwise(inv(QTLSim.Symmetric(QTLSim.selection_shape(p)))), "UDIR" => QTLSim.move_direction(p), Mshape)
+    return ("NT" => n, "SINV" => rowwise(inv(QTLSim.Symmetric(QTLSim.selection_shape(p)))), "UDIR" => QTLSim.move_direction(p), Mshape)
 end
 
 "The Eidos that derives MUTCOV in `initialize()`."
@@ -143,8 +157,12 @@ eidos_mutcov(p::Params) = isempty(p.MutCov) ?
     "    defineConstant(\"MUTCOV\", matrix(MCOV, nrow = NT) / (2 * L * rate));               // M/(2·L·rate)\n"
 
 "The columns a model of several traits adds to the SLiM output's header, as Eidos: trait means, G's upper triangle, the optimum."
-trait_header(n) = " + \"" * join(vcat(["\\tz$r" for r in 1:n], ["\\tG$r$s" for r in 1:n for s in r:n],
-                                      ["\\ttheta$r" for r in 1:n])) * "\""
+trait_header(n) = " + \"" * join(
+    vcat(
+        ["\\tz$r" for r in 1:n], ["\\tG$r$s" for r in 1:n for s in r:n],
+        ["\\ttheta$r" for r in 1:n]
+    )
+) * "\""
 
 "The constants of `slim_script` whose values are vectors in every deme, not one value per deme."
 const VECTOR_CONSTANTS = ("MIG", "SINV", "UDIR", "MCORR", "MCOV", "FDIR", "NOISEL")
@@ -177,7 +195,7 @@ function eidos_with_params(m::TraitModel, s, c::EidosCode)
     # the derived constants, from the step's parameters: the inverse fitness shape, the
     # move's direction, and one mutation's covariance (before the constants m and rate are
     # replaced, so that a step's m and rate enter it)
-    subs1 = Dict{String,String}()
+    subs1 = Dict{String, String}()
     Ω === nothing || (subs1["SINV"] = eidos_literal(rowwise(inv(QTLSim.Symmetric(Ω)))))
     haskey(pr, :SelCorr) && (subs1["SINV"] = eidos_literal(rowwise(inv(QTLSim.Symmetric(QTLSim.equicorrelation(n, pr.SelCorr))))))
     haskey(pr, :MoveDirection) && (subs1["UDIR"] = eidos_literal(pr.MoveDirection ./ sqrt(sum(abs2, pr.MoveDirection))))
@@ -188,7 +206,7 @@ function eidos_with_params(m::TraitModel, s, c::EidosCode)
         subs1["MUTCOV"] = "(" * eidos_matrix(QTLSim.equicorrelation(n, pr.MutCorr)) * " * ((m / (2 * L * rate)) * VE))"
     end
     code = substitute_identifiers(code, subs1)
-    subs = Dict{String,String}(EIDOS_CONSTANT[k] => eidos_literal(v) for (k, v) in pairs(pr) if haskey(EIDOS_CONSTANT, k))
+    subs = Dict{String, String}(EIDOS_CONSTANT[k] => eidos_literal(v) for (k, v) in pairs(pr) if haskey(EIDOS_CONSTANT, k))
     θ === nothing || (subs["moveGen"] = "-1")
     code = substitute_identifiers(code, subs)
     # a step's m or rate alone rescales the deme's MUTCOV = M/(2·L·rate): M ∝ m unless the
@@ -200,7 +218,7 @@ function eidos_with_params(m::TraitModel, s, c::EidosCode)
             (f *= " * (exists(\"MCOV\") ? 1.0 else " * eidos_literal(pr.MutationScalar) * " / m)")
         code = substitute_identifiers(code, ["MUTCOV" => "(MUTCOV * ($f))"])
     end
-    EidosCode(Symbol(string(s)), code)
+    return EidosCode(Symbol(string(s)), code)
 end
 
 # The fluctuating moves with several traits (QTLSim `moveoptimum_fluct!`): the trend moveSD
@@ -229,7 +247,7 @@ function eidos_fluctuating_select(::TraitModel, code::AbstractString)
     occursin(EIDOS_TRAIT_FLUCTUATING_MOVE, code) && return EidosCode(:select, code)
     occursin(EIDOS_TRAIT_CONTINUOUS_MOVE, code) ||
         error("the Eidos image of select for several traits has changed; update EIDOS_TRAIT_CONTINUOUS_MOVE")
-    EidosCode(:select, replace(code, EIDOS_TRAIT_CONTINUOUS_MOVE => EIDOS_TRAIT_FLUCTUATING_MOVE * EIDOS_TRAIT_CONTINUOUS_MOVE))
+    return EidosCode(:select, replace(code, EIDOS_TRAIT_CONTINUOUS_MOVE => EIDOS_TRAIT_FLUCTUATING_MOVE * EIDOS_TRAIT_CONTINUOUS_MOVE))
 end
 
 "The constants of a fluctuating optimum of several traits: the cycle's direction FDIR, and NOISEL, a square root of MoveNoiseCov (row by row), when it is given."

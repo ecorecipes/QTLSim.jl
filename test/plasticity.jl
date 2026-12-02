@@ -4,14 +4,16 @@
 @testset "phenotypic plasticity: a reaction norm of fixed slope (kernel, moments, Eidos, theory)" begin
     L = lifecycle(); g = L.generation
     same(a, b; but = ()) = all(getfield(a, k) == getfield(b, k) for k in keys(a) if !(k in but))
-    base = Params(NoGenerations = 1500, PopSize = 500, Ploidy = 2, NoQTL = 20, MutationRatePerGamete = 0.01,
-                  MoveType = :continuous, MoveFitnessSDGen = 1000, MoveFitnessSD = 0.02, RecombPoissonMean = 3.0,
-                  InitFitnessSD = 1.0, PhenotypeVar = 1.0, Heritability = 0.5)
+    base = Params(
+        NoGenerations = 1500, PopSize = 500, Ploidy = 2, NoQTL = 20, MutationRatePerGamete = 0.01,
+        MoveType = :continuous, MoveFitnessSDGen = 1000, MoveFitnessSD = 0.02, RecombPoissonMean = 3.0,
+        InitFitnessSD = 1.0, PhenotypeVar = 1.0, Heritability = 0.5
+    )
     short = Params(base; NoGenerations = 150, MoveFitnessSDGen = 50, PopSize = 200)
 
     # --- off by default, and nothing changes without it
     @test Params().Plasticity == 0 && Params().OptimumSlope == 1 && Params().CueLag == 0 &&
-          Params().PlasticityCostSD == Inf && !Params().ReactionNorm
+        Params().PlasticityCostSD == Inf && !Params().ReactionNorm
     @test !QTLSim.isplastic(Params()) && plasticity_ratio(Params()) == 0 && plasticity_cost(Params()) == 1
     # a slope with the optimum at the origin throughout adds exactly zero: the plastic path is
     # the default path, bit for bit (the default path itself is checked against the dense
@@ -20,12 +22,14 @@
     @test same(simulate(still; seed = 5), simulate(Params(still; Plasticity = 0.7, CueLag = 2); seed = 5))
     # the cost alone thins the survivors
     @test mean(simulate(Params(still; Plasticity = 1.0, PlasticityCostSD = 1.0); seed = 5).mean_fitness) <
-          0.7 * mean(simulate(still; seed = 5).mean_fitness)
+        0.7 * mean(simulate(still; seed = 5).mean_fitness)
     # no allocation per generation with plasticity, as without
     alloc(w, rng) = @allocated generation!(w, rng)
     for q in (short, Params(short; Plasticity = 0.5, CueLag = 3, PlasticityCostSD = 2.0))
         w = World(q); rng = MersenneTwister(1); init_env!(w, rng)
-        for _ in 1:80; generation!(w, rng); end
+        for _ in 1:80
+            generation!(w, rng)
+        end
         alloc(w, rng)
         @test alloc(w, rng) == 0
     end
@@ -98,17 +102,17 @@
     c = [1.0; [-β * (1 - β)^(j - 1) for j in 1:2000]]
     Γ(h) = σ^2 * sum(c[i] * sum(c[j] * ρ^abs(i - j + h) for j in eachindex(c)) for i in eachindex(c))
     for h in (0, 1, 3)
-        @test red_noise_lag_autocov(σ, ρ, h; VG, Vs) ≈ Γ(h) rtol = 1e-8
+        @test red_noise_lag_autocov(σ, ρ, h; VG, Vs) ≈ Γ(h) rtol = 1.0e-8
     end
-    @test red_noise_lag_autocov(σ, 1 - β, 3; VG, Vs) ≈ red_noise_lag_autocov(σ, 1 - β + 1e-9, 3; VG, Vs) rtol = 1e-6
+    @test red_noise_lag_autocov(σ, 1 - β, 3; VG, Vs) ≈ red_noise_lag_autocov(σ, 1 - β + 1.0e-9, 3; VG, Vs) rtol = 1.0e-6
     @test red_noise_lag_var(σ, ρ; VG, Vs, b = 0.5, B = 2.0) ≈ 0.75^2 * red_noise_lag_var(σ, ρ; VG, Vs)
-    @test red_noise_lag_var(σ, ρ; VG, Vs, b = 0.5, B = 2.0, τ = 3) ≈ (1 + 0.25^2) * Γ(0) - 2 * 0.25 * Γ(3) rtol = 1e-8
+    @test red_noise_lag_var(σ, ρ; VG, Vs, b = 0.5, B = 2.0, τ = 3) ≈ (1 + 0.25^2) * Γ(0) - 2 * 0.25 * Γ(3) rtol = 1.0e-8
     # an old cue of white noise makes plasticity add noise
     @test red_noise_lag_var(σ, 0.0; VG, Vs, b = 0.5, τ = 5) > red_noise_lag_var(σ, 0.0; VG, Vs)
     @test expected_lag2(Params(pe; Plasticity = 0.5); VG) ≈
-          0.25 * expected_lag2(pe; VG)                                       # a perfect cue: (1 − φ)² throughout
+        0.25 * expected_lag2(pe; VG)                                       # a perfect cue: (1 − φ)² throughout
     @test lag_load(Params(base; Plasticity = 0.5, PlasticityCostSD = 1.0); VG) ≈
-          lag_load(Params(base; Plasticity = 0.5); VG) + 0.125
+        lag_load(Params(base; Plasticity = 0.5); VG) + 0.125
 
     # --- the sustainable rate is the moments recursion's threshold (density regulation)
     bh = Params(base; Demography = :beverton_holt, GrowthRate = 2.0, PopSize = 1000, NoGenerations = 3000, MoveFitnessSDGen = 10)
@@ -131,7 +135,7 @@
     # V_G does not fall under the move as the kernel's does: 36% without plasticity, 4-11% with
     # it, where the lag is smaller); mean fitness within 3%
     w = 1401:1500
-    lags = Dict{Any,Float64}()
+    lags = Dict{Any, Float64}()
     for (b, B, τ, cost) in ((0.0, 1.0, 0, Inf), (0.5, 1.0, 0, Inf), (1.0, 2.0, 4, Inf), (0.5, 1.0, 0, 1.0))
         q = Params(base; Plasticity = b, OptimumSlope = B, CueLag = τ, PlasticityCostSD = cost)
         rs = [simulate(q; seed) for seed in 1:8]
@@ -156,11 +160,15 @@
     over = (Plasticity = 0.8, OptimumSlope = 2.0, CueLag = 2, PlasticityCostSD = 1.5)
     @test all(k -> k in step_schema(OneTraitModel())[:select], keys(over))
     @test !(:Plasticity in step_schema(OneTraitModel())[:develop]) && !(:Plasticity in step_schema(TraitModel(2))[:select])
-    @test same(run!(World(Params(short; over...)), MersenneTwister(3)),
-               run_composed(World(short), MersenneTwister(3); cycle = withparams(g; over...)))
+    @test same(
+        run!(World(Params(short; over...)), MersenneTwister(3)),
+        run_composed(World(short), MersenneTwister(3); cycle = withparams(g; over...))
+    )
     @test same(run_moments(Params(short; over...)), run_moments(short; cycle = withparams(g; over...)))
-    @test same(run!(World(Params(short; over...)), MersenneTwister(3)),
-               run_composed(World(Params(short; over...)), MersenneTwister(3)))
+    @test same(
+        run!(World(Params(short; over...)), MersenneTwister(3)),
+        run_composed(World(Params(short; over...)), MersenneTwister(3))
+    )
     @test_throws ArgumentError withparams(L.develop; Plasticity = 0.5)
     @test_throws ArgumentError withparams(g, TraitModel(2); Plasticity = 0.5)
     # two demes, one plastic: each deme keeps its own cue
@@ -177,7 +185,7 @@
     @test !occursin("plasticity", plain) && !occursin("CUES", plain)
     sp = slim_script(g, Params(short; over...))
     @test occursin("defineConstant(\"plasticity\", 0.8)", sp) && occursin("defineConstant(\"cueLag\", 2)", sp) &&
-          occursin("defineConstant(\"optSlope\", 2.0)", sp) && occursin("defineConstant(\"plastCostSD\", 1.5)", sp)
+        occursin("defineConstant(\"optSlope\", 2.0)", sp) && occursin("defineConstant(\"plastCostSD\", 1.5)", sp)
     @test occursin("pheno_p1 = pheno_p1 + (plasticity / optSlope) * cues_p1[cueLag];", sp) && occursin("p1.setValue(\"CUES\", cues_p1);", sp)
     @test occursin("defineConstant(\"plastCostSD\", INF)", slim_script(g, Params(short; Plasticity = 0.5)))
     # the rest of the model is the plain one's
@@ -195,9 +203,11 @@ end
 @testset "phenotypic plasticity: a heritable reaction norm (ReactionNormModel)" begin
     L = lifecycle(); g = L.generation
     same(a, b; but = ()) = all(getfield(a, k) == getfield(b, k) for k in keys(a) if !(k in but))
-    base = Params(NoGenerations = 1500, PopSize = 500, Ploidy = 2, NoQTL = 20, MutationRatePerGamete = 0.01,
-                  MoveType = :continuous, MoveFitnessSDGen = 1000, MoveFitnessSD = 0.02, RecombPoissonMean = 3.0,
-                  InitFitnessSD = 1.0, PhenotypeVar = 1.0, Heritability = 0.5)
+    base = Params(
+        NoGenerations = 1500, PopSize = 500, Ploidy = 2, NoQTL = 20, MutationRatePerGamete = 0.01,
+        MoveType = :continuous, MoveFitnessSDGen = 1000, MoveFitnessSD = 0.02, RecombPoissonMean = 3.0,
+        InitFitnessSD = 1.0, PhenotypeVar = 1.0, Heritability = 0.5
+    )
     Vm = muteVar(base)
     rn = Params(base; NoTraits = 2, ReactionNorm = true, Plasticity = 0.2, MutCov = [Vm 0.0; 0.0 Vm / 4], PlasticityCostSD = 3.0)
     @test model_of(rn) == ReactionNormModel() && QTLSim.ntraits(ReactionNormModel()) == 2 && QTLSim.isplastic(rn)
@@ -226,8 +236,10 @@ end
     a = run!(World(short), MersenneTwister(2))
     @test same(a, run_composed(World(short), MersenneTwister(2)))
     @test same(a, run_composed(World(Params(short; CueLag = 0)), MersenneTwister(2); cycle = withparams(g, short; CueLag = 1)))
-    @test same(run!(World(Params(short; MutCov = [Vm 0.0; 0.0 Vm])), MersenneTwister(2)),
-               run_composed(World(short), MersenneTwister(2); cycle = withparams(g, short; MutCov = [Vm 0.0; 0.0 Vm])))
+    @test same(
+        run!(World(Params(short; MutCov = [Vm 0.0; 0.0 Vm])), MersenneTwister(2)),
+        run_composed(World(short), MersenneTwister(2); cycle = withparams(g, short; MutCov = [Vm 0.0; 0.0 Vm]))
+    )
     @test length(a.trait_mean[1]) == 2 && size(a.gmatrix[1]) == (2, 2)
     @test a.pheno_mean ≈ first.(a.trait_mean) && a.theta .- a.pheno_mean ≈ first.(a.trait_lag)
     alloc(w, rng) = @allocated generation!(w, rng)
@@ -250,7 +262,7 @@ end
     r1 = reaction_norm_response([0.2 0.0; 0.0 0.0], 0.7; ω = 1.0, VE = 0.5, θ = 1.3, abar = 0.4, bbar = 0.6)
     @test r1.Δ ≈ [0.2 * (1.3 - 0.82) / 1.7, 0.0]
     @test reaction_norm_lag([0.2 0.0; 0.0 0.0], 0.7; k = 0.02, B = 2.0, bbar = 0.6, ω = 1.0, VE = 0.5) ≈
-          steady_lag(0.02; VG = 0.2, Vs = 1.5, b = 0.6, B = 2.0)
+        steady_lag(0.02; VG = 0.2, Vs = 1.5, b = 0.6, B = 2.0)
     # with a cost: Monte Carlo of the selected parents' genotypes
     rc = reaction_norm_response(G, 0.7; ω = 1.0, VE = 0.5, θ = 1.3, abar = 0.4, bbar = 0.6, ωb = 0.8)
     rng = MersenneTwister(7)
@@ -273,10 +285,10 @@ end
     q = Params(rn; PlasticityCostSD = Inf)
     rs = [simulate(q; seed) for seed in 1:8]
     m = run_moments(q; erosion = true)
-    @test m.trait_mean[1000] ≈ [0.0, 0.2] atol = 1e-12                     # nothing moves the means before the move
+    @test m.trait_mean[1000] ≈ [0.0, 0.2] atol = 1.0e-12                     # nothing moves the means before the move
     for t in (1200, 1500)
         @test mean(r.trait_mean[t][2] - r.trait_mean[1000][2] for r in rs) ≈ m.trait_mean[t][2] - 0.2 atol = 0.1
-        @test mean(mean(x[1] for x in r.trait_lag[t-49:t]) for r in rs) ≈ mean(x[1] for x in m.trait_lag[t-49:t]) atol = 0.1
+        @test mean(mean(x[1] for x in r.trait_lag[(t - 49):t]) for r in rs) ≈ mean(x[1] for x in m.trait_lag[(t - 49):t]) atol = 0.1
     end
     @test m.trait_mean[1500][2] > 0.7                                      # plasticity has evolved
     @test m.gmatrix[1500][2, 2] < 0.5 * m.gmatrix[1000][2, 2]
@@ -284,8 +296,10 @@ end
     @test mean(r.gmatrix[1000][1, 1] for r in rs) ≈ m.gmatrix[1000][1, 1] rtol = 0.25
     # the quasi-steady lag of the moments, at their own G, slope and environment
     t = 1300
-    @test m.trait_lag[t][1] ≈ reaction_norm_lag(m.gmatrix[t] .* (499 / 500), m.theta[t]; k = 0.02, bbar = m.trait_mean[t][2],
-                                                ω = 1.0, VE = 0.5) rtol = 0.15
+    @test m.trait_lag[t][1] ≈ reaction_norm_lag(
+        m.gmatrix[t] .* (499 / 500), m.theta[t]; k = 0.02, bbar = m.trait_mean[t][2],
+        ω = 1.0, VE = 0.5
+    ) rtol = 0.15
     # a cost holds the slope below B
     mc = run_moments(rn; erosion = true)
     @test 0.2 < mc.trait_mean[1500][2] < m.trait_mean[1500][2]

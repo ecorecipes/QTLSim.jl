@@ -110,68 +110,82 @@ const LOCI = (:rare_alleles, :rare_local, :multilocus)
 
 # --- one trait ----------------------------------------------------------------------
 const GENS1 = SMOKE ? 1500 : 6000
-const CENSUS1 = collect((SMOKE ? 500 : 3000):10:GENS1-10)
-const base1 = Params(Ploidy = 2, NoQTL = 50, PhenotypeVar = 2.0, Heritability = 0.5, MutationScalar = 1e-3,
-                     MutationRatePerGamete = 2e-4, PopSize = 100, NoGenerations = GENS1, Sample = 10, InitFitnessSD = 5.0)
+const CENSUS1 = collect((SMOKE ? 500 : 3000):10:(GENS1 - 10))
+const base1 = Params(
+    Ploidy = 2, NoQTL = 50, PhenotypeVar = 2.0, Heritability = 0.5, MutationScalar = 1.0e-3,
+    MutationRatePerGamete = 2.0e-4, PopSize = 100, NoGenerations = GENS1, Sample = 10, InitFitnessSD = 5.0
+)
 const LOCAL = [2.0, 1.0, -1.0, -2.0]
 cycle1(p, θs) = foldl(⊗, [withparams(LC.generation, p; θ = t) for t in θs]) ⋅ LC.migrate(length(θs))
 
-const CELLS1 = [(tag = "$(r)$(i)", μ, m, θs, hoc = r == "B")
-                for (r, μ) in (("B", 2e-4), ("G", 0.02))
-                for (i, (m, θs)) in enumerate(((0.001, LOCAL), (0.01, LOCAL), (0.1, LOCAL), (0.01, zeros(4))))]
+const CELLS1 = [
+    (tag = "$(r)$(i)", μ, m, θs, hoc = r == "B")
+        for (r, μ) in (("B", 2.0e-4), ("G", 0.02))
+        for (i, (m, θs)) in enumerate(((0.001, LOCAL), (0.01, LOCAL), (0.1, LOCAL), (0.01, zeros(4))))
+]
 
 function kernel1(p, θs, m, seed)
     k = length(θs)
     st = p ⊗ demes(k)
     idx = IdDict(w => i for (i, w) in enumerate(st.demes))
     vg = zeros(k, length(CENSUS1))
-    rec = operator(:record, function (w, rng)
-        j = searchsortedfirst(CENSUS1, w.gen)
-        if j <= length(CENSUS1) && CENSUS1[j] == w.gen
-            vg[idx[w], j] = var(view(w.genotype, 1:w.N))
+    rec = operator(
+        :record, function (w, rng)
+            j = searchsortedfirst(CENSUS1, w.gen)
+            if j <= length(CENSUS1) && CENSUS1[j] == w.gen
+                vg[idx[w], j] = var(view(w.genotype, 1:w.N))
+            end
+            return w
         end
-        w
-    end)
-    o = run_composed(st, Xoshiro(seed); cycle = cycle1(p, θs), record = false, images = Dict(:record => rec),
-                     migration_rate = m)
+    )
+    o = run_composed(
+        st, Xoshiro(seed); cycle = cycle1(p, θs), record = false, images = Dict(:record => rec),
+        migration_rate = m
+    )
     any(o.extinct_gen .>= 0) && error("a deme died (seed $seed)")
-    mean(vg)
+    return mean(vg)
 end
 
 function moments1(p, θs, m, loci; census = CENSUS1)
     mo = run_moments(p; cycle = cycle1(p, θs), migration_rate = m, between = true, loci)
-    mean(mo.metapop.within[findall(in(census), mo.metapop.gen)])
+    return mean(mo.metapop.within[findall(in(census), mo.metapop.gen)])
 end
 
 # --- two traits ---------------------------------------------------------------------
 const GENS2 = SMOKE ? 1000 : 4000
-const CENSUS2 = collect((SMOKE ? 500 : 2000):10:GENS2-10)
+const CENSUS2 = collect((SMOKE ? 500 : 2000):10:(GENS2 - 10))
 const PHI = [0.0, 60.0, 120.0, 180.0]
-const base2 = Params(Ploidy = 2, NoQTL = 50, PhenotypeVar = 2.0, Heritability = 0.5, MutationScalar = 1e-3,
-                     MutationRatePerGamete = 0.02, PopSize = 100, NoGenerations = GENS2, Sample = 10, InitFitnessSD = 5.0,
-                     NoTraits = 2, MutCorr = 0.3, SelCorr = 0.2)
+const base2 = Params(
+    Ploidy = 2, NoQTL = 50, PhenotypeVar = 2.0, Heritability = 0.5, MutationScalar = 1.0e-3,
+    MutationRatePerGamete = 0.02, PopSize = 100, NoGenerations = GENS2, Sample = 10, InitFitnessSD = 5.0,
+    NoTraits = 2, MutCorr = 0.3, SelCorr = 0.2
+)
 cycle2(p) = foldl(⊗, [withparams(LC.generation, p; θ = 2.0 .* [cosd(φ), sind(φ)]) for φ in PHI]) ⋅ LC.migrate(4)
 
 function kernel2(p, seed)
     st = p ⊗ demes(4)
     idx = IdDict(w => i for (i, w) in enumerate(st.demes))
     gw = [zeros(2, 2) for _ in 1:4, _ in CENSUS2]
-    rec = operator(:record, function (w, rng)
-        j = searchsortedfirst(CENSUS2, w.gen)
-        if j <= length(CENSUS2) && CENSUS2[j] == w.gen
-            gw[idx[w], j] = cov(traitvalues(w; what = :genotype); dims = 2)
+    rec = operator(
+        :record, function (w, rng)
+            j = searchsortedfirst(CENSUS2, w.gen)
+            if j <= length(CENSUS2) && CENSUS2[j] == w.gen
+                gw[idx[w], j] = cov(traitvalues(w; what = :genotype); dims = 2)
+            end
+            return w
         end
-        w
-    end)
-    o = run_composed(st, Xoshiro(seed); cycle = cycle2(p), record = false, images = Dict(:record => rec),
-                     migration_rate = 0.01)
+    )
+    o = run_composed(
+        st, Xoshiro(seed); cycle = cycle2(p), record = false, images = Dict(:record => rec),
+        migration_rate = 0.01
+    )
     any(o.extinct_gen .>= 0) && error("a deme died (seed $seed)")
-    mean(gw)
+    return mean(gw)
 end
 
 function moments2(p, loci)
     mo = run_moments(p; cycle = cycle2(p), migration_rate = 0.01, between = true, loci)
-    mean(mo.metapop.within[findall(in(CENSUS2), mo.metapop.gen)])
+    return mean(mo.metapop.within[findall(in(CENSUS2), mo.metapop.gen)])
 end
 
 # --- identity cells -------------------------------------------------------------------
@@ -184,32 +198,46 @@ function identity_cells()
         a, b = f(:rare_alleles), f(:rare_local)
         eq = a == b
         eq || (ok = false; fail!("I $tag"))
-        say(@sprintf("  %-46s %s", tag, eq ? "identical" : "DIFFERENT"))
+        return say(@sprintf("  %-46s %s", tag, eq ? "identical" : "DIFFERENT"))
     end
-    for μ in (2e-4, 0.02)
+    for μ in (2.0e-4, 0.02)
         q1, q2 = Params(p1; MutationRatePerGamete = μ), Params(p2; MutationRatePerGamete = μ)
         same("one deme, one trait, μ=$μ, erosion", l -> run_moments(q1; erosion = true, loci = l).geno_var)
         same("one deme, one trait, μ=$μ, between", l -> run_moments(q1; between = true, loci = l).metapop.within)
         same("one deme, two traits, μ=$μ, erosion", l -> run_moments(q2; erosion = true, loci = l).gmatrix)
         same("one deme, two traits, μ=$μ, between", l -> run_moments(q2; between = true, loci = l).metapop.within)
-        same("4 demes, local optima, no migration, μ=$μ", l -> run_moments(q1; cycle = cycle1(q1, LOCAL), migration_rate = 0.0,
-                                                                            between = true, loci = l).metapop.within)
-        same("4 demes, common optimum, m=0.01, μ=$μ", l -> run_moments(q1; cycle = cycle1(q1, zeros(4)), migration_rate = 0.01,
-                                                                        between = true, loci = l).metapop.within)
-        same("4 demes, two traits, no migration, μ=$μ", l -> run_moments(q2; cycle = cycle2(q2), migration_rate = 0.0,
-                                                                          between = true, loci = l).metapop.within)
+        same(
+            "4 demes, local optima, no migration, μ=$μ", l -> run_moments(
+                q1; cycle = cycle1(q1, LOCAL), migration_rate = 0.0,
+                between = true, loci = l
+            ).metapop.within
+        )
+        same(
+            "4 demes, common optimum, m=0.01, μ=$μ", l -> run_moments(
+                q1; cycle = cycle1(q1, zeros(4)), migration_rate = 0.01,
+                between = true, loci = l
+            ).metapop.within
+        )
+        same(
+            "4 demes, two traits, no migration, μ=$μ", l -> run_moments(
+                q2; cycle = cycle2(q2), migration_rate = 0.0,
+                between = true, loci = l
+            ).metapop.within
+        )
     end
-    ok
+    return ok
 end
 
 function main()
     say("QTLSim validate/local_adaptation.jl")
-    say("threads ", Threads.nthreads(), ", replicates per one-trait cell ", NREP, ", two-trait ", NREP2,
-        ", SEED_OFFSET ", SEED_OFFSET, SMOKE ? " (SMOKE)" : "")
+    say(
+        "threads ", Threads.nthreads(), ", replicates per one-trait cell ", NREP, ", two-trait ", NREP2,
+        ", SEED_OFFSET ", SEED_OFFSET, SMOKE ? " (SMOKE)" : ""
+    )
     t0 = time()
     identity_cells()
-    summary = Tuple{String,Float64,Float64,Float64}[]
-    verdict = Dict{String,Bool}()        # per cell: :rare_local passes A, R1 (and R2)
+    summary = Tuple{String, Float64, Float64, Float64}[]
+    verdict = Dict{String, Bool}()        # per cell: :rare_local passes A, R1 (and R2)
 
     # --- B and G: one trait ---------------------------------------------------------------
     say("\nB, G: one trait, k = 4 demes of N = 100, 50 loci, island migration m; census $(first(CENSUS1))–$(last(CENSUS1))")
@@ -235,16 +263,24 @@ function main()
         bA && push!(baseline, c.tag)
         verdict[c.tag] = !(fA || f1 || f2)
         say(@sprintf("\n  %s μ=%g m=%g optima %s", c.tag, c.μ, c.m, c.θs == LOCAL ? "(2, 1, −1, −2)" : "all 0"))
-        say(@sprintf("    kernel V_W %.4g ± %.2g   RA %.4g (%+.1f%%)   RL %.4g (%+.1f%%)   ML %.4g (%+.1f%%)",
-                     K, se, RA, 100(RA - K) / K, RL, 100(RL - K) / K, ML, 100(ML - K) / K))
-        say(@sprintf("    RL: A %s, R1 %s%s;   baseline RA %s", fA ? "FAIL" : "ok", f1 ? "FAIL" : "ok",
-                     c.hoc ? ", R2 " * (f2 ? "FAIL" : "ok") : "", bA ? "FAILS" : "ok"))
+        say(
+            @sprintf(
+                "    kernel V_W %.4g ± %.2g   RA %.4g (%+.1f%%)   RL %.4g (%+.1f%%)   ML %.4g (%+.1f%%)",
+                K, se, RA, 100(RA - K) / K, RL, 100(RL - K) / K, ML, 100(ML - K) / K
+            )
+        )
+        say(
+            @sprintf(
+                "    RL: A %s, R1 %s%s;   baseline RA %s", fA ? "FAIL" : "ok", f1 ? "FAIL" : "ok",
+                c.hoc ? ", R2 " * (f2 ? "FAIL" : "ok") : "", bA ? "FAILS" : "ok"
+            )
+        )
         push!(summary, (c.tag, eRA, eRL, eML))
     end
 
     # --- D1, D2: two traits ---------------------------------------------------------------
     say("\nD: two traits, k = 4 demes of N = 100, 50 loci, local optima, island migration 0.01; census $(first(CENSUS2))–$(last(CENSUS2))")
-    for (tag, μ) in (("D1", 2e-4), ("D2", 0.02))
+    for (tag, μ) in (("D1", 2.0e-4), ("D2", 0.02))
         p = Params(base2; MutationRatePerGamete = μ)
         Ks = Vector{Matrix{Float64}}(undef, NREP2)
         Threads.@threads :greedy for r in 1:NREP2
@@ -260,9 +296,13 @@ function main()
             f && (okA = false; fail!("A $tag G$a$b"))
             cifail(K[a, b], SE[a, b], RA[a, b], sqrt(RA[a, a] * RA[b, b]), 0.15) && (bA = true)
             sc(G) = sqrt(G[a, a] * G[b, b])
-            say(@sprintf("    G%d%d  kernel %.4g ± %.2g   RA %.4g (%+.1f%%)   RL %.4g (%+.1f%%)   ML %.4g (%+.1f%%)  RL %s",
-                         a, b, K[a, b], SE[a, b], RA[a, b], 100(RA[a, b] - K[a, b]) / sc(RA), RL[a, b],
-                         100(RL[a, b] - K[a, b]) / sc(RL), ML[a, b], 100(ML[a, b] - K[a, b]) / sc(ML), f ? "FAIL" : "ok"))
+            say(
+                @sprintf(
+                    "    G%d%d  kernel %.4g ± %.2g   RA %.4g (%+.1f%%)   RL %.4g (%+.1f%%)   ML %.4g (%+.1f%%)  RL %s",
+                    a, b, K[a, b], SE[a, b], RA[a, b], 100(RA[a, b] - K[a, b]) / sc(RA), RL[a, b],
+                    100(RL[a, b] - K[a, b]) / sc(RL), ML[a, b], 100(ML[a, b] - K[a, b]) / sc(ML), f ? "FAIL" : "ok"
+                )
+            )
         end
         eRA, eRL, eML = norm(K - RA) / norm(K), norm(K - RL) / norm(K), norm(K - ML) / norm(K)
         f1 = eRL > eML + 0.03
@@ -270,8 +310,12 @@ function main()
         f1 && fail!("R1 $tag"); f2 && fail!("R2 $tag")
         (bA || eRA > eML + 0.03) && (bA = true; push!(baseline, tag))
         verdict[tag] = okA && !(f1 || f2)
-        say(@sprintf("    e_RA = %.3f, e_RL = %.3f, e_ML = %.3f   R1 %s%s;   baseline RA %s", eRA, eRL, eML,
-                     f1 ? "FAIL" : "ok", tag == "D1" ? ", R2 " * (f2 ? "FAIL" : "ok") : "", bA ? "FAILS" : "ok"))
+        say(
+            @sprintf(
+                "    e_RA = %.3f, e_RL = %.3f, e_ML = %.3f   R1 %s%s;   baseline RA %s", eRA, eRL, eML,
+                f1 ? "FAIL" : "ok", tag == "D1" ? ", R2 " * (f2 ? "FAIL" : "ok") : "", bA ? "FAILS" : "ok"
+            )
+        )
         push!(summary, (tag, eRA, eRL, eML))
     end
 
@@ -285,13 +329,15 @@ function main()
     one = all(verdict[c.tag] for c in CELLS1)
     two = verdict["D1"] && verdict["D2"]
     localfail = [c.tag for c in CELLS1 if c.tag in baseline && c.θs == LOCAL && !verdict[c.tag]]
-    say("decision rule, one trait: ", one ? ":auto → :rare_local for metapopulations" :
-        isempty(localfail) ? "no change" : ":auto → :multilocus for metapopulations with differing optima (baseline fails, not fixed: " *
-        join(localfail, ", ") * ")")
+    say(
+        "decision rule, one trait: ", one ? ":auto → :rare_local for metapopulations" :
+            isempty(localfail) ? "no change" : ":auto → :multilocus for metapopulations with differing optima (baseline fails, not fixed: " *
+            join(localfail, ", ") * ")"
+    )
     say("decision rule, several traits: ", two ? ":auto → :rare_local" : "no change (:multilocus)")
     say(isempty(failures) ? "PASS: every pre-specified criterion holds" : "FAIL: " * join(failures, "; "))
     write(LOG, String(take!(out)))
-    isempty(failures) || exit(1)
+    return isempty(failures) || exit(1)
 end
 
 main()

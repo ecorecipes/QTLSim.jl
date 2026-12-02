@@ -6,7 +6,7 @@
 const FILES = ["check_closures.jl", "check_spectrum.jl", "check_traits.jl", "check_fst.jl", "check_demography.jl", "check_plasticity.jl", "check_init.jl", "check_critical.jl", "check_linked_decay.jl", "check_linked_source.jl", "check_linked_ld.jl", "check_linked_dir.jl", "check_blocks.jl", "check_xu_shen.jl", "check_effective_size.jl"]
 
 t0 = time()
-nfail = Dict{String,Int}()
+nfail = Dict{String, Int}()
 for f in FILES
     m = Core.eval(Main, :(module $(Symbol(splitext(f)[1])) end))
     Base.include(m, joinpath(@__DIR__, f))

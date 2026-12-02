@@ -14,13 +14,17 @@ end
 
 @testset "the kernel lowering is a functor and drives run_composed" begin
     L = lifecycle()
-    p = Params(PopSize=200, NoQTL=5, Ploidy=2, NoGenerations=60, RecombPoissonMean=2.0,
-               PhenotypeVar=0.02, Heritability=0.5, MutationScalar=0.002, MutationRatePerGamete=0.01,
-               MoveFitnessSDGen=20, MoveFitnessSD=0.5, ChangeFitnessGen=30, ChangeFitnessSD=0.5)
+    p = Params(
+        PopSize = 200, NoQTL = 5, Ploidy = 2, NoGenerations = 60, RecombPoissonMean = 2.0,
+        PhenotypeVar = 0.02, Heritability = 0.5, MutationScalar = 0.002, MutationRatePerGamete = 0.01,
+        MoveFitnessSDGen = 20, MoveFitnessSD = 0.5, ChangeFitnessGen = 30, ChangeFitnessSD = 0.5
+    )
     # image of a composite = composite of the images, on the same state and random numbers
     f, g = L.develop ⋅ L.select, L.reproduce ⋅ L.record ⋅ L.rescale ⋅ L.mutate ⋅ L.swap
     w1 = World(p); w2 = World(p)
-    for w in (w1, w2), i in 1:p.PopSize; w.env[i] = 0.1 * i / p.PopSize; end
+    for w in (w1, w2), i in 1:p.PopSize
+        w.env[i] = 0.1 * i / p.PopSize
+    end
     lower(f ⋅ g, :kernel)(w1, MersenneTwister(4))
     r = MersenneTwister(4); lower(f, :kernel)(w2, r); lower(g, :kernel)(w2, r)
     @test genomes(w1) == genomes(w2) && w1.env == w2.env && w1.θ == w2.θ && w1.gen == w2.gen == 1
@@ -28,8 +32,10 @@ end
     a = run!(World(p), MersenneTwister(8)); b = run_composed(World(p), MersenneTwister(8))
     @test all(getfield(a, k) == getfield(b, k) for k in keys(a))
     @test b.omega[end] == 0.5
-    pe = Params(PopSize=200, NoQTL=1, Ploidy=2, NoGenerations=500, PhenotypeVar=0.02, Heritability=0.5,
-                MutationScalar=0.001, InitFitnessSD=1e-4, MoveFitnessSDGen=0, MoveFitnessSD=5.0)
+    pe = Params(
+        PopSize = 200, NoQTL = 1, Ploidy = 2, NoGenerations = 500, PhenotypeVar = 0.02, Heritability = 0.5,
+        MutationScalar = 0.001, InitFitnessSD = 1.0e-4, MoveFitnessSDGen = 0, MoveFitnessSD = 5.0
+    )
     a = run!(World(pe), MersenneTwister(1)); b = run_composed(World(pe), MersenneTwister(1))
     @test a.extinct && b.extinct && a.extinct_gen == b.extinct_gen && a.gen == b.gen
     @test_throws ArgumentError run_composed(World(p), MersenneTwister(1); cycle = L.develop)
@@ -41,7 +47,7 @@ end
     code(f) = lower(f, :eidos).code
     @test code(L.generation) == join(code(getfield(L, s)) for s in steps)
     @test code(L.develop ⋅ L.select) == code(L.develop) * code(L.select)
-    p = Params(PopSize=500, NoQTL=1, Ploidy=2, NoGenerations=123, PhenotypeVar=0.03, MoveType=:continuous)
+    p = Params(PopSize = 500, NoQTL = 1, Ploidy = 2, NoGenerations = 123, PhenotypeVar = 0.03, MoveType = :continuous)
     s = slim_script(L.generation, p)
     @test occursin("initializeSLiMModelType(\"nonWF\")", s) && occursin("reproduction() {", s)
     @test occursin("defineConstant(\"N\", 500)", s) && occursin("defineConstant(\"NGEN\", 123)", s)
@@ -74,8 +80,10 @@ end
     @test dom(cycle) == codom(cycle)
     @test_throws ArgumentError lower(cycle, :kernel)
     kick = (w, rng) -> (w.θ = 0.05 * randn(rng); w)
-    p = Params(PopSize=200, NoQTL=1, Ploidy=2, NoGenerations=40, PhenotypeVar=0.02,
-               Heritability=0.5, MutationScalar=0.001)
+    p = Params(
+        PopSize = 200, NoQTL = 1, Ploidy = 2, NoGenerations = 40, PhenotypeVar = 0.02,
+        Heritability = 0.5, MutationScalar = 0.001
+    )
     o = run_composed(World(p), MersenneTwister(2); cycle, images = Dict(:fluctuate => kick))
     @test length(o.gen) == 40 && length(unique(o.theta)) == 40
     s = slim_script(cycle, p; images = Dict(:fluctuate => "    @POP@.setValue(\"THETA\", rnorm(1, 0.0, 0.05));\n"))
@@ -88,8 +96,10 @@ end
     meta = g ⊗ g ⊗ g ⋅ L.migrate(3)
     @test dom(meta) == codom(meta) == Z ⊗ Z ⊗ Z
     @test_throws ArgumentError L.migrate(1)
-    p = Params(PopSize=100, NoQTL=1, Ploidy=2, NoGenerations=30, PhenotypeVar=0.02, Heritability=0.5,
-               MutationScalar=0.02, MutationRatePerGamete=0.5, InitFitnessSD=0.3)
+    p = Params(
+        PopSize = 100, NoQTL = 1, Ploidy = 2, NoGenerations = 30, PhenotypeVar = 0.02, Heritability = 0.5,
+        MutationScalar = 0.02, MutationRatePerGamete = 0.5, InitFitnessSD = 0.3
+    )
     init!(s, rng) = foreach(w -> (w.env .= QTLSim.envsd(p) .* randn(rng, p.PopSize)), s.demes)
     # the image of g ⊗ g ⊗ g acts deme by deme, as the generation operator does on a metapopulation
     s1 = p ⊗ demes(3); init!(s1, MersenneTwister(1)); s2 = deepcopy(s1)
@@ -113,9 +123,11 @@ end
 
 @testset "metapopulations in which a deme dies, and error paths" begin
     L = lifecycle(); g = L.generation; Z = dom(g)
-    p = Params(PopSize=100, NoQTL=1, Ploidy=2, NoGenerations=40, PhenotypeVar=0.02, Heritability=0.5,
-               MutationScalar=0.02, MutationRatePerGamete=0.5, InitFitnessSD=0.3)
-    doomed = Params(p; InitFitnessSD=1e-3, MoveFitnessSDGen=0, MoveFitnessSD=20.0)
+    p = Params(
+        PopSize = 100, NoQTL = 1, Ploidy = 2, NoGenerations = 40, PhenotypeVar = 0.02, Heritability = 0.5,
+        MutationScalar = 0.02, MutationRatePerGamete = 0.5, InitFitnessSD = 0.3
+    )
+    doomed = Params(p; InitFitnessSD = 1.0e-3, MoveFitnessSDGen = 0, MoveFitnessSD = 20.0)
     for cycle in (g ⊗ g, g ⊗ g ⋅ L.migrate(2))
         s = Ext.Stratified([World(p), World(doomed)])
         o = run_composed(s, MersenneTwister(2); cycle, migration_rate = 0.1)
@@ -151,10 +163,10 @@ end
 @testset "Eidos for several demes and many loci" begin
     L = lifecycle(); g = L.generation
     Ext_ = Base.get_extension(QTLSim, :QTLSimCatlabExt)
-    p = Params(PopSize=100, NoQTL=1, Ploidy=2, NoGenerations=30)
+    p = Params(PopSize = 100, NoQTL = 1, Ploidy = 2, NoGenerations = 30)
     # the image of a tensor product runs each factor's code in its own deme block
     @test lower(g ⊗ g, :eidos).emit(["p1", "p2"]) ==
-          Ext_.deme_block(lower(g, :eidos).code, "p1") * Ext_.deme_block(lower(g, :eidos).code, "p2")
+        Ext_.deme_block(lower(g, :eidos).code, "p1") * Ext_.deme_block(lower(g, :eidos).code, "p2")
     s = slim_script(g ⊗ g ⊗ g ⋅ L.migrate(3), p; migration_rate = 0.05)
     @test occursin("defineConstant(\"DEMES\", 3)", s) && occursin("defineConstant(\"migRate\", 0.05)", s)
     @test all(occursin("do {   // deme p$i", s) for i in 1:3) && occursin("// migrate:", s)
@@ -193,18 +205,24 @@ end
 
 @testset "steps with parameters: kernel and moments lowerings" begin
     L = lifecycle(); g = L.generation
-    p = Params(PopSize=200, NoQTL=5, Ploidy=2, NoGenerations=120, PhenotypeVar=0.02, Heritability=0.5,
-               MutationScalar=0.002, MutationRatePerGamete=0.01, InitFitnessSD=0.3, RecombPoissonMean=2.0)
+    p = Params(
+        PopSize = 200, NoQTL = 5, Ploidy = 2, NoGenerations = 120, PhenotypeVar = 0.02, Heritability = 0.5,
+        MutationScalar = 0.002, MutationRatePerGamete = 0.01, InitFitnessSD = 0.3, RecombPoissonMean = 2.0
+    )
     same(a, b; but = ()) = all(getfield(a, k) == getfield(b, k) for k in keys(a) if !(k in but))
     # without parameters, and with the deme's own values, the run is run!'s, bit for bit
     a = run!(World(p), MersenneTwister(1))
     @test same(a, run_composed(World(p), MersenneTwister(1)))
     @test same(a, run_composed(World(p), MersenneTwister(1); cycle = withparams(g; ω = 0.3)))
     # a step's fields of Params give the run of Params with those values
-    over = (MoveType = :continuous, MoveFitnessSDGen = 40, MoveFitnessSD = 0.002, RecombPoissonMean = 0.5,
-            Sample = 3, ChangeFitnessGen = 60, ChangeFitnessSD = 0.5, MutationScalar = 0.004)
-    @test same(run!(World(Params(p; over...)), MersenneTwister(2)),
-               run_composed(World(p), MersenneTwister(2); cycle = withparams(g; over...)))
+    over = (
+        MoveType = :continuous, MoveFitnessSDGen = 40, MoveFitnessSD = 0.002, RecombPoissonMean = 0.5,
+        Sample = 3, ChangeFitnessGen = 60, ChangeFitnessSD = 0.5, MutationScalar = 0.004,
+    )
+    @test same(
+        run!(World(Params(p; over...)), MersenneTwister(2)),
+        run_composed(World(p), MersenneTwister(2); cycle = withparams(g; over...))
+    )
     # a step's ω is the width for that step: the run of a deme of that width, but the
     # recorded width is the deme's
     b = run_composed(World(Params(p; InitFitnessSD = 0.1)), MersenneTwister(3); cycle = withparams(g; ω = 0.3))
@@ -217,28 +235,34 @@ end
     two = withparams(g; ω = 0.2) ⋅ withparams(g; ω = 1.0)
     o2 = run_composed(World(Params(p; NoGenerations = 10)), MersenneTwister(5); cycle = two)
     @test o2.gen == 0:9
-    @test same(run!(World(Params(p; NoGenerations = 10)), MersenneTwister(5)),
-               run_composed(World(Params(p; NoGenerations = 10)), MersenneTwister(5); cycle = g ⋅ g))
+    @test same(
+        run!(World(Params(p; NoGenerations = 10)), MersenneTwister(5)),
+        run_composed(World(Params(p; NoGenerations = 10)), MersenneTwister(5); cycle = g ⋅ g)
+    )
     # migration at the step's rate is migration at the lowering's rate
     cyc = g ⊗ g ⊗ g
     r1 = run_composed(p ⊗ demes(3), MersenneTwister(6); cycle = cyc ⋅ L.migrate(3; rate = 0.2))
     r2 = run_composed(p ⊗ demes(3), MersenneTwister(6); cycle = cyc ⋅ L.migrate(3), migration_rate = 0.2)
     @test same(r1, r2)
     M = stepping_stone(3, 0.2)
-    @test same(run_composed(p ⊗ demes(3), MersenneTwister(7); cycle = cyc ⋅ L.migrate(3; rate = M)),
-               run_composed(p ⊗ demes(3), MersenneTwister(7); cycle = cyc ⋅ L.migrate(3), migration_rate = M))
+    @test same(
+        run_composed(p ⊗ demes(3), MersenneTwister(7); cycle = cyc ⋅ L.migrate(3; rate = M)),
+        run_composed(p ⊗ demes(3), MersenneTwister(7); cycle = cyc ⋅ L.migrate(3), migration_rate = M)
+    )
     # the moments lowering: a step's parameters, as Params with those values
     pm = Params(pθ; NoGenerations = 300)
     mo = run_moments(pm; cycle = withparams(g; over...))
     @test same(run_moments(Params(pm; over...)), mo)
     @test same(run_moments(Params(pm; InitFitnessSD = 0.2)), run_moments(pm; cycle = withparams(g; ω = 0.2)); but = (:omega,))
-    @test run_moments(pm; cycle = withparams(g; θ = 0.1)).pheno_mean[end] ≈ 0.1 rtol = 1e-4
+    @test run_moments(pm; cycle = withparams(g; θ = 0.1)).pheno_mean[end] ≈ 0.1 rtol = 1.0e-4
     # a user's image for one parameterised step, keyed by the generator's name
     kick = withparams(L.select; ω = 0.5)
     seen = Ref(0)
     img = Dict(first(Catlab.args(kick)) => (w, rng) -> (seen[] += 1; QTLSim.select!(w, rng)))
-    run_composed(World(Params(p; NoGenerations = 7)), MersenneTwister(1);
-                 cycle = L.develop ⋅ kick ⋅ L.reproduce ⋅ L.mutate ⋅ L.swap, images = img)
+    run_composed(
+        World(Params(p; NoGenerations = 7)), MersenneTwister(1);
+        cycle = L.develop ⋅ kick ⋅ L.reproduce ⋅ L.mutate ⋅ L.swap, images = img
+    )
     @test seen[] == 7
 end
 
@@ -262,8 +286,10 @@ end
     @test occursin("// mutate: Poisson(L·rate) mutations", s)              # comments untouched
     @test occursin("RECOMB", code(L.reproduce)) && occursin("rpois(2 * NOFF_@POP@, 3.0)", code(withparams(L.reproduce; RecombPoissonMean = 3.0)))
     @test occursin("gen % 10 == 0", code(withparams(L.record; Sample = 10)))
-    @test occursin("if (gen == 50) @POP@.setValue(\"OMEGA\", 0.5);",
-                   code(withparams(L.rescale; ChangeFitnessGen = 50, ChangeFitnessSD = 0.5)))
+    @test occursin(
+        "if (gen == 50) @POP@.setValue(\"OMEGA\", 0.5);",
+        code(withparams(L.rescale; ChangeFitnessGen = 50, ChangeFitnessSD = 0.5))
+    )
     @test_throws ArgumentError lower(withparams(L.reproduce; CrossoverModel = :all), :eidos)
     # migration at the step's rate: a literal, or a local copy of the matrix
     mig(f) = lower(f, :eidos).emit(["p1", "p2", "p3"])
@@ -271,7 +297,7 @@ end
     m = mig(L.migrate(3; rate = stepping_stone(3, 0.02; circular = false)))
     @test occursin("MIGstep = c(0.0, 0.01, 0.0, 0.01, 0.0, 0.01, 0.0, 0.01, 0.0);", m) && occursin("cumSum(MIGstep[", m)
     # slim_script: a step's fluctuating move defines the constants it reads
-    p = Params(PopSize=100, NoQTL=1, Ploidy=2, NoGenerations=30, InitFitnessSD = 0.3)
+    p = Params(PopSize = 100, NoQTL = 1, Ploidy = 2, NoGenerations = 30, InitFitnessSD = 0.3)
     sc = slim_script(withparams(g; MoveType = :periodic, MoveFitnessSDGen = 10, MoveAmplitude = 0.1), p)
     @test occursin("defineConstant(\"movePeriod\", 100.0)", sc) && occursin("0.1 * sin(2 * PI * t_p1 / movePeriod)", sc)
     @test !occursin("movePeriod", slim_script(g, p))
@@ -286,7 +312,7 @@ end
     @test occursin("sample(0:(ns_@POP@ - 1), NOFF_@POP@, T, sw_@POP@)", code(L.develop ⋅ withparams(L.select; Selection = :fecundity) ⋅ L.reproduce))
     sc = slim_script(g ⊗ g ⋅ L.migrate(2), [p, Params(p; Selection = :fecundity)])
     @test occursin("defineConstant(\"selection\", c(\"viability\", \"fecundity\"))", sc) &&
-          occursin("p1.getValue(\"selection\") == \"fecundity\"", sc)
+        occursin("p1.getValue(\"selection\") == \"fecundity\"", sc)
     # one generation of each deme per tick
     @test_throws ArgumentError slim_script(g ⋅ g, p)
     @test_throws ArgumentError slim_script((g ⋅ g) ⊗ g ⋅ L.migrate(2), p)
@@ -294,13 +320,15 @@ end
 
 @testset "per-deme parameters in slim_script" begin
     L = lifecycle(); g = L.generation
-    p = Params(PopSize=100, NoQTL=1, Ploidy=2, NoGenerations=30, InitFitnessSD = 0.3)
+    p = Params(PopSize = 100, NoQTL = 1, Ploidy = 2, NoGenerations = 30, InitFitnessSD = 0.3)
     cycle = g ⊗ g ⊗ g ⋅ L.migrate(3)
     # the same Params in every deme: the model of one Params
     @test slim_script(cycle, [p, p, p]; migration_rate = 0.01) == slim_script(cycle, p; migration_rate = 0.01)
     @test slim_script(g, [p]) == slim_script(g, p)
-    ps = [p, Params(p; InitFitnessSD = 0.6, PopSize = 200, MoveType = :periodic, MoveFitnessSDGen = 5),
-          Params(p; Heritability = 0.4, MutationScalar = 0.002)]
+    ps = [
+        p, Params(p; InitFitnessSD = 0.6, PopSize = 200, MoveType = :periodic, MoveFitnessSDGen = 5),
+        Params(p; Heritability = 0.4, MutationScalar = 0.002),
+    ]
     sc = slim_script(cycle, ps)
     @test occursin("defineConstant(\"N\", c(100, 200, 100))", sc)
     @test occursin("defineConstant(\"initOmega\", c(0.3, 0.6, 0.3))", sc)

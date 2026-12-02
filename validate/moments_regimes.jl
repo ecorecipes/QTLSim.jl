@@ -111,8 +111,10 @@ lr(a, b) = abs(log(a / b))
 const NGEN, WINDOW = SMOKE ? (400, 200:10:390) : (30_000, 10_000:10:29_990)
 const MOVE, LW = SMOKE ? (200, 300:10:390) : (10_000, 15_000:10:19_990)
 const MGEN = SMOKE ? 20_000 : 200_000        # generations of the moments lowering for C0
-base = Params(Ploidy = 2, PhenotypeVar = 1.0, Heritability = 0.5, MutationScalar = 0.01, RecombPoissonMean = 2.0,
-              NoGenerations = NGEN, Sample = 10)
+base = Params(
+    Ploidy = 2, PhenotypeVar = 1.0, Heritability = 0.5, MutationScalar = 0.01, RecombPoissonMean = 2.0,
+    NoGenerations = NGEN, Sample = 10
+)
 
 function kernel_run(p, seed; window = WINDOW, lagwindow = nothing)
     o = simulate(p; seed)
@@ -120,9 +122,11 @@ function kernel_run(p, seed; window = WINDOW, lagwindow = nothing)
         return (vg = NaN, nsurv = NaN, lag = NaN, extinct_gen = o.extinct_gen)
     end
     ix = findall(in(window), o.gen)
-    (vg = mean(o.geno_var[ix]), nsurv = mean(o.nsurv[ix]),
-     lag = lagwindow === nothing ? NaN : mean((o.theta .- o.pheno_mean)[findall(in(lagwindow), o.gen)]),
-     extinct_gen = -1)
+    return (
+        vg = mean(o.geno_var[ix]), nsurv = mean(o.nsurv[ix]),
+        lag = lagwindow === nothing ? NaN : mean((o.theta .- o.pheno_mean)[findall(in(lagwindow), o.gen)]),
+        extinct_gen = -1,
+    )
 end
 
 function replicates(p, R, seed0; kw...)
@@ -130,25 +134,31 @@ function replicates(p, R, seed0; kw...)
     Threads.@threads :greedy for r in 1:R
         out[r] = kernel_run(p, SEED_OFFSET + seed0 + r; kw...)
     end
-    out
+    return out
 end
 
 say("QTLSim validate/moments_regimes.jl: the moments lowering across regimes (Gaussian, house of cards, drift)")
 say("Julia threads: ", Threads.nthreads(), "; replicates per cell R = $R; SEED_OFFSET = $SEED_OFFSET")
-say(@sprintf("V_E = %.2f, V_m = %.4f; %d generations, window %d:%d:%d", envVar(base), muteVar(base), NGEN,
-             first(WINDOW), step(WINDOW), last(WINDOW)))
+say(
+    @sprintf(
+        "V_E = %.2f, V_m = %.4f; %d generations, window %d:%d:%d", envVar(base), muteVar(base), NGEN,
+        first(WINDOW), step(WINDOW), last(WINDOW)
+    )
+)
 say()
 
 # --- the grid ------------------------------------------------------------------------
 const VSS = (50.5, 5.5)
 cells = [(N, th, L, Vs) for Vs in VSS for N in (1000, 100) for th in (0.01, 0.1, 1.0, 4.0, 10.0) for L in (10, 100, 1000)]
-cellparams(N, th, L, Vs) = Params(base; NoQTL = L, PopSize = N, MutationRatePerGamete = th / (4N),
-                                  InitFitnessSD = Vs == 50.5 ? -1.0 : sqrt(Vs - envVar(base)))
+cellparams(N, th, L, Vs) = Params(
+    base; NoQTL = L, PopSize = N, MutationRatePerGamete = th / (4N),
+    InitFitnessSD = Vs == 50.5 ? -1.0 : sqrt(Vs - envVar(base))
+)
 rows = []
 t0 = time()
 for (i, (N, th, L, Vs)) in enumerate(cells)
     p = cellparams(N, th, L, Vs)
-    @assert abs(selection_variance(p) - Vs) < 1e-6
+    @assert abs(selection_variance(p) - Vs) < 1.0e-6
     t = @elapsed rs = replicates(p, R, 10_000 * i)
     any(r -> r.extinct_gen >= 0, rs) && error("a replicate went extinct in cell $i")
     vk = [r.vg for r in rs]
@@ -156,8 +166,12 @@ for (i, (N, th, L, Vs)) in enumerate(cells)
     α2 = QTLSim.mutation_effect_variance(p)
     gauss, rare = gaussian_vg_loci(p; drift = true), rare_alleles_vg(p; drift = true)
     mo = run_moments(Params(p; NoGenerations = MGEN, Sample = 1000); loci = :rare_alleles, erosion = true).geno_var[end]
-    push!(rows, (; N, th, L, Vs, μ = p.MutationRatePerGamete, α2, x = α2 / (2Vs), vk = mean(vk), sk = se(vk), gauss, rare, mo,
-                 shc = house_of_cards_vg(p; nsurv = ns, ne = :falconer), hog = house_of_gauss_vg(p; nsurv = ns, ne = :falconer), t))
+    push!(
+        rows, (;
+            N, th, L, Vs, μ = p.MutationRatePerGamete, α2, x = α2 / (2Vs), vk = mean(vk), sk = se(vk), gauss, rare, mo,
+            shc = house_of_cards_vg(p; nsurv = ns, ne = :falconer), hog = house_of_gauss_vg(p; nsurv = ns, ne = :falconer), t,
+        )
+    )
     @printf("cell %2d/%d  N = %4d  4Nμ = %-5g L = %4d  V_s = %4.1f  %6.1f s  (%.0f s so far)\n", i, length(cells), N, th, L, Vs, t, time() - t0)
 end
 say(@sprintf("%d cells in %.0f s", length(cells), time() - t0))
@@ -165,15 +179,21 @@ say()
 say("Equilibrium V_G: kernel (± SE) and kernel/prediction; x = α²/(2V_s), weak cells x ≤ 0.05")
 say("   N   4Nμ     L   V_s      α²        x       kernel      ±SE   gauss  ratio    rare  ratio   SHC ratio   HoG ratio")
 for r in rows
-    say(@sprintf("%4d %5g %5d %5.1f %8.2e %8.2e %10.4g %8.2g %7.4g %6.3f %7.4g %6.3f %6.3f %6.3f",
-                 r.N, r.th, r.L, r.Vs, r.α2, r.x, r.vk, r.sk, r.gauss, r.vk / r.gauss, r.rare, r.vk / r.rare,
-                 r.vk / r.shc, r.vk / r.hog))
+    say(
+        @sprintf(
+            "%4d %5g %5d %5.1f %8.2e %8.2e %10.4g %8.2g %7.4g %6.3f %7.4g %6.3f %6.3f %6.3f",
+            r.N, r.th, r.L, r.Vs, r.α2, r.x, r.vk, r.sk, r.gauss, r.vk / r.gauss, r.rare, r.vk / r.rare,
+            r.vk / r.shc, r.vk / r.hog
+        )
+    )
 end
 say()
 
 say("Criteria, grid")
-check(all(abs(r.mo / r.rare - 1) < 1e-6 for r in rows),
-      "C0: run_moments(p; loci = :rare_alleles, erosion = true) converges to rare_alleles_vg(p; drift = true) in every cell")
+check(
+    all(abs(r.mo / r.rare - 1) < 1.0e-6 for r in rows),
+    "C0: run_moments(p; loci = :rare_alleles, erosion = true) converges to rare_alleles_vg(p; drift = true) in every cell"
+)
 weak = [r for r in rows if r.x <= 0.05]
 say(@sprintf("  %d weak cells of %d", length(weak), length(rows)))
 cell(r) = @sprintf("N = %d, 4Nμ = %g, L = %d, V_s = %.1f", r.N, r.th, r.L, r.Vs)
@@ -181,26 +201,36 @@ for r in weak
     check(!outside(r.vk, r.sk, r.rare, 0.15), @sprintf("R1: %s: kernel %.4g within 15%% of rare %.4g (ratio %.3f)", cell(r), r.vk, r.rare, r.vk / r.rare))
 end
 for r in weak
-    check(lr(r.vk, r.rare) <= lr(r.vk, r.gauss) + 0.02,
-          @sprintf("R2: %s: rare not farther than gauss (ratios %.3f, %.3f)", cell(r), r.vk / r.rare, r.vk / r.gauss))
+    check(
+        lr(r.vk, r.rare) <= lr(r.vk, r.gauss) + 0.02,
+        @sprintf("R2: %s: rare not farther than gauss (ratios %.3f, %.3f)", cell(r), r.vk / r.rare, r.vk / r.gauss)
+    )
 end
 for r in [r for r in weak if r.N == 1000 && r.th >= 4]
-    check(!outside(r.vk, r.sk, r.rare, 0.10), @sprintf("R3: %s: kernel within 10%% of rare (ratio %.3f)", cell(r), r.vk / r.rare))
+    check(!outside(r.vk, r.sk, r.rare, 0.1), @sprintf("R3: %s: kernel within 10%% of rare (ratio %.3f)", cell(r), r.vk / r.rare))
 end
 for r in [r for r in weak if r.L <= 100 && r.th <= 1]
-    check(!outside(r.vk, r.sk, r.hog, 0.20), @sprintf("R4: %s: kernel within 20%% of house_of_gauss_vg (ratio %.3f)", cell(r), r.vk / r.hog))
+    check(!outside(r.vk, r.sk, r.hog, 0.2), @sprintf("R4: %s: kernel within 20%% of house_of_gauss_vg (ratio %.3f)", cell(r), r.vk / r.hog))
 end
 strong = [r for r in rows if r.x > 0.05]
-say(@sprintf("  expectation (not a criterion): strong cells (x > 0.05), kernel/rare: %s",
-             join([@sprintf("%.2f", r.vk / r.rare) for r in strong], ", ")))
+say(
+    @sprintf(
+        "  expectation (not a criterion): strong cells (x > 0.05), kernel/rare: %s",
+        join([@sprintf("%.2f", r.vk / r.rare) for r in strong], ", ")
+    )
+)
 gf = [r for r in rows if r.N == 1000 && r.th <= 0.1]
 ng = count(r -> r.vk / r.gauss < 0.85, gf)
-say(@sprintf("  expectation (not a criterion): multilocus Gaussian fails (kernel < 85%%) in %d of %d cells with N = 1000, 4Nμ ≤ 0.1: %s",
-             ng, length(gf), ng == length(gf) ? "confirmed" : "refuted"))
+say(
+    @sprintf(
+        "  expectation (not a criterion): multilocus Gaussian fails (kernel < 85%%) in %d of %d cells with N = 1000, 4Nμ ≤ 0.1: %s",
+        ng, length(gf), ng == length(gf) ? "confirmed" : "refuted"
+    )
+)
 say()
 
 # --- S: steady lag in the house-of-cards regime ----------------------------------------
-pH = Params(base; NoQTL = 100, PopSize = 1000, MutationRatePerGamete = 1e-4, NoGenerations = last(LW) + 10)
+pH = Params(base; NoQTL = 100, PopSize = 1000, MutationRatePerGamete = 1.0e-4, NoGenerations = last(LW) + 10)
 pS = Params(pH; MoveFitnessSDGen = MOVE, MoveType = :continuous, MoveFitnessSD = 0.01)
 t = @elapsed rS = replicates(pS, 3R, 900_000; window = LW, lagwindow = LW)
 any(r -> r.extinct_gen >= 0, rS) && error("a replicate of S went extinct")
@@ -212,13 +242,21 @@ Vr, Vg = rare_alleles_vg(pS; drift = true), gaussian_vg_loci(pS; drift = true)
 λk = steady_lag(pS; VG = vkS)
 say(@sprintf("S, steady lag behind a continuous move of 0.01 per generation, house of cards (L = 100, 4Nμ = 0.4) (%.0f s)", t))
 say(@sprintf("  kernel lag %.4f ± %.4f; kernel V_G under the move %.4f (stationary predictions: rare %.4f, gauss %.4f)", lk, ls, vkS, Vr, Vg))
-say(@sprintf("  steady_lag with rare %.4f (ratio %.3f), moments lowering (rare) %.4f (ratio %.3f), with gauss %.4f (ratio %.3f), with the kernel's V_G %.4f (ratio %.3f)",
-             λr, lk / λr, λmo, lk / λmo, λg, lk / λg, λk, lk / λk))
+say(
+    @sprintf(
+        "  steady_lag with rare %.4f (ratio %.3f), moments lowering (rare) %.4f (ratio %.3f), with gauss %.4f (ratio %.3f), with the kernel's V_G %.4f (ratio %.3f)",
+        λr, lk / λr, λmo, lk / λmo, λg, lk / λg, λk, lk / λk
+    )
+)
 check(!outside(lk, ls, λr, 0.15), "S: kernel lag within 15% of steady_lag with rare_alleles_vg(p; drift = true)")
 check(!outside(lk, ls, λmo, 0.15), "S: kernel lag within 15% of the rare-alleles moments lowering's")
-check(!outside(lk, ls, λk, 0.10), "S: kernel lag within 10% of steady_lag with the kernel's V_G")
-say(@sprintf("  expectation (not a criterion): kernel V_G under the move above the stationary rare prediction: %s",
-             vkS > Vr ? "confirmed" : "refuted"))
+check(!outside(lk, ls, λk, 0.1), "S: kernel lag within 10% of steady_lag with the kernel's V_G")
+say(
+    @sprintf(
+        "  expectation (not a criterion): kernel V_G under the move above the stationary rare prediction: %s",
+        vkS > Vr ? "confirmed" : "refuted"
+    )
+)
 say()
 
 # --- E: extinction under a fast move ---------------------------------------------------
@@ -235,16 +273,26 @@ medk = tk[cld(length(tk), 2)]
 function predicted_median(loci)
     m = run_moments(pE; loci, erosion = true)
     d = extinction_distribution(pE, m)
-    d.median - MOVE
+    return d.median - MOVE
 end
 medr, medg = predicted_median(:rare_alleles), predicted_median(:multilocus)
 say(@sprintf("E, extinction under a move of %.4f per generation (1.15 × the dying lag %.2f × V_G/s) (%.0f s)", kE, λdie, t))
-say(@sprintf("  kernel: %d of %d died within %d generations; median generation of extinction after the move %s",
-             count(<(typemax(Int)), tk), length(tk), AFTER, medk == typemax(Int) ? "none (survived)" : string(medk)))
-say(@sprintf("  predicted median (extinction_distribution of the moments trajectory): rare %s, gauss %s",
-             medr, medg))
-check(medk != typemax(Int) && medr isa Number && abs(medk - medr) <= 0.20 * medr,
-      "E: the kernel's median time to extinction within 20% of the rare-alleles moments prediction")
+say(
+    @sprintf(
+        "  kernel: %d of %d died within %d generations; median generation of extinction after the move %s",
+        count(<(typemax(Int)), tk), length(tk), AFTER, medk == typemax(Int) ? "none (survived)" : string(medk)
+    )
+)
+say(
+    @sprintf(
+        "  predicted median (extinction_distribution of the moments trajectory): rare %s, gauss %s",
+        medr, medg
+    )
+)
+check(
+    medk != typemax(Int) && medr isa Number && abs(medk - medr) <= 0.2 * medr,
+    "E: the kernel's median time to extinction within 20% of the rare-alleles moments prediction"
+)
 say()
 
 # --- P: the paper's populations --------------------------------------------------------
@@ -256,18 +304,24 @@ if isdir(SIMDIR) && isfile(MASTER)
     lab = string.(dt.column_labels)
     col(name) = dt.data[findfirst(==(name), lab)]
     num(x) = x isa AbstractString ? parse(Float64, x) : Float64(x)
-    tab = (L = round.(Int, num.(col("No. Loci"))), u = round.(Int, num.(col("recombination u=3,5"))),
-           H = num.(col("Heritability")), PV = num.(col("PhenotypeVar")), MS = num.(col("MutationScalar Vm/Ve")),
-           d = num.(col("d_env")), gv = num.(col("Genotype Var at 10000")))
+    tab = (
+        L = round.(Int, num.(col("No. Loci"))), u = round.(Int, num.(col("recombination u=3,5"))),
+        H = num.(col("Heritability")), PV = num.(col("PhenotypeVar")), MS = num.(col("MutationScalar Vm/Ve")),
+        d = num.(col("d_env")), gv = num.(col("Genotype Var at 10000")),
+    )
     function match_row(L, u, q)
-        hits = findall(i -> tab.L[i] == L && tab.u[i] == u && abs(tab.H[i] - q.Heritability) < 1e-9 &&
-                            abs(tab.PV[i] - q.PhenotypeVar) < 1e-9 && abs(tab.d[i] - q.MoveFitnessSD) <= 5e-3 * q.MoveFitnessSD &&
-                            abs(tab.MS[i] - q.MutationScalar) <= 5e-3 * q.MutationScalar, eachindex(tab.L))
-        length(hits) == 1 ? hits[1] : 0
+        hits = findall(
+            i -> tab.L[i] == L && tab.u[i] == u && abs(tab.H[i] - q.Heritability) < 1.0e-9 &&
+                abs(tab.PV[i] - q.PhenotypeVar) < 1.0e-9 && abs(tab.d[i] - q.MoveFitnessSD) <= 5.0e-3 * q.MoveFitnessSD &&
+                abs(tab.MS[i] - q.MutationScalar) <= 5.0e-3 * q.MutationScalar, eachindex(tab.L)
+        )
+        return length(hits) == 1 ? hits[1] : 0
     end
-    strata = [("QT0100-Possion3.0", 100, 3), ("QT0100-Possion5.0", 100, 5), ("QT0500-Possion3.0", 500, 3),
-              ("QT0500-Possion5.0", 500, 5), ("QT1000-Possion3.0", 1000, 3), ("QT1000-Possion5.0", 1000, 5),
-              ("QT5000-Possion3.0", 5000, 3), ("QT5000-Possion5.0", 5000, 5)]
+    strata = [
+        ("QT0100-Possion3.0", 100, 3), ("QT0100-Possion5.0", 100, 5), ("QT0500-Possion3.0", 500, 3),
+        ("QT0500-Possion5.0", 500, 5), ("QT1000-Possion3.0", 1000, 3), ("QT1000-Possion5.0", 1000, 5),
+        ("QT5000-Possion3.0", 5000, 3), ("QT5000-Possion5.0", 5000, 5),
+    ]
     NPER = SMOKE ? 2 : 40
     rng = MersenneTwister(20261107 + SEED_OFFSET)
     prow = []
@@ -281,10 +335,14 @@ if isdir(SIMDIR) && isfile(MASTER)
             r == 0 && (say("  no unique table row for $dir/$f; skipped"); continue)
             pred(loci) = (o = run_moments(Params(q; Sample = 9_999); loci, erosion = true); o.geno_var[findfirst(==(9_999), o.gen)])
             α2 = QTLSim.mutation_effect_variance(q)
-            push!(prow, (; dir, file = f, L, u, q, obs = tab.gv[r], rare = pred(:rare_alleles), gauss = pred(:multilocus),
-                         rare_eq = rare_alleles_vg(q; drift = true), shc = house_of_cards_vg(q; ne = :falconer), hog = house_of_gauss_vg(q; ne = :falconer),
-                         th = 4 * q.PopSize * q.MutationRatePerGamete, x = α2 / (2selection_variance(q)),
-                         se = q.PopSize * α2 / selection_variance(q)))
+            push!(
+                prow, (;
+                    dir, file = f, L, u, q, obs = tab.gv[r], rare = pred(:rare_alleles), gauss = pred(:multilocus),
+                    rare_eq = rare_alleles_vg(q; drift = true), shc = house_of_cards_vg(q; ne = :falconer), hog = house_of_gauss_vg(q; ne = :falconer),
+                    th = 4 * q.PopSize * q.MutationRatePerGamete, x = α2 / (2selection_variance(q)),
+                    se = q.PopSize * α2 / selection_variance(q),
+                )
+            )
         end
         @printf("  %s: %d inputs (%.0f s so far)\n", dir, count(r -> r.dir == dir, prow), time() - t0)
     end
@@ -295,15 +353,21 @@ if isdir(SIMDIR) && isfile(MASTER)
     for (dir, L, u) in vcat(strata, [("all", 0, 0)])
         rs = dir == "all" ? prow : [r for r in prow if r.dir == dir]
         isempty(rs) && continue
-        say(@sprintf("  %-18s %3d  %6.3f %6.3f %6.3f %6.3f %7.3f %7.3f %6.3f %7.3g %9.2e %9.3g", dir, length(rs),
-                     med([r.obs / r.rare for r in rs]), med([lr(r.obs, r.rare) for r in rs]),
-                     med([r.obs / r.gauss for r in rs]), med([lr(r.obs, r.gauss) for r in rs]),
-                     med([r.obs / r.rare_eq for r in rs]), med([r.obs / r.shc for r in rs]), med([r.obs / r.hog for r in rs]),
-                     med([r.th for r in rs]), med([r.x for r in rs]), med([r.se for r in rs])))
+        say(
+            @sprintf(
+                "  %-18s %3d  %6.3f %6.3f %6.3f %6.3f %7.3f %7.3f %6.3f %7.3g %9.2e %9.3g", dir, length(rs),
+                med([r.obs / r.rare for r in rs]), med([lr(r.obs, r.rare) for r in rs]),
+                med([r.obs / r.gauss for r in rs]), med([lr(r.obs, r.gauss) for r in rs]),
+                med([r.obs / r.rare_eq for r in rs]), med([r.obs / r.shc for r in rs]), med([r.obs / r.hog for r in rs]),
+                med([r.th for r in rs]), med([r.x for r in rs]), med([r.se for r in rs])
+            )
+        )
     end
     mr, mg = med([lr(r.obs, r.rare) for r in prow]), med([lr(r.obs, r.gauss) for r in prow])
-    check(0.85 <= med([r.obs / r.rare for r in prow]) <= 1.15,
-          @sprintf("P1: median table/rare %.3f within [0.85, 1.15]", med([r.obs / r.rare for r in prow])))
+    check(
+        0.85 <= med([r.obs / r.rare for r in prow]) <= 1.15,
+        @sprintf("P1: median table/rare %.3f within [0.85, 1.15]", med([r.obs / r.rare for r in prow]))
+    )
     check(mr < mg, @sprintf("P2: median |log(table/pred)| smaller for rare (%.3f) than for gauss (%.3f)", mr, mg))
     # P3: the kernel on 24 of these inputs
     kin = vcat([[r for r in prow if r.dir == dir][1:min(SMOKE ? 1 : 4, count(r -> r.dir == dir, prow))] for (dir, L, u) in strata if L <= 1000]...)
@@ -311,9 +375,13 @@ if isdir(SIMDIR) && isfile(MASTER)
         rs = replicates(Params(r.q; Sample = 9_999), SMOKE ? 2 : 4, 2_000_000 + 100j; window = 9_999:9_999)
         mean(x.vg for x in rs)
     end
-    say(@sprintf("  P3: kernel on %d inputs (%.0f s): Σ kernel/Σ rare %.3f, Σ kernel/Σ gauss %.3f, Σ table/Σ rare (same inputs) %.3f",
-                 length(kin), t, sum(kres) / sum(r.rare for r in kin), sum(kres) / sum(r.gauss for r in kin),
-                 sum(r.obs for r in kin) / sum(r.rare for r in kin)))
+    say(
+        @sprintf(
+            "  P3: kernel on %d inputs (%.0f s): Σ kernel/Σ rare %.3f, Σ kernel/Σ gauss %.3f, Σ table/Σ rare (same inputs) %.3f",
+            length(kin), t, sum(kres) / sum(r.rare for r in kin), sum(kres) / sum(r.gauss for r in kin),
+            sum(r.obs for r in kin) / sum(r.rare for r in kin)
+        )
+    )
     for (r, k) in zip(kin, kres)
         say(@sprintf("    %s/%s  kernel %.4g  table %.4g  rare %.4g  gauss %.4g", r.dir, r.file, k, r.obs, r.rare, r.gauss))
     end

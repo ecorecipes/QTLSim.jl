@@ -16,20 +16,20 @@ module QTLSimCatlabExt
 
 using QTLSim
 using QTLSim: World, Params, ReactionNormModel, envsd, records, record!, rescale!, init_env!,
-              migration_mixing, NaturalityStepReport, NaturalityReport, EidosState, LIFECYCLE_STAGES
+    migration_mixing, NaturalityStepReport, NaturalityReport, EidosState, LIFECYCLE_STAGES
 import QTLSim: operators, operator, demes, run_composed, migrate!, migration, totalpop,
-               ndemes, population_schema, structured_population_schema,
-               to_population_acset, from_population_acset, from_population_acset!,
-               permute_population, deme_inclusion, locus_projection, individual_inclusion,
-               population_isomorphism, lift, lower!, genotypes, phenotypes,
-               genome_from_acset, lifecycle, withparams, lower, slim_script, run_moments,
-               moments_replicates, kernel_to_moments_morphism, moments_closure_morphism,
-               moments_conjugacy_morphism, deme_permutation_morphism, eidos_rename_morphism,
-               kernel_to_eidos_morphism
+    ndemes, population_schema, structured_population_schema,
+    to_population_acset, from_population_acset, from_population_acset!,
+    permute_population, deme_inclusion, locus_projection, individual_inclusion,
+    population_isomorphism, lift, lower!, genotypes, phenotypes,
+    genome_from_acset, lifecycle, withparams, lower, slim_script, run_moments,
+    moments_replicates, kernel_to_moments_morphism, moments_closure_morphism,
+    moments_conjugacy_morphism, deme_permutation_morphism, eidos_rename_morphism,
+    kernel_to_eidos_morphism
 using Catlab: @present, @acset_type, FreeSchema, FreeSymmetricMonoidalCategory, add_parts!,
-              add_part!, set_subpart!, nparts, parts, subpart, incident, functor, head, args,
-              dom, codom, Hom, GATExpr, ObExpr, @instance, ThSymmetricMonoidalCategory,
-              ACSetTransformation, is_isomorphic, isomorphism, is_natural, is_monic, is_iso
+    add_part!, set_subpart!, nparts, parts, subpart, incident, functor, head, args,
+    dom, codom, Hom, GATExpr, ObExpr, @instance, ThSymmetricMonoidalCategory,
+    ACSetTransformation, is_isomorphic, isomorphism, is_natural, is_monic, is_iso
 import Catlab: ⋅, ⊗, compose, id, otimes, braid, munit
 using Statistics: mean, var, std
 using LinearAlgebra: I, det, dot, norm

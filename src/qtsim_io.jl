@@ -40,7 +40,7 @@ See also [`write_qtsim_options`](@ref).
 read_qtsim_options(path::AbstractString) = open(read_qtsim_options, path)
 
 function read_qtsim_options(io::IO)
-    kw = Dict{Symbol,Any}()
+    kw = Dict{Symbol, Any}()
     drift = false
     for (n, line) in enumerate(eachline(io))
         f = split(line)
@@ -50,18 +50,30 @@ function read_qtsim_options(io::IO)
             throw(ArgumentError("line $n: $(f[1]) takes $m value$(m == 1 ? "" : "s"), got $(length(f) - 1)"))
         int(s) = parse(Int, s); float(s) = parse(Float64, s)
         if k == "help"
-        elseif k == "sample";       nargs(1); kw[:Sample] = int(f[2])
-        elseif k == "popsize";      nargs(1); kw[:PopSize] = int(f[2])
-        elseif k == "noqtl";        nargs(1); kw[:NoQTL] = int(f[2])
-        elseif k == "ploidy";       nargs(1); kw[:Ploidy] = int(f[2])
-        elseif k == "generations";  nargs(1); kw[:NoGenerations] = int(f[2])
-        elseif k == "phenotypevar"; nargs(1); kw[:PhenotypeVar] = float(f[2])
-        elseif k == "heritability"; nargs(1); kw[:Heritability] = float(f[2])
-        elseif k == "mutationscalar";        nargs(1); kw[:MutationScalar] = float(f[2])
-        elseif k == "mutationratepergamete"; nargs(1); kw[:MutationRatePerGamete] = float(f[2])
-        elseif k == "recombinationpoissonmean"; nargs(1); kw[:RecombPoissonMean] = float(f[2])
-        elseif k == "initfitnesssd"; nargs(1); kw[:InitFitnessSD] = float(f[2])
-        elseif k == "seed";          nargs(1); kw[:Seed] = int(f[2])
+        elseif k == "sample"
+            nargs(1); kw[:Sample] = int(f[2])
+        elseif k == "popsize"
+            nargs(1); kw[:PopSize] = int(f[2])
+        elseif k == "noqtl"
+            nargs(1); kw[:NoQTL] = int(f[2])
+        elseif k == "ploidy"
+            nargs(1); kw[:Ploidy] = int(f[2])
+        elseif k == "generations"
+            nargs(1); kw[:NoGenerations] = int(f[2])
+        elseif k == "phenotypevar"
+            nargs(1); kw[:PhenotypeVar] = float(f[2])
+        elseif k == "heritability"
+            nargs(1); kw[:Heritability] = float(f[2])
+        elseif k == "mutationscalar"
+            nargs(1); kw[:MutationScalar] = float(f[2])
+        elseif k == "mutationratepergamete"
+            nargs(1); kw[:MutationRatePerGamete] = float(f[2])
+        elseif k == "recombinationpoissonmean"
+            nargs(1); kw[:RecombPoissonMean] = float(f[2])
+        elseif k == "initfitnesssd"
+            nargs(1); kw[:InitFitnessSD] = float(f[2])
+        elseif k == "seed"
+            nargs(1); kw[:Seed] = int(f[2])
         elseif k == "movefitnesssd"
             nargs(2); kw[:MoveFitnessSDGen] = int(f[2]); kw[:MoveFitnessSD] = float(f[3])
         elseif k == "changefitnesssd"
@@ -80,7 +92,7 @@ function read_qtsim_options(io::IO)
         end
     end
     drift && @warn "QTSim ignores Drift (RunSim switches it off), so it is dropped"
-    Params(; kw...)
+    return Params(; kw...)
 end
 
 """
@@ -123,5 +135,5 @@ function write_qtsim_options(io::IO, p::Params; seed = p.Seed)
     p.InitFitnessSD != -1 && println(io, "InitFitnessSD ", p.InitFitnessSD)
     p.StandardisePhenotype && println(io, "StandardisePhenotype")
     seed === nothing || println(io, "Seed ", seed)
-    nothing
+    return nothing
 end

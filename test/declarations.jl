@@ -19,8 +19,12 @@
     function legacy_traits(ps, cycle)
         ps[1].ReactionNorm && return :multilocus
         fields = (:MutationScalar, :MutationRatePerGamete, :MutCorr, :MutCov)
-        fs = unique([NamedTuple(k => v for (k, v) in pairs(Ext.stepparams(x)) if k in fields)
-                     for x in Ext.stepsof(cycle) if !(x isa Catlab.ObExpr) && Ext.stepname(x) === :mutate])
+        fs = unique(
+            [
+                NamedTuple(k => v for (k, v) in pairs(Ext.stepparams(x)) if k in fields)
+                    for x in Ext.stepsof(cycle) if !(x isa Catlab.ObExpr) && Ext.stepname(x) === :mutate
+            ]
+        )
         length(fs) > 1 && return :multilocus
         qs = isempty(fs) ? ps : [Params(q; only(fs)...) for q in ps]
         rs = unique([legacy_loci(q) for q in qs])
@@ -28,8 +32,10 @@
         rs[1]
     end
     base = Params(PopSize = 30, NoQTL = 5, NoGenerations = 4, MutationScalar = 0.01, MutationRatePerGamete = 0.01)
-    models = [base, Params(base; NoTraits = 2, MutCorr = 0.3), Params(base; NoTraits = 3),
-              Params(base; NoTraits = 2, ReactionNorm = true, Plasticity = 0.2)]
+    models = [
+        base, Params(base; NoTraits = 2, MutCorr = 0.3), Params(base; NoTraits = 3),
+        Params(base; NoTraits = 2, ReactionNorm = true, Plasticity = 0.2),
+    ]
     n = 0
     # run_moments resolves :auto without `between` (a haploid metapopulation with between = true
     # is rejected afterwards, by check_between, as before)
@@ -38,8 +44,10 @@
         same = withparams(g, p; MutationScalar = 0.02)
         other = withparams(g, p; MutationScalar = 0.03)
         cycle = k == 1 ? (mut === :none ? g : mut === :same ? same ⋅ same : same ⋅ other) :
-                (mut === :none ? foldl(⊗, fill(g, k)) : mut === :same ? foldl(⊗, fill(same, k)) :
-                 foldl(⊗, [same; fill(other, k - 1)])) ⋅ L.migrate(k)
+            (
+                mut === :none ? foldl(⊗, fill(g, k)) : mut === :same ? foldl(⊗, fill(same, k)) :
+                foldl(⊗, [same; fill(other, k - 1)])
+            ) ⋅ L.migrate(k)
         ps = fill(p, k)
         new = p.NoTraits == 1 ? Ext.resolve_loci(ps, cycle, :auto)[1] : Ext.resolve_trait_loci(ps, cycle, :auto)[1]
         old = p.NoTraits == 1 ? legacy_one(ps, cycle) : legacy_traits(ps, cycle)
@@ -61,7 +69,7 @@
     rq = Params(rn; PopSize = 1000, NoQTL = 20, NoGenerations = 3000, MoveType = :continuous, MoveFitnessSD = 0.0)
     eq = multilocus_equilibrium(rq)
     @test eq.VG == multilocus_equilibrium(rq; loci = :multilocus).VG
-    @test eq.VG[1, 1] ≈ run_moments(rq).gmatrix[end][1, 1] rtol = 1e-9
+    @test eq.VG[1, 1] ≈ run_moments(rq).gmatrix[end][1, 1] rtol = 1.0e-9
     # the declarations: ranks increase along the order, every arrow points to a coarser closure
     cs = QTLSim.closures()
     @test [c.name for c in cs] == [:aggregate, :multilocus, :rare_alleles, :rare_local, :spectrum]
@@ -85,7 +93,7 @@ end
         for c in QTLSim.closures()
             runs = try
                 k == 1 ? run_moments(p; cycle, loci = c.name, between) :
-                         run_moments(fill(p, k); cycle, loci = c.name, between, migration_rate = 0.01)
+                    run_moments(fill(p, k); cycle, loci = c.name, between, migration_rate = 0.01)
                 true
             catch e
                 e isa ArgumentError || rethrow()
@@ -98,8 +106,10 @@ end
     # every path into the spectrum with matrices is refused: several traits in several demes,
     # and the trait recursion called directly, with one trait or several, in one deme
     p2 = models[2]
-    @test_throws ArgumentError run_moments(fill(p2, 3); cycle = foldl(⊗, fill(g, 3)) ⋅ L.migrate(3), loci = :spectrum,
-                                           migration_rate = 0.01)
+    @test_throws ArgumentError run_moments(
+        fill(p2, 3); cycle = foldl(⊗, fill(g, 3)) ⋅ L.migrate(3), loci = :spectrum,
+        migration_rate = 0.01
+    )
     @test_throws ArgumentError run_moments(p2; cycle = foldl(⊗, fill(g, 3)) ⋅ L.migrate(3), loci = :spectrum)
     @test_throws ArgumentError Ext.run_trait_moments(p2; loci = :spectrum)
     @test_throws ArgumentError Ext.run_trait_moments(base; loci = :spectrum)
@@ -123,46 +133,66 @@ end
     S = QTLSim.Statistic("x", out -> out.x)
     outs = [(x = v,) for v in (1.0, 1.2, 0.8, 1.1, 0.9)]
     r = QTLSim.compare_stat(:band, S, 0.05, :kernel, :moments, outs, [(x = 1.0,)])
-    @test r.pass && r.from ≈ 1.0 && abs(r.measure) < 1e-12
+    @test r.pass && r.from ≈ 1.0 && abs(r.measure) < 1.0e-12
     @test !QTLSim.compare_stat(:band, S, 0.05, :kernel, :moments, outs, [(x = 2.0,)]).pass
     @test !QTLSim.compare_stat(:band, S, 0.05, :kernel, :moments, [(x = NaN,), (x = 1.0,)], [(x = 1.0,)]).pass  # NaN fails
     @test QTLSim.compare_stat(:z, S, 4.0, :kernel, :moments, outs, [(x = 1.05,)]).pass
-    @test QTLSim.compare_stat(:exact, S, 1e-12, :moments, :theory, [(x = [1.0, 2.0],)], [(x = [1.0, 2.0],)]).pass
-    @test !QTLSim.compare_stat(:exact, S, 1e-12, :moments, :theory, [(x = [1.0, 2.0],)], [(x = [1.0, 2.1],)]).pass
+    @test QTLSim.compare_stat(:exact, S, 1.0e-12, :moments, :theory, [(x = [1.0, 2.0],)], [(x = [1.0, 2.0],)]).pass
+    @test !QTLSim.compare_stat(:exact, S, 1.0e-12, :moments, :theory, [(x = [1.0, 2.0],)], [(x = [1.0, 2.1],)]).pass
     # the KS p-value against HypothesisTests' asymptotic value for D = 0.5, n = m = 10: P(K > √5·0.5)
-    @test QTLSim.ks_pvalue(1:10, 6:15) ≈ QTLSim.ccdf(QTLSim.Kolmogorov(), sqrt(5) * 0.5) rtol = 1e-12
+    @test QTLSim.ks_pvalue(1:10, 6:15) ≈ QTLSim.ccdf(QTLSim.Kolmogorov(), sqrt(5) * 0.5) rtol = 1.0e-12
     @test QTLSim.ks_pvalue(randn(Xoshiro(1), 200), randn(Xoshiro(2), 200)) > 0.01
     # a derived statistic: combine the parts' means, SE by bootstrap
     D = QTLSim.Statistic("ratio", [QTLSim.Statistic("a", o -> o.a), QTLSim.Statistic("b", o -> o.b)], (a, b) -> a / b)
     e = QTLSim.replicate_estimate(D, :kernel, [(a = 1.0, b = 2.0), (a = 3.0, b = 2.0)])
     @test e.value == 1.0 && e.se > 0
-    @test_throws ArgumentError QTLSim.check_case(NaturalityCase(name = "x", params = Params(), from = :moments, to = :kernel,
-                                                                statistics = [S => 0.1]))
-    @test_throws ArgumentError QTLSim.check_case(NaturalityCase(name = "x", params = Params(), criterion = :ks,
-                                                                statistics = [S => 0.1]))
+    @test_throws ArgumentError QTLSim.check_case(
+        NaturalityCase(
+            name = "x", params = Params(), from = :moments, to = :kernel,
+            statistics = [S => 0.1]
+        )
+    )
+    @test_throws ArgumentError QTLSim.check_case(
+        NaturalityCase(
+            name = "x", params = Params(), criterion = :ks,
+            statistics = [S => 0.1]
+        )
+    )
     # the exact square: the neutral moments are deme_coalescence's recursion read forward
     L = lifecycle(); g = L.generation
-    pn = Params(Ploidy = 2, NoQTL = 20, PhenotypeVar = 1.0, Heritability = 0.5, MutationScalar = 0.002,
-                MutationRatePerGamete = 0.05, Drift = true, PopSize = 30, NoGenerations = 60, Sample = 1)
+    pn = Params(
+        Ploidy = 2, NoQTL = 20, PhenotypeVar = 1.0, Heritability = 0.5, MutationScalar = 0.002,
+        MutationRatePerGamete = 0.05, Drift = true, PopSize = 30, NoGenerations = 60, Sample = 1
+    )
     M = island_migration(3, 0.02)
-    th(c) = (x = neutral_deme_variances(backward_migration(M, 30), 30, muteVar(pn); t = collect(1:59), origins = :exchange);
-             (gen = collect(1:59), within = [sum(y.within) / 3 for y in x]))
+    th(c) = (
+        x = neutral_deme_variances(backward_migration(M, 30), 30, muteVar(pn); t = collect(1:59), origins = :exchange);
+        (gen = collect(1:59), within = [sum(y.within) / 3 for y in x])
+    )
     W = QTLSim.Statistic("V_W", o -> error(); moments = o -> o.metapop.within[2:60], theory = o -> o.within)
-    rc = check_naturality(foldl(⊗, fill(g, 3)) ⋅ L.migrate(3), fill(pn, 3); from = :moments, to = :theory, criterion = :exact,
-                          statistic = W, tolerance = 1e-10, replicates = 1,
-                          options = (migration_rate = M, moments = (between = true,), theory = th))
-    @test rc.pass && rc.reproduced && rc.rows[1].measure < 1e-10
+    rc = check_naturality(
+        foldl(⊗, fill(g, 3)) ⋅ L.migrate(3), fill(pn, 3); from = :moments, to = :theory, criterion = :exact,
+        statistic = W, tolerance = 1.0e-10, replicates = 1,
+        options = (migration_rate = M, moments = (between = true,), theory = th)
+    )
+    @test rc.pass && rc.reproduced && rc.rows[1].measure < 1.0e-10
     @test occursin("reproduced", sprint(show, MIME"text/plain"(), rc))
     # a stochastic square: the kernel's V_G against the multilocus moments (a short, loose case)
-    pk = Params(PopSize = 200, NoQTL = 10, Ploidy = 2, NoGenerations = 1500, PhenotypeVar = 1.0, Heritability = 0.5,
-                MutationScalar = 0.01, MutationRatePerGamete = 0.01, Sample = 10)
-    rk = check_naturality(nothing, pk; statistic = QTLSim.window_mean(:geno_var, 1000:10:1490), tolerance = 0.25, replicates = 6,
-                          options = (moments = (loci = :multilocus, erosion = true),), seed = 3)
+    pk = Params(
+        PopSize = 200, NoQTL = 10, Ploidy = 2, NoGenerations = 1500, PhenotypeVar = 1.0, Heritability = 0.5,
+        MutationScalar = 0.01, MutationRatePerGamete = 0.01, Sample = 10
+    )
+    rk = check_naturality(
+        nothing, pk; statistic = QTLSim.window_mean(:geno_var, 1000:10:1490), tolerance = 0.25, replicates = 6,
+        options = (moments = (loci = :multilocus, erosion = true),), seed = 3
+    )
     @test rk.pass && length(rk.values[:kernel]) == 6 && haskey(rk.values[:kernel][1], :geno_mean)
     # the square of each step: the aggregate recursion inherits all of selection's reduction,
     # so the square of reproduce fails, and develop's and select's hold; the multilocus model's all hold
-    ps = Params(PopSize = 1000, NoQTL = 100, Ploidy = 2, PhenotypeVar = 1.0, Heritability = 0.5, MutationScalar = 0.02,
-                MutationRatePerGamete = 0.01, InitFitnessSD = 4.0, RecombPoissonMean = 3.0)
+    ps = Params(
+        PopSize = 1000, NoQTL = 100, Ploidy = 2, PhenotypeVar = 1.0, Heritability = 0.5, MutationScalar = 0.02,
+        MutationRatePerGamete = 0.01, InitFitnessSD = 4.0, RecombPoissonMean = 3.0
+    )
     agg = naturality_steps(ps; loci = :aggregate, replicates = 60, burnin = 2000, seed = 1, tolerance = 0.1)
     f = QTLSim.first_failure(agg)
     @test f !== nothing && f.step === :reproduce && f.observable === :VG
@@ -183,10 +213,18 @@ end
     @test QTLSim.compare_stat(:welch, S, 4.0, :kernel, :qtsim, outs, outs).pass
     r = QTLSim.compare_stat(:welch, S, 4.0, :kernel, :qtsim, outs, [(x = v + 1,) for v in (1.0, 1.2, 0.8, 1.1, 0.9)])
     @test !r.pass && r.measure < -4
-    @test QTLSim.check_case(NaturalityCase(name = "x", params = Params(), to = :qtsim, criterion = :welch,
-                                           statistics = [S => 4.0])) isa NaturalityCase
-    @test_throws ArgumentError QTLSim.check_case(NaturalityCase(name = "x", params = Params(), to = :qtsim, criterion = :band,
-                                                                statistics = [S => 4.0]))
+    @test QTLSim.check_case(
+        NaturalityCase(
+            name = "x", params = Params(), to = :qtsim, criterion = :welch,
+            statistics = [S => 4.0]
+        )
+    ) isa NaturalityCase
+    @test_throws ArgumentError QTLSim.check_case(
+        NaturalityCase(
+            name = "x", params = Params(), to = :qtsim, criterion = :band,
+            statistics = [S => 4.0]
+        )
+    )
     # :diff: the point estimate alone, no allowance for sampling error
     A = QTLSim.Statistic("x", out -> out.x; scale = _ -> 1.0)
     @test QTLSim.compare_stat(:diff, A, 0.1, :kernel, :moments, outs, [(x = 1.09,)]).pass
@@ -212,22 +250,28 @@ end
 
     # the :qtsim backend: QTSim's model only, checked before anything runs
     L = lifecycle(); g = L.generation
-    p = Params(Sample = 10, PopSize = 100, NoQTL = 1, Ploidy = 2, NoGenerations = 300, PhenotypeVar = 0.02, Heritability = 0.5,
-               MutationScalar = 0.02, MutationRatePerGamete = 0.5, InitFitnessSD = 0.3)
+    p = Params(
+        Sample = 10, PopSize = 100, NoQTL = 1, Ploidy = 2, NoGenerations = 300, PhenotypeVar = 0.02, Heritability = 0.5,
+        MutationScalar = 0.02, MutationRatePerGamete = 0.5, InitFitnessSD = 0.3
+    )
     st = QTLSim.window_mean(:geno_var, 200:299)
-    q(cycle, pq; kw...) = check_naturality(cycle, pq; to = :qtsim, criterion = :welch, statistic = st, tolerance = 4.0,
-                                           replicates = 2, options = (qtsim = (qtsim = "/nonexistent/QTSim",),), kw...)
-    for bad in ((Drift = true,), (NoTraits = 2,), (MoveType = :periodic,), (Demography = :beverton_holt,),
-                (Selection = :fecundity,), (CrossoverModel = :all,), (Plasticity = 0.5,), (PlasticityCostSD = 1.0,))
+    q(cycle, pq; kw...) = check_naturality(
+        cycle, pq; to = :qtsim, criterion = :welch, statistic = st, tolerance = 4.0,
+        replicates = 2, options = (qtsim = (qtsim = "/nonexistent/QTSim",),), kw...
+    )
+    for bad in (
+            (Drift = true,), (NoTraits = 2,), (MoveType = :periodic,), (Demography = :beverton_holt,),
+            (Selection = :fecundity,), (CrossoverModel = :all,), (Plasticity = 0.5,), (PlasticityCostSD = 1.0,),
+        )
         @test_throws ArgumentError q(nothing, Params(p; bad...))
     end
     @test_throws ArgumentError q(withparams(g; ω = 0.3), p)
     @test_throws ArgumentError q(g ⊗ g, fill(p, 2))
     # QTSim's table, as QTSim prints it (six decimals; no line for the generation that died)
     txt = "Generations:\t300\nGeneration\tPhenotype Mean\tPhenotype Ratio\tGenotype Var\tP Survived\tFitness Function Mean\t" *
-          "Fitness Function SD\tSurviving Slope\tSurviving Standardised Slope\tw\t\n" *
-          "0\t0.001000\t0.010000\t0.000123\t95\t0.000000\t0.300000\t0.1\t0.2\t0.3\t\n" *
-          "10\t-0.002000\t-0.020000\t0.000456\t97\t0.000000\t0.300000\t0.1\t0.2\t0.3\t\nPop all died.\n"
+        "Fitness Function SD\tSurviving Slope\tSurviving Standardised Slope\tw\t\n" *
+        "0\t0.001000\t0.010000\t0.000123\t95\t0.000000\t0.300000\t0.1\t0.2\t0.3\t\n" *
+        "10\t-0.002000\t-0.020000\t0.000456\t97\t0.000000\t0.300000\t0.1\t0.2\t0.3\t\nPop all died.\n"
     t = Ext.parse_qtsim(txt, p)
     @test t.gen == [0, 10] && t.pheno_mean == [0.001, -0.002] && t.geno_var == [0.000123, 0.000456] && t.nsurv == [95, 97]
     @test t.theta == [0.0, 0.0] && t.omega == [0.3, 0.3] && t.popsize == [100, 100] && t.extinct
@@ -236,15 +280,19 @@ end
     if Ext.harness_qtsim() === nothing
         @info "QTSim not found: the :qtsim runs are skipped"
     else
-        rq = check_naturality(nothing, p; to = :qtsim, criterion = :welch, statistic = [st, QTLSim.persistence(0)],
-                              tolerance = [4.0, 4.0], replicates = 4, seed = 9)
+        rq = check_naturality(
+            nothing, p; to = :qtsim, criterion = :welch, statistic = [st, QTLSim.persistence(0)],
+            tolerance = [4.0, 4.0], replicates = 4, seed = 9
+        )
         @test rq.pass && length(rq.values[:qtsim]) == 4
         o = rq.values[:qtsim][1]
         @test o.gen == collect(0:10:290) && !o.extinct && o.geno_var[1] == 0 && o.geno_var[end] > 0 && all(==(100), o.popsize)
         # different seeds, different runs; the same seed, the same run
         @test rq.values[:qtsim][1].geno_var != rq.values[:qtsim][2].geno_var
-        @test check_naturality(nothing, p; to = :qtsim, criterion = :welch, statistic = st, tolerance = 4.0, replicates = 1,
-                               seed = 9).values[:qtsim][1] == o
+        @test check_naturality(
+            nothing, p; to = :qtsim, criterion = :welch, statistic = st, tolerance = 4.0, replicates = 1,
+            seed = 9
+        ).values[:qtsim][1] == o
     end
 end
 
@@ -282,7 +330,7 @@ end
         end
     end
     @test_throws ArgumentError id_morphism(:bogus)
-    @test_throws ArgumentError ModelMorphism(:bogus, :moments, Dict{Symbol,Function}())
+    @test_throws ArgumentError ModelMorphism(:bogus, :moments, Dict{Symbol, Function}())
     @test_throws ArgumentError compose_morphisms(id_morphism(:kernel), id_morphism(:moments))
     @test_throws ArgumentError compose_morphisms(kernel_to_moments_morphism(), kernel_to_eidos_morphism())
 
@@ -293,8 +341,10 @@ end
     @test α.source_functor === :moments && α.target_functor === :moments
     @test_throws ArgumentError moments_closure_morphism(:aggregate, :multilocus)
 
-    p = Params(PopSize = 200, NoQTL = 20, Ploidy = 2, PhenotypeVar = 1.0, Heritability = 0.5,
-               MutationScalar = 0.01, MutationRatePerGamete = 0.002, InitFitnessSD = 2.0)
+    p = Params(
+        PopSize = 200, NoQTL = 20, Ploidy = 2, PhenotypeVar = 1.0, Heritability = 0.5,
+        MutationScalar = 0.01, MutationRatePerGamete = 0.002, InitFitnessSD = 2.0
+    )
     α2 = QTLSim.rare_alleles_effect(p, :rare_local)
     cov0 = Ext.DemeCov(p, [float(p.PopSize)], [0.5]; α2, drift = false, localal = true)
     cov0.gain .= 0.05
@@ -357,13 +407,15 @@ end
 
 @testset "ModelMorphism check_naturality: exact 0 defect natural transformations" begin
     L = lifecycle(); g = L.generation
-    p = Params(PopSize = 200, NoQTL = 20, Ploidy = 2, NoGenerations = 100, PhenotypeVar = 1.0, Heritability = 0.5,
-               MutationScalar = 0.01, MutationRatePerGamete = 0.01, InitFitnessSD = 2.0, Sample = 10)
+    p = Params(
+        PopSize = 200, NoQTL = 20, Ploidy = 2, NoGenerations = 100, PhenotypeVar = 1.0, Heritability = 0.5,
+        MutationScalar = 0.01, MutationRatePerGamete = 0.01, InitFitnessSD = 2.0, Sample = 10
+    )
     cov1 = Ext.DemeCov(p, [float(p.PopSize)], [0.4]; drift = false)
     m0 = Ext.Moments(p; zbar = 0.3, VG = 0.4, cov = cov1)
 
     # 1. Identity on :moments (single deme, all 7 steps)
-    rep_id = check_naturality(id_morphism(:moments), g, m0; tol = 1e-12)
+    rep_id = check_naturality(id_morphism(:moments), g, m0; tol = 1.0e-12)
     @test rep_id isa NaturalityReport
     @test rep_id.pass && rep_id.is_exact && rep_id.max_defect == 0.0 && rep_id.total_defect == 0.0
     @test rep_id.first_failure === nothing && QTLSim.first_failure(rep_id) === nothing
@@ -377,15 +429,17 @@ end
     dm0 = Ext.DemeMoments([Ext.Moments(p; zbar = zs0[i], VG = vs0[i], cov = cov3, idx = i) for i in 1:k])
     M_isl = island_migration(k, 0.08)
     pipe_meta = (L.develop ⊗ L.develop ⊗ L.develop) ⋅
-                (L.select ⊗ L.select ⊗ L.select) ⋅
-                (L.reproduce ⊗ L.reproduce ⊗ L.reproduce) ⋅
-                (L.mutate ⊗ L.mutate ⊗ L.mutate) ⋅
-                (L.swap ⊗ L.swap ⊗ L.swap) ⋅
-                L.migrate(k)
-    rep_isl = check_naturality(deme_permutation_morphism([2, 3, 1]; functor = :moments),
-                               pipe_meta, dm0; tol = 1e-12, migration_rate = M_isl)
-    @test rep_isl.pass && rep_isl.is_exact && rep_isl.max_defect <= 1e-13
-    @test rep_isl.steps[end].step === :migrate && rep_isl.steps[end].defect <= 1e-13
+        (L.select ⊗ L.select ⊗ L.select) ⋅
+        (L.reproduce ⊗ L.reproduce ⊗ L.reproduce) ⋅
+        (L.mutate ⊗ L.mutate ⊗ L.mutate) ⋅
+        (L.swap ⊗ L.swap ⊗ L.swap) ⋅
+        L.migrate(k)
+    rep_isl = check_naturality(
+        deme_permutation_morphism([2, 3, 1]; functor = :moments),
+        pipe_meta, dm0; tol = 1.0e-12, migration_rate = M_isl
+    )
+    @test rep_isl.pass && rep_isl.is_exact && rep_isl.max_defect <= 1.0e-13
+    @test rep_isl.steps[end].step === :migrate && rep_isl.steps[end].defect <= 1.0e-13
 
     # 3. Circular stepping stone: rotation is exact (0 defect), non-automorphism fails ONLY at :migrate
     k4 = 4
@@ -394,50 +448,60 @@ end
     dm4 = Ext.DemeMoments([Ext.Moments(p; zbar = zs4[i], VG = vs4[i], cov = cov4, idx = i) for i in 1:k4])
     M_ring = stepping_stone(k4, 0.06; circular = true)
     pipe4 = (g ⊗ g ⊗ g ⊗ g) ⋅ L.migrate(k4)
-    rep_rot = check_naturality(deme_permutation_morphism([2, 3, 4, 1]; functor = :moments),
-                               pipe4, dm4; tol = 1e-12, migration_rate = M_ring)
-    @test rep_rot.pass && rep_rot.is_exact && rep_rot.max_defect <= 1e-13
-    rep_nonauto = check_naturality(deme_permutation_morphism([1, 3, 2, 4]; functor = :moments),
-                                   pipe4, dm4; tol = 1e-12, migration_rate = M_ring)
-    @test !rep_nonauto.pass && rep_nonauto.first_failure.step === :migrate && rep_nonauto.first_failure.defect > 1e-4
-    @test rep_nonauto.steps[1].defect <= 1e-13
+    rep_rot = check_naturality(
+        deme_permutation_morphism([2, 3, 4, 1]; functor = :moments),
+        pipe4, dm4; tol = 1.0e-12, migration_rate = M_ring
+    )
+    @test rep_rot.pass && rep_rot.is_exact && rep_rot.max_defect <= 1.0e-13
+    rep_nonauto = check_naturality(
+        deme_permutation_morphism([1, 3, 2, 4]; functor = :moments),
+        pipe4, dm4; tol = 1.0e-12, migration_rate = M_ring
+    )
+    @test !rep_nonauto.pass && rep_nonauto.first_failure.step === :migrate && rep_nonauto.first_failure.defect > 1.0e-4
+    @test rep_nonauto.steps[1].defect <= 1.0e-13
 
     # 4. Exact plasticity conjugacy natural transformation (plastic rate k ⇒ plain rate (1 - φ)k)
-    p_pl = Params(p; MoveFitnessSDGen = 0, MoveType = :continuous, MoveFitnessSD = 0.04,
-                  Plasticity = 1.5, OptimumSlope = 2.0)
+    p_pl = Params(
+        p; MoveFitnessSDGen = 0, MoveType = :continuous, MoveFitnessSD = 0.04,
+        Plasticity = 1.5, OptimumSlope = 2.0
+    )
     p_no = Params(p; MoveFitnessSDGen = 0, MoveType = :continuous, MoveFitnessSD = 0.01)
     m_pl = Ext.Moments(p_pl; zbar = 0.1, VG = 0.4, cov = Ext.DemeCov(p_pl, [float(p.PopSize)], [0.4]; drift = false))
-    rep_conj = check_naturality(moments_conjugacy_morphism(p_pl, p_no), g, m_pl; tol = 1e-12)
-    @test rep_conj.pass && rep_conj.is_exact && rep_conj.max_defect <= 1e-12
+    rep_conj = check_naturality(moments_conjugacy_morphism(p_pl, p_no), g, m_pl; tol = 1.0e-12)
+    @test rep_conj.pass && rep_conj.is_exact && rep_conj.max_defect <= 1.0e-12
 
     # 5. Exact closure reductions: haploid :multilocus ⇒ :aggregate and 1-deme :rare_local ⇒ :rare_alleles
     ph = Params(p; Ploidy = 1, NoQTL = 10)
     mh = Ext.Moments(ph; zbar = 0.2, VG = 0.3, cov = Ext.DemeCov(ph, [float(ph.PopSize)], [0.3]; drift = false))
-    rep_hap = check_naturality(moments_closure_morphism(:multilocus, :aggregate), g, mh; tol = 1e-12)
-    @test rep_hap.pass && rep_hap.is_exact && rep_hap.max_defect <= 1e-12
+    rep_hap = check_naturality(moments_closure_morphism(:multilocus, :aggregate), g, mh; tol = 1.0e-12)
+    @test rep_hap.pass && rep_hap.is_exact && rep_hap.max_defect <= 1.0e-12
 
     α2_1 = QTLSim.rare_alleles_effect(p, :rare_local)
     m_rl = Ext.Moments(p; zbar = 0.2, VG = 0.4, cov = Ext.DemeCov(p, [float(p.PopSize)], [0.4]; α2 = α2_1, drift = false, localal = true))
-    rep_rl = check_naturality(moments_closure_morphism(:rare_local, :rare_alleles), g, m_rl; tol = 1e-12)
-    @test rep_rl.pass && rep_rl.is_exact && rep_rl.max_defect <= 1e-12
+    rep_rl = check_naturality(moments_closure_morphism(:rare_local, :rare_alleles), g, m_rl; tol = 1.0e-12)
+    @test rep_rl.pass && rep_rl.is_exact && rep_rl.max_defect <= 1.0e-12
 
     # 6. Exact :eidos ⇒ :eidos natural transformations (identity and bijective pop renaming, including swap)
     e0 = EidosState(:Zygotes, "", ["p1"])
-    rep_e_id = check_naturality(id_morphism(:eidos), g, e0; tol = 1e-12)
+    rep_e_id = check_naturality(id_morphism(:eidos), g, e0; tol = 1.0e-12)
     @test rep_e_id.pass && rep_e_id.is_exact && rep_e_id.max_defect == 0.0
     e2 = EidosState(:Zygotes, "", ["p1", "p2"])
     pipe_e2 = (L.develop ⊗ L.develop) ⋅ (L.select ⊗ L.select) ⋅ (L.reproduce ⊗ L.reproduce) ⋅
-              (L.mutate ⊗ L.mutate) ⋅ (L.swap ⊗ L.swap) ⋅ L.migrate(2)
-    rep_e_ren = check_naturality(eidos_rename_morphism(Dict("p1" => "north", "p2" => "south")),
-                                 pipe_e2, e2; tol = 1e-12, migration_rate = 0.05)
+        (L.mutate ⊗ L.mutate) ⋅ (L.swap ⊗ L.swap) ⋅ L.migrate(2)
+    rep_e_ren = check_naturality(
+        eidos_rename_morphism(Dict("p1" => "north", "p2" => "south")),
+        pipe_e2, e2; tol = 1.0e-12, migration_rate = 0.05
+    )
     @test rep_e_ren.pass && rep_e_ren.is_exact && rep_e_ren.max_defect == 0.0
-    rep_e_swap = check_naturality(eidos_rename_morphism(Dict("p1" => "p2", "p2" => "p1")),
-                                  pipe_e2, e2; tol = 1e-12, migration_rate = 0.05)
+    rep_e_swap = check_naturality(
+        eidos_rename_morphism(Dict("p1" => "p2", "p2" => "p1")),
+        pipe_e2, e2; tol = 1.0e-12, migration_rate = 0.05
+    )
     @test rep_e_swap.pass && rep_e_swap.is_exact && rep_e_swap.max_defect == 0.0
 
     # 7. Exact :kernel ⇒ :kernel identity
     w0 = World(p); rng = Xoshiro(9); setgenomes!(w0, 0.05 .* randn(rng, p.NoQTL, p.Ploidy, p.PopSize)); init_env!(w0, rng)
-    rep_k_id = check_naturality(id_morphism(:kernel), g, w0; tol = 1e-12, seed = 42)
+    rep_k_id = check_naturality(id_morphism(:kernel), g, w0; tol = 1.0e-12, seed = 42)
     @test rep_k_id.pass && rep_k_id.is_exact && rep_k_id.max_defect == 0.0
 end
 
@@ -445,45 +509,59 @@ end
     L = lifecycle(); g = L.generation
 
     # 1. Diploid :multilocus ⇒ :aggregate: exact 0 everywhere except explicit LD closure defect at :reproduce
-    p = Params(PopSize = 500, NoQTL = 20, Ploidy = 2, PhenotypeVar = 1.0, Heritability = 0.5,
-               MutationScalar = 0.02, MutationRatePerGamete = 0.01, InitFitnessSD = 2.0, RecombPoissonMean = 3.0)
+    p = Params(
+        PopSize = 500, NoQTL = 20, Ploidy = 2, PhenotypeVar = 1.0, Heritability = 0.5,
+        MutationScalar = 0.02, MutationRatePerGamete = 0.01, InitFitnessSD = 2.0, RecombPoissonMean = 3.0
+    )
     m_ml = Ext.Moments(p; zbar = 0.0, VG = 1.5, cov = Ext.DemeCov(p, [float(p.PopSize)], [1.5]; drift = false))
-    rep_ml_ag = check_naturality(moments_closure_morphism(:multilocus, :aggregate), g, m_ml; tol = 1e-6)
+    rep_ml_ag = check_naturality(moments_closure_morphism(:multilocus, :aggregate), g, m_ml; tol = 1.0e-6)
     @test !rep_ml_ag.pass && !rep_ml_ag.is_exact
     @test rep_ml_ag.first_failure !== nothing && rep_ml_ag.first_failure.step === :reproduce
-    @test rep_ml_ag.first_failure.defect > 1e-2
-    @test all(s -> s.defect <= 1e-12, filter(s -> s.step !== :reproduce, rep_ml_ag.steps))
+    @test rep_ml_ag.first_failure.defect > 1.0e-2
+    @test all(s -> s.defect <= 1.0e-12, filter(s -> s.step !== :reproduce, rep_ml_ag.steps))
 
     # 2. House-of-cards :rare_alleles ⇒ :multilocus: exact 0 everywhere except explicit fourth-cumulant defect at :select
-    p_hoc = Params(PopSize = 500, NoQTL = 20, Ploidy = 2, PhenotypeVar = 1.0, Heritability = 0.5,
-                   MutationScalar = 0.05, MutationRatePerGamete = 1e-4, InitFitnessSD = 2.0)
+    p_hoc = Params(
+        PopSize = 500, NoQTL = 20, Ploidy = 2, PhenotypeVar = 1.0, Heritability = 0.5,
+        MutationScalar = 0.05, MutationRatePerGamete = 1.0e-4, InitFitnessSD = 2.0
+    )
     α2_hoc = QTLSim.rare_alleles_effect(p_hoc, :rare_alleles)
     m_ra = Ext.Moments(p_hoc; zbar = 0.0, VG = 0.5, cov = Ext.DemeCov(p_hoc, [float(p_hoc.PopSize)], [0.5]; α2 = α2_hoc, drift = false))
-    rep_ra_ml = check_naturality(moments_closure_morphism(:rare_alleles, :multilocus), g, m_ra; tol = 1e-6)
+    rep_ra_ml = check_naturality(moments_closure_morphism(:rare_alleles, :multilocus), g, m_ra; tol = 1.0e-6)
     @test !rep_ra_ml.pass && rep_ra_ml.first_failure.step === :select
-    @test rep_ra_ml.first_failure.defect > 1e-4
-    @test all(s -> s.defect <= 1e-12, filter(s -> s.step !== :select, rep_ra_ml.steps))
+    @test rep_ra_ml.first_failure.defect > 1.0e-4
+    @test all(s -> s.defect <= 1.0e-12, filter(s -> s.step !== :select, rep_ra_ml.steps))
 
     # 3. :rare_local ⇒ :rare_alleles on 2 demes with divergent local optima & migration: defect at :select
-    p_loc = Params(PopSize = 200, NoQTL = 20, Ploidy = 2, PhenotypeVar = 2.0, Heritability = 0.5,
-                   MutationScalar = 1e-3, MutationRatePerGamete = 2e-4, InitFitnessSD = 3.0)
+    p_loc = Params(
+        PopSize = 200, NoQTL = 20, Ploidy = 2, PhenotypeVar = 2.0, Heritability = 0.5,
+        MutationScalar = 1.0e-3, MutationRatePerGamete = 2.0e-4, InitFitnessSD = 3.0
+    )
     α2_loc = fill(QTLSim.rare_alleles_effect(p_loc, :rare_local), 2)
     cov_loc = Ext.DemeCov(p_loc, [200.0, 200.0], [0.4, 0.4]; α2 = α2_loc, drift = false, localal = true)
-    dm_loc = Ext.DemeMoments([Ext.Moments(p_loc; zbar = -0.5, VG = 0.4, cov = cov_loc, idx = 1),
-                              Ext.Moments(p_loc; zbar = 0.5, VG = 0.4, cov = cov_loc, idx = 2)])
+    dm_loc = Ext.DemeMoments(
+        [
+            Ext.Moments(p_loc; zbar = -0.5, VG = 0.4, cov = cov_loc, idx = 1),
+            Ext.Moments(p_loc; zbar = 0.5, VG = 0.4, cov = cov_loc, idx = 2),
+        ]
+    )
     # Populate sinv via one select, then migrate to compute local gain Λ > 0, then check select
     dm_loc.demes[1].θ = -2.0; dm_loc.demes[2].θ = 2.0
     dm_loc.demes[1].sinv = 1.0 / (3.0^2 + 1.4); dm_loc.demes[2].sinv = 1.0 / (3.0^2 + 1.4)
     pipe_loc = L.migrate(2) ⋅ (L.develop ⊗ L.develop) ⋅
-               (withparams(L.select, p_loc; θ = -2.0) ⊗ withparams(L.select, p_loc; θ = 2.0))
-    rep_loc = check_naturality(moments_closure_morphism(:rare_local, :rare_alleles),
-                               pipe_loc, dm_loc; tol = 1e-8, migration_rate = 0.05)
-    @test !rep_loc.pass && rep_loc.max_defect > 1e-6
-    @test rep_loc.steps[1].step === :migrate && rep_loc.steps[1].defect <= 1e-12
+        (withparams(L.select, p_loc; θ = -2.0) ⊗ withparams(L.select, p_loc; θ = 2.0))
+    rep_loc = check_naturality(
+        moments_closure_morphism(:rare_local, :rare_alleles),
+        pipe_loc, dm_loc; tol = 1.0e-8, migration_rate = 0.05
+    )
+    @test !rep_loc.pass && rep_loc.max_defect > 1.0e-6
+    @test rep_loc.steps[1].step === :migrate && rep_loc.steps[1].defect <= 1.0e-12
 
     # 4. :kernel ⇒ :moments step-level naturality via naturality_steps + vertical composition
-    ps = Params(PopSize = 1000, NoQTL = 100, Ploidy = 2, PhenotypeVar = 1.0, Heritability = 0.5,
-                MutationScalar = 0.02, MutationRatePerGamete = 0.01, InitFitnessSD = 4.0, RecombPoissonMean = 3.0)
+    ps = Params(
+        PopSize = 1000, NoQTL = 100, Ploidy = 2, PhenotypeVar = 1.0, Heritability = 0.5,
+        MutationScalar = 0.02, MutationRatePerGamete = 0.01, InitFitnessSD = 4.0, RecombPoissonMean = 3.0
+    )
     rng = Xoshiro(1)
     w0 = World(Params(ps; NoGenerations = 2000)); run!(w0, rng; record = false)
     Ext.linkage_equilibrium!(w0, rng)
@@ -494,9 +572,11 @@ end
 
     rep_agg = check_naturality(k2m_agg, g, w0; tol = 0.1, replicates = 60, seed = 1, relative = true)
     @test !rep_agg.pass && rep_agg.first_failure !== nothing && rep_agg.first_failure.step === :reproduce
-    @test rep_agg.first_failure.relative_defect > 0.10
-    @test all(s -> s.defect == 0.0 && s.se == 0.0,
-              filter(s -> s.step in (:develop, :record, :rescale, :swap), rep_agg.steps))
+    @test rep_agg.first_failure.relative_defect > 0.1
+    @test all(
+        s -> s.defect == 0.0 && s.se == 0.0,
+        filter(s -> s.step in (:develop, :record, :rescale, :swap), rep_agg.steps)
+    )
 
     rep_ml = check_naturality(k2m_ml, g, w0; tol = 0.1, replicates = 60, seed = 1, relative = true)
     @test rep_ml.pass
@@ -505,7 +585,7 @@ end
     # Vertical composite (moments_closure ⋅ kernel_to_moments(:multilocus)) reproduces kernel_to_moments(:aggregate)
     rep_comp = check_naturality(k2m_comp, g, w0; tol = 0.1, replicates = 60, seed = 1, relative = true)
     @test !rep_comp.pass && rep_comp.first_failure.step === :reproduce
-    @test isapprox(rep_comp.first_failure.defect, rep_agg.first_failure.defect; rtol = 1e-12)
+    @test isapprox(rep_comp.first_failure.defect, rep_agg.first_failure.defect; rtol = 1.0e-12)
 
     # Pretty-printing smoke test
     txt = sprint(show, MIME"text/plain"(), rep_agg)

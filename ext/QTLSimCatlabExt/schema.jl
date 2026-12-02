@@ -22,10 +22,10 @@
     fitness::Attr(Individual, Trait)
 end
 
-@acset_type PopulationACSet(SchPopulation, index=[:owner])
+@acset_type PopulationACSet(SchPopulation, index = [:owner])
 
 "The population ACSet, with `Float64` allele effects and traits."
-const Population = PopulationACSet{Float64,Float64}
+const Population = PopulationACSet{Float64, Float64}
 
 population_schema() = SchPopulation
 function population_schema(kind::Symbol)
@@ -38,7 +38,7 @@ end
 The population ACSet of a model of several traits: the same schema, with vector-valued
 allele effects and traits (one entry per trait). Only the attribute types change.
 """
-const TraitPopulation = PopulationACSet{Vector{Float64},Vector{Float64}}
+const TraitPopulation = PopulationACSet{Vector{Float64}, Vector{Float64}}
 
 function lift(w::World)
     w.traits === nothing || return lift_traits(w)
@@ -58,7 +58,7 @@ function lift(w::World)
             set_subpart!(pop, a, :effect, G[l, c, i])
         end
     end
-    pop
+    return pop
 end
 
 # genotype via the preimage owner⁻¹(i), which `incident` returns
@@ -71,7 +71,7 @@ function genotypes(pop::Population)
             g[i] += eff[a]
         end
     end
-    g
+    return g
 end
 
 phenotypes(pop::Population) = genotypes(pop) .+ pop[:, :env]
@@ -94,7 +94,7 @@ function lift_traits(w::World)
             set_subpart!(pop, a, :effect, G[:, l, c, i])
         end
     end
-    pop
+    return pop
 end
 
 # a genotype is the sum of the effect vectors of the preimage owner⁻¹(i)
@@ -121,7 +121,7 @@ function lower!(pop::TraitPopulation, w::World)
         w.traits.E[:, i] = pop[i, :env]
     end
     w.N = N
-    QTLSim.develop!(w)
+    return QTLSim.develop!(w)
 end
 
 # alleles of each individual in stored order, reshaped column-major to (L, P)
@@ -132,24 +132,28 @@ function genome_from_acset(pop::Population, L::Int, P::Int)
     @inbounds for i in 1:N
         as = incident(pop, i, :owner)
         length(as) == L * P ||
-            throw(ArgumentError("individual $i has $(length(as)) alleles, expected $(L*P)"))
+            throw(ArgumentError("individual $i has $(length(as)) alleles, expected $(L * P)"))
         for (k, a) in enumerate(as)
             genome[(k - 1) % L + 1, (k - 1) ÷ L + 1, i] = eff[a]
         end
     end
-    genome
+    return genome
 end
 
 function lower!(pop::Population, w::World)
     p = w.p
     n = nparts(pop, :Individual)
     (p.Demography === :fixed ? n == p.PopSize : 1 <= n <= p.PopSize) ||
-        throw(ArgumentError("the population has $n individuals; the World holds PopSize = $(p.PopSize)" *
-                            (p.Demography === :fixed ? "" : " at most")))
+        throw(
+        ArgumentError(
+            "the population has $n individuals; the World holds PopSize = $(p.PopSize)" *
+                (p.Demography === :fixed ? "" : " at most")
+        )
+    )
     setgenomes!(w, genome_from_acset(pop, p.NoQTL, p.Ploidy))
     w.env[1:n] .= pop[:, :env]
     w.N = n
-    QTLSim.develop!(w)                 # keep genotype and phenotype in step with the new genomes
+    return QTLSim.develop!(w)                 # keep genotype and phenotype in step with the new genomes
 end
 
 
@@ -212,14 +216,14 @@ end
 
 @acset_type StructuredPopulationACSet(
     SchStructuredPopulation,
-    index=[:ind_deme, :hap_ind, :allele_hap, :allele_locus, :trait_ind]
+    index = [:ind_deme, :hap_ind, :allele_hap, :allele_locus, :trait_ind]
 )
 
 "Multi-sort isomorphism-invariant population ACSet for one quantitative trait."
-const StructuredPopulation = StructuredPopulationACSet{String,Int,Float64,Float64,Float64}
+const StructuredPopulation = StructuredPopulationACSet{String, Int, Float64, Float64, Float64}
 
 "Multi-sort isomorphism-invariant population ACSet for several correlated traits."
-const StructuredTraitPopulation = StructuredPopulationACSet{String,Int,Float64,Vector{Float64},Float64}
+const StructuredTraitPopulation = StructuredPopulationACSet{String, Int, Float64, Vector{Float64}, Float64}
 
 structured_population_schema() = SchStructuredPopulation
 
@@ -227,14 +231,16 @@ structured_population_schema() = SchStructuredPopulation
 # phenotype attributes bit-identical under every permutation of loci and haplotypes.
 _canonical_sum(vals::AbstractVector{Float64}) = isempty(vals) ? 0.0 : sum(sort!(copy(vals)))
 
-function _build_structured_population(ws::AbstractVector{World};
-                                      deme_names = nothing,
-                                      ind_sex = "hermaphrodite",
-                                      ind_ids = nothing,
-                                      phased::Bool = false,
-                                      locus_names = nothing,
-                                      locus_positions = nothing,
-                                      locus_effects = nothing)
+function _build_structured_population(
+        ws::AbstractVector{World};
+        deme_names = nothing,
+        ind_sex = "hermaphrodite",
+        ind_ids = nothing,
+        phased::Bool = false,
+        locus_names = nothing,
+        locus_positions = nothing,
+        locus_effects = nothing
+    )
     isempty(ws) && throw(ArgumentError("cannot build a population ACSet from zero demes"))
     p0 = first(ws).p
     L, P, nt = p0.NoQTL, p0.Ploidy, p0.NoTraits
@@ -285,14 +291,18 @@ function _build_structured_population(ws::AbstractVector{World};
         end
         for i in 1:w.N
             ind_counter += 1
-            ind = add_part!(pop, :Individual;
-                            ind_deme = d,
-                            ind_sex = ind_sex isa AbstractVector ? String(ind_sex[ind_counter]) : String(ind_sex),
-                            ind_id = ind_ids === nothing ? "" : String(ind_ids[ind_counter]))
+            ind = add_part!(
+                pop, :Individual;
+                ind_deme = d,
+                ind_sex = ind_sex isa AbstractVector ? String(ind_sex[ind_counter]) : String(ind_sex),
+                ind_id = ind_ids === nothing ? "" : String(ind_ids[ind_counter])
+            )
             for c in 1:P
-                h = add_part!(pop, :Haplotype;
-                              hap_ind = ind,
-                              hap_ploidy_slot = phased ? c : 0)
+                h = add_part!(
+                    pop, :Haplotype;
+                    hap_ind = ind,
+                    hap_ploidy_slot = phased ? c : 0
+                )
                 for l in 1:L
                     st = if is_multi
                         effs[l] == 1.0 ? Vector{Float64}(G[:, l, c, i]) : Vector{Float64}(G[:, l, c, i] ./ effs[l])
@@ -321,32 +331,40 @@ function _build_structured_population(ws::AbstractVector{World};
             end
         end
     end
-    pop
+    return pop
 end
 
-function to_population_acset(w::World;
-                             deme_name = "",
-                             ind_sex = "hermaphrodite",
-                             ind_ids = nothing,
-                             phased::Bool = false,
-                             locus_names = nothing,
-                             locus_positions = nothing,
-                             locus_effects = nothing)
+function to_population_acset(
+        w::World;
+        deme_name = "",
+        ind_sex = "hermaphrodite",
+        ind_ids = nothing,
+        phased::Bool = false,
+        locus_names = nothing,
+        locus_positions = nothing,
+        locus_effects = nothing
+    )
     dnames = deme_name == "" ? nothing : [String(deme_name)]
-    _build_structured_population([w]; deme_names = dnames, ind_sex, ind_ids, phased,
-                                 locus_names, locus_positions, locus_effects)
+    return _build_structured_population(
+        [w]; deme_names = dnames, ind_sex, ind_ids, phased,
+        locus_names, locus_positions, locus_effects
+    )
 end
 
-function to_population_acset(s::Stratified;
-                             deme_names = nothing,
-                             ind_sex = "hermaphrodite",
-                             ind_ids = nothing,
-                             phased::Bool = false,
-                             locus_names = nothing,
-                             locus_positions = nothing,
-                             locus_effects = nothing)
-    _build_structured_population(s.demes; deme_names, ind_sex, ind_ids, phased,
-                                 locus_names, locus_positions, locus_effects)
+function to_population_acset(
+        s::Stratified;
+        deme_names = nothing,
+        ind_sex = "hermaphrodite",
+        ind_ids = nothing,
+        phased::Bool = false,
+        locus_names = nothing,
+        locus_positions = nothing,
+        locus_effects = nothing
+    )
+    return _build_structured_population(
+        s.demes; deme_names, ind_sex, ind_ids, phased,
+        locus_names, locus_positions, locus_effects
+    )
 end
 
 # Additive genotype on a StructuredPopulationACSet, computed via hom incidence (order-independent)
@@ -364,7 +382,7 @@ function genotypes(pop::StructuredPopulation)
         end
         g[i] = isempty(buf) ? 0.0 : sum(sort!(buf))
     end
-    g
+    return g
 end
 
 function genotypes(pop::StructuredTraitPopulation)
@@ -372,7 +390,7 @@ function genotypes(pop::StructuredTraitPopulation)
     N == 0 && return Vector{Float64}[]
     # infer trait dimensionality from the first allele or env_k traits
     nt = nparts(pop, :Allele) > 0 ? length(pop[1, :allele_state]) :
-         count(t -> startswith(pop[t, :trait_name], "env_"), incident(pop, 1, :trait_ind))
+        count(t -> startswith(pop[t, :trait_name], "env_"), incident(pop, 1, :trait_ind))
     out = Vector{Vector{Float64}}(undef, N)
     bufs = [Float64[] for _ in 1:nt]
     for i in 1:N
@@ -389,7 +407,7 @@ function genotypes(pop::StructuredTraitPopulation)
         end
         out[i] = Float64[isempty(bufs[k]) ? 0.0 : sum(sort!(bufs[k])) for k in 1:nt]
     end
-    out
+    return out
 end
 
 function phenotypes(pop::StructuredPopulation)
@@ -404,7 +422,7 @@ function phenotypes(pop::StructuredPopulation)
             end
         end
     end
-    z
+    return z
 end
 
 function phenotypes(pop::StructuredTraitPopulation)
@@ -423,14 +441,14 @@ function phenotypes(pop::StructuredTraitPopulation)
             end
         end
     end
-    out
+    return out
 end
 
 # Canonical locus ordering for round-trip to dense arrays: ascending locus_position when distinct
 function _canonical_locus_order(pop::StructuredPopulationACSet)
     L = nparts(pop, :Locus)
     pos = Float64[pop[l, :locus_position] for l in 1:L]
-    length(unique(pos)) == L ? sortperm(pos) : collect(1:L)
+    return length(unique(pos)) == L ? sortperm(pos) : collect(1:L)
 end
 
 function from_population_acset!(pop::StructuredPopulationACSet, w::World; deme::Integer = 1)
@@ -444,12 +462,16 @@ function from_population_acset!(pop::StructuredPopulationACSet, w::World; deme::
     L == p.NoQTL || throw(ArgumentError("ACSet has $L loci; World expects NoQTL = $(p.NoQTL)"))
 
     locus_order = _canonical_locus_order(pop)
-    locus_idx = Dict{Int,Int}(l => idx for (idx, l) in enumerate(locus_order))
+    locus_idx = Dict{Int, Int}(l => idx for (idx, l) in enumerate(locus_order))
     inds = sort!(collect(Int, incident(pop, deme, :ind_deme)))
     N = length(inds)
     (p.Demography === :fixed ? N == p.PopSize : 1 <= N <= p.PopSize) ||
-        throw(ArgumentError("deme $deme has $N individuals; World holds PopSize = $(p.PopSize)" *
-                            (p.Demography === :fixed ? "" : " at most")))
+        throw(
+        ArgumentError(
+            "deme $deme has $N individuals; World holds PopSize = $(p.PopSize)" *
+                (p.Demography === :fixed ? "" : " at most")
+        )
+    )
 
     P = p.Ploidy
     G = is_multi ? zeros(Float64, p.NoTraits, L, P, N) : zeros(Float64, L, P, N)
@@ -510,7 +532,7 @@ function from_population_acset!(pop::StructuredPopulationACSet, w::World; deme::
     end
     setgenomes!(w, G)
     w.N = N
-    QTLSim.develop!(w)
+    return QTLSim.develop!(w)
 end
 
 function from_population_acset(pop::StructuredPopulationACSet, p::Params)
@@ -524,7 +546,7 @@ function from_population_acset(pop::StructuredPopulationACSet, p::Params)
     for d in 1:D
         from_population_acset!(pop, s.demes[d]; deme = d)
     end
-    s
+    return s
 end
 
 function from_population_acset(pop::StructuredPopulationACSet, ps::AbstractVector{Params})
@@ -534,7 +556,7 @@ function from_population_acset(pop::StructuredPopulationACSet, ps::AbstractVecto
     for d in 1:D
         from_population_acset!(pop, s.demes[d]; deme = d)
     end
-    s
+    return s
 end
 
 function _check_perm(perm, n::Int, name::Symbol)
@@ -542,7 +564,7 @@ function _check_perm(perm, n::Int, name::Symbol)
     p = collect(Int, perm)
     (length(p) == n && sort(p) == collect(1:n)) ||
         throw(ArgumentError("$name must be a permutation of 1:$n; got $p"))
-    p
+    return p
 end
 
 function _inv_perm(p::Vector{Int})
@@ -550,16 +572,18 @@ function _inv_perm(p::Vector{Int})
     for (new_i, old_i) in enumerate(p)
         invp[old_i] = new_i
     end
-    invp
+    return invp
 end
 
-function permute_population(pop::StructuredPopulationACSet;
-                            deme_perm = nothing,
-                            ind_perm = nothing,
-                            hap_perm = nothing,
-                            locus_perm = nothing,
-                            allele_perm = nothing,
-                            trait_perm = nothing)
+function permute_population(
+        pop::StructuredPopulationACSet;
+        deme_perm = nothing,
+        ind_perm = nothing,
+        hap_perm = nothing,
+        locus_perm = nothing,
+        allele_perm = nothing,
+        trait_perm = nothing
+    )
     dp = _check_perm(deme_perm, nparts(pop, :Deme), :deme_perm)
     ip = _check_perm(ind_perm, nparts(pop, :Individual), :ind_perm)
     hp = _check_perm(hap_perm, nparts(pop, :Haplotype), :hap_perm)
@@ -603,7 +627,7 @@ function permute_population(pop::StructuredPopulationACSet;
         set_subpart!(out, new_t, :trait_ind, i_inv[pop[old_t, :trait_ind]])
         set_subpart!(out, new_t, :trait_value, pop[old_t, :trait_value])
     end
-    out
+    return out
 end
 
 function _resolve_part_subset(pop::StructuredPopulationACSet, ob::Symbol, ids, name_attr::Symbol)
@@ -636,17 +660,19 @@ function _resolve_part_subset(pop::StructuredPopulationACSet, ob::Symbol, ids, n
             throw(ArgumentError("unsupported $ob selector $(typeof(item))"))
         end
     end
-    out
+    return out
 end
 
-function _build_subpopulation_inclusion(pop::StructuredPopulationACSet,
-                                        d_old::Vector{Int}, i_old::Vector{Int},
-                                        h_old::Vector{Int}, l_old::Vector{Int},
-                                        a_old::Vector{Int}, t_old::Vector{Int})
-    d_map = Dict{Int,Int}(old => new for (new, old) in enumerate(d_old))
-    i_map = Dict{Int,Int}(old => new for (new, old) in enumerate(i_old))
-    h_map = Dict{Int,Int}(old => new for (new, old) in enumerate(h_old))
-    l_map = Dict{Int,Int}(old => new for (new, old) in enumerate(l_old))
+function _build_subpopulation_inclusion(
+        pop::StructuredPopulationACSet,
+        d_old::Vector{Int}, i_old::Vector{Int},
+        h_old::Vector{Int}, l_old::Vector{Int},
+        a_old::Vector{Int}, t_old::Vector{Int}
+    )
+    d_map = Dict{Int, Int}(old => new for (new, old) in enumerate(d_old))
+    i_map = Dict{Int, Int}(old => new for (new, old) in enumerate(i_old))
+    h_map = Dict{Int, Int}(old => new for (new, old) in enumerate(h_old))
+    l_map = Dict{Int, Int}(old => new for (new, old) in enumerate(l_old))
 
     sub = typeof(pop)()
     add_parts!(sub, :Deme, length(d_old))
@@ -684,13 +710,15 @@ function _build_subpopulation_inclusion(pop::StructuredPopulationACSet,
         set_subpart!(sub, new_t, :trait_value, pop[old_t, :trait_value])
     end
 
-    ACSetTransformation(sub, pop;
-                        Deme = d_old,
-                        Individual = i_old,
-                        Haplotype = h_old,
-                        Locus = l_old,
-                        Allele = a_old,
-                        Trait = t_old)
+    return ACSetTransformation(
+        sub, pop;
+        Deme = d_old,
+        Individual = i_old,
+        Haplotype = h_old,
+        Locus = l_old,
+        Allele = a_old,
+        Trait = t_old
+    )
 end
 
 function deme_inclusion(pop::StructuredPopulationACSet, deme_ids)
@@ -703,7 +731,7 @@ function deme_inclusion(pop::StructuredPopulationACSet, deme_ids)
     l_old = collect(Int, parts(pop, :Locus))
     a_old = Int[a for a in parts(pop, :Allele) if pop[a, :allele_hap] in h_set]
     t_old = Int[t for t in parts(pop, :Trait) if pop[t, :trait_ind] in i_set]
-    _build_subpopulation_inclusion(pop, d_old, i_old, h_old, l_old, a_old, t_old)
+    return _build_subpopulation_inclusion(pop, d_old, i_old, h_old, l_old, a_old, t_old)
 end
 
 function locus_projection(pop::StructuredPopulationACSet, locus_ids)
@@ -714,7 +742,7 @@ function locus_projection(pop::StructuredPopulationACSet, locus_ids)
     l_set = Set(l_old)
     a_old = Int[a for a in parts(pop, :Allele) if pop[a, :allele_locus] in l_set]
     t_old = collect(Int, parts(pop, :Trait))
-    _build_subpopulation_inclusion(pop, d_old, i_old, h_old, l_old, a_old, t_old)
+    return _build_subpopulation_inclusion(pop, d_old, i_old, h_old, l_old, a_old, t_old)
 end
 
 function individual_inclusion(pop::StructuredPopulationACSet, ind_ids)
@@ -727,7 +755,7 @@ function individual_inclusion(pop::StructuredPopulationACSet, ind_ids)
     l_old = collect(Int, parts(pop, :Locus))
     a_old = Int[a for a in parts(pop, :Allele) if pop[a, :allele_hap] in h_set]
     t_old = Int[t for t in parts(pop, :Trait) if pop[t, :trait_ind] in i_set]
-    _build_subpopulation_inclusion(pop, d_old, i_old, h_old, l_old, a_old, t_old)
+    return _build_subpopulation_inclusion(pop, d_old, i_old, h_old, l_old, a_old, t_old)
 end
 
 population_isomorphism(pop1::StructuredPopulationACSet, pop2::StructuredPopulationACSet) =

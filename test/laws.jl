@@ -8,8 +8,10 @@
 
 const LAWS = lifecycle()
 const LG = LAWS.generation
-const LP = Params(PopSize = 60, NoQTL = 10, Ploidy = 2, NoGenerations = 30, PhenotypeVar = 1.0, Heritability = 0.5,
-                  MutationScalar = 0.05, MutationRatePerGamete = 0.02, InitFitnessSD = 2.0, Sample = 1)
+const LP = Params(
+    PopSize = 60, NoQTL = 10, Ploidy = 2, NoGenerations = 30, PhenotypeVar = 1.0, Heritability = 0.5,
+    MutationScalar = 0.05, MutationRatePerGamete = 0.02, InitFitnessSD = 2.0, Sample = 1
+)
 const LZ = dom(LG)
 
 # the images of the steps of `n` generations, as typed morphisms, in order
@@ -18,8 +20,8 @@ step_morphs(target; n = 1) = [lower(LAWS[s], target; typed = true) for _ in 1:n 
 # a random bracketing of a sequence of morphisms, with identities inserted at random
 function random_composite(ms, rng)
     length(ms) == 1 && return rand(rng) < 0.3 ? Ext.morph_compose(Ext.morph_id(ms[1].dom), ms[1]) : ms[1]
-    k = rand(rng, 1:length(ms)-1)
-    Ext.morph_compose(random_composite(ms[1:k], rng), random_composite(ms[k+1:end], rng))
+    k = rand(rng, 1:(length(ms) - 1))
+    return Ext.morph_compose(random_composite(ms[1:k], rng), random_composite(ms[(k + 1):end], rng))
 end
 
 # a kernel population after its environment is set, and the state a test compares
@@ -27,12 +29,12 @@ fresh_world(seed) = (w = World(LP); init_env!(w, Xoshiro(seed)); w)
 kstate(w) = (genomes(w), w.genotype[1:w.N], w.env[1:w.N], w.θ, w.N, w.nsurv, w.extinct)
 function run_image(op, w, seed, ngen)
     rng = Xoshiro(seed)
-    for t in 0:ngen-1
+    for t in 0:(ngen - 1)
         w.extinct && break
         w.gen = t
         op(w, rng)
     end
-    kstate(w)
+    return kstate(w)
 end
 # every field of a moments state but its parameters
 mstate(m) = Tuple(getfield(m, f) for f in fieldnames(typeof(m)) if f ∉ (:p, :cov))
@@ -106,7 +108,7 @@ two(p = LP) = [p, Params(p; InitFitnessSD = 3.0)]
 # the records of a run, sorted by generation and deme (a braiding changes the order of rows, not their content)
 function sorted_rows(o)
     ix = sortperm(collect(zip(o.gen, o.deme)))
-    (o.gen[ix], o.deme[ix], o.pheno_mean[ix], o.geno_var[ix], o.nsurv[ix])
+    return (o.gen[ix], o.deme[ix], o.pheno_mean[ix], o.geno_var[ix], o.nsurv[ix])
 end
 
 @testset "braiding: an involution, and natural (exactly in the moments lowering)" begin
@@ -133,7 +135,7 @@ end
     # with migration after the generation, too
     m = LAWS.migrate(2)
     @test sorted_rows(run_moments(two(); cycle = c1 ⋅ m, migration_rate = 0.05, loci = :multilocus)) ==
-          sorted_rows(run_moments(two(); cycle = c2 ⋅ m, migration_rate = 0.05, loci = :multilocus))
+        sorted_rows(run_moments(two(); cycle = c2 ⋅ m, migration_rate = 0.05, loci = :multilocus))
 end
 
 # In the kernel, interchange and the braiding's naturality change the order in which the
@@ -143,14 +145,18 @@ end
 # deterministic).
 function law_z(c1, c2; R = 150, ngen = 20, stats = (:geno_var, :pheno_mean))
     p = Params(LP; NoGenerations = ngen)
-    vals(c, off) = [begin
+    vals(c, off) = [
+        begin
             o = run_composed(two(p) ⊗ demes(2), Xoshiro(off + r); cycle = c)
             last_gen = maximum(o.gen)
-            [getproperty(o, st)[findfirst(i -> o.gen[i] == last_gen && o.deme[i] == d, eachindex(o.gen))]
-             for st in stats for d in 1:2]
-        end for r in 1:R]
+            [
+                getproperty(o, st)[findfirst(i -> o.gen[i] == last_gen && o.deme[i] == d, eachindex(o.gen))]
+                    for st in stats for d in 1:2
+            ]
+        end for r in 1:R
+    ]
     a, b = reduce(hcat, vals(c1, 0)), reduce(hcat, vals(c2, 10^6))
-    [(mean(a[i, :]) - mean(b[i, :])) / sqrt(var(a[i, :]) / R + var(b[i, :]) / R) for i in axes(a, 1)]
+    return [(mean(a[i, :]) - mean(b[i, :])) / sqrt(var(a[i, :]) / R + var(b[i, :]) / R) for i in axes(a, 1)]
 end
 
 @testset "interchange and the braiding's naturality hold in law in the kernel" begin
@@ -169,7 +175,7 @@ end
 # Extract variable names assigned (`x = ...`, `x[...] = ...`, or `for (x in ...)`) inside
 # each `do { // deme <pop> ... } while (F);` block of emitted Eidos code.
 function _eidos_deme_assigned_vars(src::AbstractString)
-    vars = Dict{String,Set{String}}()
+    vars = Dict{String, Set{String}}()
     cur = nothing
     for raw in split(src, '\n')
         mstart = match(r"^\s*do\s*\{\s*//\s*deme\s+(\w+)", raw)
@@ -198,7 +204,7 @@ function _eidos_deme_assigned_vars(src::AbstractString)
             push!(vars[cur], String(m.captures[1]))
         end
     end
-    vars
+    return vars
 end
 
 @testset "Eidos lowering: strict unitors, disjoint per-deme state (interchange), and strict functoriality" begin
@@ -226,13 +232,15 @@ end
     # Interchange: (develop ⊗ develop) ⋅ (select ⊗ select) ⋅ ... must keep p1 and p2
     # stage variables completely disjoint so p2 never overwrites p1's state before p1 runs.
     interchange_1 = (LAWS.develop ⊗ LAWS.develop) ⋅
-                    (withparams(LAWS.select; Selection = :fecundity, Plasticity = 0.3, MoveType = :periodic) ⊗
-                     withparams(LAWS.select; MoveType = :red_noise)) ⋅
-                    (LAWS.reproduce ⊗ LAWS.reproduce) ⋅
-                    (LAWS.record ⊗ LAWS.record) ⋅
-                    (LAWS.rescale ⊗ LAWS.rescale) ⋅
-                    (LAWS.mutate ⊗ LAWS.mutate) ⋅
-                    (LAWS.swap ⊗ LAWS.swap)
+        (
+        withparams(LAWS.select; Selection = :fecundity, Plasticity = 0.3, MoveType = :periodic) ⊗
+            withparams(LAWS.select; MoveType = :red_noise)
+    ) ⋅
+        (LAWS.reproduce ⊗ LAWS.reproduce) ⋅
+        (LAWS.record ⊗ LAWS.record) ⋅
+        (LAWS.rescale ⊗ LAWS.rescale) ⋅
+        (LAWS.mutate ⊗ LAWS.mutate) ⋅
+        (LAWS.swap ⊗ LAWS.swap)
     src1 = lower(interchange_1, :eidos).emit(["p1", "p2"])
     vars1 = _eidos_deme_assigned_vars(src1)
     @test !isempty(vars1["p1"]) && !isempty(vars1["p2"])
@@ -246,13 +254,15 @@ end
     # Same disjoint-state check for TraitModel(2)
     pt2 = Params(LP; NoTraits = 2, MutCorr = 0.3, SelCorr = -0.2)
     interchange_2 = (LAWS.develop ⊗ LAWS.develop) ⋅
-                    (withparams(LAWS.select, pt2; Selection = :fecundity, MoveType = :red_noise) ⊗
-                     withparams(LAWS.select, pt2; MoveType = :periodic)) ⋅
-                    (LAWS.reproduce ⊗ LAWS.reproduce) ⋅
-                    (LAWS.record ⊗ LAWS.record) ⋅
-                    (LAWS.rescale ⊗ LAWS.rescale) ⋅
-                    (LAWS.mutate ⊗ LAWS.mutate) ⋅
-                    (LAWS.swap ⊗ LAWS.swap)
+        (
+        withparams(LAWS.select, pt2; Selection = :fecundity, MoveType = :red_noise) ⊗
+            withparams(LAWS.select, pt2; MoveType = :periodic)
+    ) ⋅
+        (LAWS.reproduce ⊗ LAWS.reproduce) ⋅
+        (LAWS.record ⊗ LAWS.record) ⋅
+        (LAWS.rescale ⊗ LAWS.rescale) ⋅
+        (LAWS.mutate ⊗ LAWS.mutate) ⋅
+        (LAWS.swap ⊗ LAWS.swap)
     src2 = lower(interchange_2, :eidos; model = TraitModel(2)).emit(["p1", "p2"])
     vars2 = _eidos_deme_assigned_vars(src2)
     @test !isempty(vars2["p1"]) && !isempty(vars2["p2"])
@@ -266,7 +276,7 @@ end
     f_fec = LAWS.develop ⋅ withparams(LAWS.select; Selection = :fecundity)
     g_rep = LAWS.reproduce ⋅ LAWS.mutate ⋅ LAWS.swap
     @test lower(f_fec ⋅ g_rep, :eidos).code ==
-          Catlab.compose(lower(f_fec, :eidos), lower(g_rep, :eidos)).code
+        Catlab.compose(lower(f_fec, :eidos), lower(g_rep, :eidos)).code
     @test occursin("sample(0:(ns_@POP@ - 1), NOFF_@POP@, T, sw_@POP@)", lower(f_fec ⋅ g_rep, :eidos).code)
 
     # Tensor functoriality with fecundity on one deme only: deme p1's select must NOT be mutated
@@ -279,21 +289,25 @@ end
     # Tensor functoriality with plasticity on one deme only: deme p1 must NOT get cues/plasticity
     h_pl = withparams(LG; Plasticity = 0.3)
     @test lower(LG ⊗ h_pl, :eidos).emit(["p1", "p2"]) ==
-          Catlab.otimes(lower(LG, :eidos), lower(h_pl, :eidos)).emit(["p1", "p2"])
+        Catlab.otimes(lower(LG, :eidos), lower(h_pl, :eidos)).emit(["p1", "p2"])
     @test !occursin("cues_p1", lower(LG ⊗ h_pl, :eidos).emit(["p1", "p2"]))
     @test occursin("cues_p2", lower(LG ⊗ h_pl, :eidos).emit(["p1", "p2"]))
 
     # Composition functoriality with plasticity on one generation only
     @test lower(LG ⋅ h_pl, :eidos).code ==
-          Catlab.compose(lower(LG, :eidos), lower(h_pl, :eidos)).code
+        Catlab.compose(lower(LG, :eidos), lower(h_pl, :eidos)).code
 
     # Functoriality on TraitModel(2) with fecundity on one step
     f2_fec = LAWS.develop ⋅ withparams(LAWS.select, pt2; Selection = :fecundity)
     @test lower(f2_fec ⋅ g_rep, :eidos; model = TraitModel(2)).code ==
-          Catlab.compose(lower(f2_fec, :eidos; model = TraitModel(2)),
-                         lower(g_rep, :eidos; model = TraitModel(2))).code
+        Catlab.compose(
+        lower(f2_fec, :eidos; model = TraitModel(2)),
+        lower(g_rep, :eidos; model = TraitModel(2))
+    ).code
     h2_fec = withparams(LG, pt2; Selection = :fecundity)
     @test lower(LG ⊗ h2_fec, :eidos; model = TraitModel(2)).emit(["p1", "p2"]) ==
-          Catlab.otimes(lower(LG, :eidos; model = TraitModel(2)),
-                        lower(h2_fec, :eidos; model = TraitModel(2))).emit(["p1", "p2"])
+        Catlab.otimes(
+        lower(LG, :eidos; model = TraitModel(2)),
+        lower(h2_fec, :eidos; model = TraitModel(2))
+    ).emit(["p1", "p2"])
 end

@@ -50,11 +50,11 @@ function fresh_rows()
         cand = filter(r -> startswith(r.id, s * "/"), rows)
         append!(out, cand[randperm(rng, length(cand))[1:NFRESH_PER_STRATUM]])
     end
-    out
+    return out
 end
 
 ld_rows(set) = set == "F" ? fresh_rows() : set == "D" ? inset(read_inputs_csv(), "D") :
-               filter(r -> r.id == set, read_inputs_csv())
+    filter(r -> r.id == set, read_inputs_csv())
 ld_seed(set, j, r) = (set == "F" ? FSEED : KSEED) + 100j + r
 ld_file(id, r, set) = joinpath(LD_RAW, replace(id, "/" => "__", ".txt" => "") * "@" * (set == "F" ? "F" : "D") * "#$r.jls")
 
@@ -72,9 +72,11 @@ mutable struct LDBuf
 end
 
 function LDBuf(L, Nmax; NB = LD_NB)
-    LDBuf(L, NB, [ld_bin(l - 1, L; nb = NB) for l in 1:L], zeros(L),
-          zeros(NB, L), zeros(NB, L), zeros(NB, L), zeros(NB, L), zeros(NB, L),
-          zeros(L), zeros(L), zeros(L), zeros(NB, 2Nmax), zeros(2Nmax), zeros(L), zeros(NB))
+    return LDBuf(
+        L, NB, [ld_bin(l - 1, L; nb = NB) for l in 1:L], zeros(L),
+        zeros(NB, L), zeros(NB, L), zeros(NB, L), zeros(NB, L), zeros(NB, L),
+        zeros(L), zeros(L), zeros(L), zeros(NB, 2Nmax), zeros(2Nmax), zeros(L), zeros(NB)
+    )
 end
 
 # chromosome c of individual i into buf
@@ -170,7 +172,7 @@ function ld_measure!(B::LDBuf, w)
     end
     Cbb ./= M; cb ./= M
     VGchr = sum(abs2, view(B.Gc, 1:M) .- Gbar) / M
-    (; Tab, Kab, K3ab, yab, yYab, V, V2, k3, g = gb, c = cb, Cbb, sumC, sk3, sk3sq, sk3C, genic, VGchr)
+    return (; Tab, Kab, K3ab, yab, yYab, V, V2, k3, g = gb, c = cb, Cbb, sumC, sk3, sk3sq, sk3C, genic, VGchr)
 end
 
 # ---------------------------------------------------------------------------------------
@@ -188,7 +190,7 @@ function ld_run(p, seed; from = LD_FROM, to = LD_TO)
     L = q.NoQTL
     Bf = LDBuf(L, q.PopSize)
     VE = QTLSim.envVar(q)
-    rec = Dict{Symbol,Any}(s => Float64[] for s in SCAL)
+    rec = Dict{Symbol, Any}(s => Float64[] for s in SCAL)
     for s in MATS
         rec[s] = Matrix{Float32}[]
     end
@@ -197,7 +199,7 @@ function ld_run(p, seed; from = LD_FROM, to = LD_TO)
     end
     vgser = Float64[]
     extinct_gen = -1
-    for it in w.gen:q.NoGenerations-1
+    for it in w.gen:(q.NoGenerations - 1)
         it >= to && break
         w.gen = it
         QTLSim.develop!(w)
@@ -217,9 +219,11 @@ function ld_run(p, seed; from = LD_FROM, to = LD_TO)
             β2 = dt > 0 ? (a22 * r1 - a12 * r2) / dt : 0.0
             ms = ld_measure!(Bf, w)
             Sc = ω2 + VE + ms.VGchr
-            vals = (gen = it, N = N, nsurv = w.nsurv, theta = w.θ, gbar = gb, VG = var(g), VGchr = ms.VGchr, Sc = Sc,
-                    beta = β, beta2 = β2, genic = ms.genic, sumC = ms.sumC, sk3 = ms.sk3, sk3sq = ms.sk3sq, sk3C = ms.sk3C,
-                    VE = VE, omega2 = ω2, Vm = QTLSim.muteVar(q))
+            vals = (
+                gen = it, N = N, nsurv = w.nsurv, theta = w.θ, gbar = gb, VG = var(g), VGchr = ms.VGchr, Sc = Sc,
+                beta = β, beta2 = β2, genic = ms.genic, sumC = ms.sumC, sk3 = ms.sk3, sk3sq = ms.sk3sq, sk3C = ms.sk3C,
+                VE = VE, omega2 = ω2, Vm = QTLSim.muteVar(q),
+            )
             for s in SCAL
                 push!(rec[s], Float64(vals[s]))
             end
@@ -237,18 +241,20 @@ function ld_run(p, seed; from = LD_FROM, to = LD_TO)
         QTLSim.mutate!(w, rng)
         QTLSim.swapbuffers!(w)
     end
-    (; seed, extinct_gen, rec, vgser, L, u = q.RecombPoissonMean, PopSize = q.PopSize)
+    return (; seed, extinct_gen, rec, vgser, L, u = q.RecombPoissonMean, PopSize = q.PopSize)
 end
 
 function ld_check(; id = "QT1000-Possion3.0/Input-09697.txt", j = 89, r = 1)
     p = readp(id)
     t = @elapsed tr = ld_run(p, KSEED + 100j + r; to = LD_FROM + 30)
     o = simulate(kernel_params(p); seed = KSEED + 100j + r, init = :equilibrium, burnin = KBURN)
-    k = [findfirst(==(g), o.gen) for g in LD_FROM:LD_FROM+length(tr.vgser)-1]
+    k = [findfirst(==(g), o.gen) for g in LD_FROM:(LD_FROM + length(tr.vgser) - 1)]
     same = all(o.geno_var[k] .== tr.vgser)
-    @printf("check %s: %d generations, V_G bitwise identical to simulate: %s (%.1f s, %.2f s per instrumented generation incl. burn-in share)\n",
-            id, length(tr.vgser), same, t, t / length(tr.vgser))
-    same || error("instrumentation changed the run")
+    @printf(
+        "check %s: %d generations, V_G bitwise identical to simulate: %s (%.1f s, %.2f s per instrumented generation incl. burn-in share)\n",
+        id, length(tr.vgser), same, t, t / length(tr.vgser)
+    )
+    return same || error("instrumentation changed the run")
 end
 
 function ld_kernel(set, R)
@@ -264,7 +270,7 @@ function ld_kernel(set, R)
         d = Threads.atomic_add!(done, 1) + 1
         @printf("  %d/%d %s #%d  %.0f s\n", d, length(jobs), id, k, time() - t0)
     end
-    @printf("done: %d runs, %.0f s wall\n", length(jobs), time() - t0)
+    return @printf("done: %d runs, %.0f s wall\n", length(jobs), time() - t0)
 end
 
 # ---------------------------------------------------------------------------------------
@@ -274,10 +280,12 @@ function drivers(rec, k; avg = nothing)
     ks = avg === nothing ? (k:k) : avg
     mv(s) = mean(Float64.(rec[s][kk]) for kk in ks)
     ms(s) = mean(rec[s][kk] for kk in ks)
-    LDDrivers(β = rec[:beta][k], Sc = mean(rec[:Sc][ks]), dS = mean(rec[:VG][ks]) / (rec[:omega2][k] + rec[:VE][k] + mean(rec[:VG][ks])),
-              n = mean(rec[:nsurv][ks]), N = rec[:N][k], Vm = rec[:Vm][k],
-              V = Float64.(ms(:V)), V2 = Float64.(ms(:V2)), k3 = Float64.(ms(:k3)), g = Float64.(ms(:g)),
-              c = Float64.(ms(:c)), Cbb = Float64.(ms(:Cbb)))
+    return LDDrivers(
+        β = rec[:beta][k], Sc = mean(rec[:Sc][ks]), dS = mean(rec[:VG][ks]) / (rec[:omega2][k] + rec[:VE][k] + mean(rec[:VG][ks])),
+        n = mean(rec[:nsurv][ks]), N = rec[:N][k], Vm = rec[:Vm][k],
+        V = Float64.(ms(:V)), V2 = Float64.(ms(:V2)), k3 = Float64.(ms(:k3)), g = Float64.(ms(:g)),
+        c = Float64.(ms(:c)), Cbb = Float64.(ms(:Cbb))
+    )
 end
 
 const PRE_AVG = 1:20      # the stationary LD state from the drivers averaged over t = −60..−41
@@ -305,7 +313,7 @@ function levelB(tr, G::LDGroups; mode = :derived)
             y_step!(st, G, d, a)
         end
     end
-    (; predC, predyY)
+    return (; predC, predyY)
 end
 
 """
@@ -337,7 +345,7 @@ function levelA(tr, G::LDGroups; mode = :derived)
             T_step!(T[a], G, d, a, K; mode, k3 = mode === :derived ? d.k3[a] : 0.0)
         end
     end
-    predC
+    return predC
 end
 
 # ---------------------------------------------------------------------------------------
@@ -352,7 +360,7 @@ function load_ld(id, R, set)
         f = ld_file(id, k, set)
         isfile(f) && push!(out, deserialize(f))
     end
-    out
+    return out
 end
 
 # measured per-generation series of one run (aligned on t = gen − MOVE)
@@ -360,8 +368,10 @@ function measured(tr)
     r = tr.rec
     t = Int.(r[:gen]) .- MOVE
     Csym = [r[:sumC][k] - (r[:sk3sq][k] > 0 ? r[:sk3C][k] / r[:sk3sq][k] : 0.0) * r[:sk3][k] for k in eachindex(t)]
-    (; t, C = r[:sumC], Csym, K = [sum(Float64.(m)) for m in r[:Kab]], K3 = [sum(Float64.(m)) for m in r[:K3ab]],
-     yY = [sum(Float64.(m)) for m in r[:yYab]], beta = r[:beta], beta2 = r[:beta2], genic = r[:genic])
+    return (;
+        t, C = r[:sumC], Csym, K = [sum(Float64.(m)) for m in r[:Kab]], K3 = [sum(Float64.(m)) for m in r[:K3ab]],
+        yY = [sum(Float64.(m)) for m in r[:yYab]], beta = r[:beta], beta2 = r[:beta2], genic = r[:genic],
+    )
 end
 
 # mean over runs alive and generations in window of f(run series, k)
@@ -372,16 +382,16 @@ function winmean(series, wdw)
             wdw[1] <= t[k] <= wdw[2] && isfinite(v[k]) && (s += v[k]; c += 1)
         end
     end
-    c > 0 ? s / c : NaN
+    return c > 0 ? s / c : NaN
 end
 
 function analyse_input(r, R, set; io = stdout)
     runs = load_ld(r.id, R, set)
     isempty(runs) && return nothing
     G = ld_groups(runs[1].L, runs[1].u)
-    res = Dict{Symbol,Any}()
-    ser = Dict{Symbol,Vector{Any}}()
-    cum = Dict{Symbol,Vector{Float64}}(s => Float64[] for s in (:meas_loss, :predB_loss, :meas_losssym))
+    res = Dict{Symbol, Any}()
+    ser = Dict{Symbol, Vector{Any}}()
+    cum = Dict{Symbol, Vector{Float64}}(s => Float64[] for s in (:meas_loss, :predB_loss, :meas_losssym))
     for tr in runs
         m = measured(tr)
         k0 = findfirst(==(-1), m.t)
@@ -397,7 +407,7 @@ function analyse_input(r, R, set; io = stdout)
         # cumulative losses over 0..99 relative to the genic variance before the move (runs alive at +100)
         k100 = findfirst(==(100), m.t)
         if k0 !== nothing && k100 !== nothing
-            rg = k0+1:k100-1
+            rg = (k0 + 1):(k100 - 1)
             push!(cum[:meas_loss], sum(2 .* m.beta[rg] .* m.C[rg]) / g0)
             push!(cum[:meas_losssym], sum(2 .* m.beta[rg] .* m.Csym[rg]) / g0)
             push!(cum[:predB_loss], sum(2 .* m.beta[rg] .* B.predC[rg]) / g0)
@@ -425,9 +435,11 @@ function analyse_input(r, R, set; io = stdout)
         end
         println(io)
     end
-    @printf(io, "  cumulative loss 0..99 / genic(pre): measured 2βC %+.3f (sign-symmetric 2βC_sym %+.3f), level B %+.3f\n",
-            res[:meas_loss], res[:meas_losssym], res[:predB_loss])
-    res
+    @printf(
+        io, "  cumulative loss 0..99 / genic(pre): measured 2βC %+.3f (sign-symmetric 2βC_sym %+.3f), level B %+.3f\n",
+        res[:meas_loss], res[:meas_losssym], res[:predB_loss]
+    )
+    return res
 end
 
 lr(a, b) = (isfinite(a) && isfinite(b) && a / b > 0) ? log(a / b) : NaN
@@ -463,7 +475,7 @@ function ld_analyse(set, R; io = stdout)
     end
     v = [lr(x[2][:predB_loss], x[2][:meas_losssym]) for x in elig]
     @printf(io, "  cumulative loss 0..99: median %+.3f  |.| %.3f  (n %d)\n", medf(v), mabs(v), count(isfinite, v))
-    all
+    return all
 end
 
 # ---------------------------------------------------------------------------------------
@@ -482,7 +494,7 @@ function transient_derived!(tr::Transient, sp, b, n, V, S)
         c += sp.ω[k] * b * (2tr.R[k] + b * tr.Q[k])
         tr.R[k] = λc * (tr.R[k] + b * tr.Q[k])
     end
-    max(c, 0.0)
+    return max(c, 0.0)
 end
 
 function driven_derived(p, x; spectrum_kw = (;))
@@ -508,12 +520,12 @@ function driven_derived(p, x; spectrum_kw = (;))
         QTLSim.spectrum_step!(sp, 1 / (1 / n + 2cc))
         QTLSim.spectrum_mutate!(sp, c[:N][k])
     end
-    out
+    return out
 end
 
 function ld_spectrum_proto(; R = 8, ts = (50, 100, 200), set = "D", io = stdout)
     println(io, "\n== exploratory: driven spectrum, genic(t)/genic(−50..−1), kernel vs Barton (default) vs derived transient (genic_decline's runs, set $set) ==")
-    acc = Dict{Tuple{Symbol,Int},Vector{Float64}}()
+    acc = Dict{Tuple{Symbol, Int}, Vector{Float64}}()
     for r in inset(read_inputs_csv(), set)
         p = readp(r.id)
         vals = Dict((m, t) => Float64[] for m in (:kernel, :barton, :derived) for t in ts)
@@ -522,13 +534,13 @@ function ld_spectrum_proto(; R = 8, ts = (50, 100, 200), set = "D", io = stdout)
             isfile(f) || continue
             x = deserialize(f)
             T = terms(x)
-            k0 = findfirst(==(-1), T.t); gk = mean(T.GA[k0-49:k0])
+            k0 = findfirst(==(-1), T.t); gk = mean(T.GA[(k0 - 49):k0])
             sb = driven_linked(p, x; mode = :barton); sd = driven_derived(p, x)
             for t in ts
                 kt = findfirst(==(t), T.t); kt === nothing && continue
                 push!(vals[(:kernel, t)], T.GA[kt] / gk)
-                push!(vals[(:barton, t)], sb[kt] / mean(sb[k0-49:k0]))
-                push!(vals[(:derived, t)], sd[kt] / mean(sd[k0-49:k0]))
+                push!(vals[(:barton, t)], sb[kt] / mean(sb[(k0 - 49):k0]))
+                push!(vals[(:derived, t)], sd[kt] / mean(sd[(k0 - 49):k0]))
             end
         end
         @printf(io, "%-34s", r.id)
@@ -541,10 +553,13 @@ function ld_spectrum_proto(; R = 8, ts = (50, 100, 200), set = "D", io = stdout)
         println(io)
     end
     for t in ts
-        @printf(io, "  +%d: log(model/kernel) median: barton %+.3f (|.| %.3f), derived %+.3f (|.| %.3f), n %d\n", t,
-                median(acc[(:barton, t)]), median(abs.(acc[(:barton, t)])), median(acc[(:derived, t)]), median(abs.(acc[(:derived, t)])),
-                length(acc[(:barton, t)]))
+        @printf(
+            io, "  +%d: log(model/kernel) median: barton %+.3f (|.| %.3f), derived %+.3f (|.| %.3f), n %d\n", t,
+            median(acc[(:barton, t)]), median(abs.(acc[(:barton, t)])), median(acc[(:derived, t)]), median(abs.(acc[(:derived, t)])),
+            length(acc[(:barton, t)])
+        )
     end
+    return
 end
 
 # cross-check (D only): the same runs as genic_decline's runs 1..R (same seeds, nothing drawn by
@@ -566,11 +581,12 @@ function ld_crosscheck(R; io = stdout)
             j0 = findfirst(==(-1), T.t); j100 = findfirst(==(100), T.t)
             (k0 === nothing || k100 === nothing || j0 === nothing || j100 === nothing) && continue
             g0 = mean(m.genic[max(1, k0 - 19):k0]); h0 = mean(T.GA[max(1, j0 - 19):j0])
-            mine = sum(2 .* m.beta2[k0+1:k100-1] .* m.Csym[k0+1:k100-1]) / g0
-            theirs = sum(T.sym3[j0+1:j100-1]) / h0
+            mine = sum(2 .* m.beta2[(k0 + 1):(k100 - 1)] .* m.Csym[(k0 + 1):(k100 - 1)]) / g0
+            theirs = sum(T.sym3[(j0 + 1):(j100 - 1)]) / h0
             @printf(io, "  %-34s #%d  2β₂ΣC_sym %+.3f  sym3 %+.3f  genic(pre) %.4g vs %.4g\n", r.id, k, mine, theirs, g0, h0)
         end
     end
+    return
 end
 
 if abspath(PROGRAM_FILE) == @__FILE__

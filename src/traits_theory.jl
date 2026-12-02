@@ -53,7 +53,7 @@ function gaussian_G(M::AbstractMatrix, A::AbstractMatrix)
     F = eigen(Mt)
     x = [(μ + sqrt(max(μ^2 + 4μ, 0.0))) / 2 for μ in max.(F.values, 0.0)]
     G = Ah * (F.vectors * (x .* F.vectors')) * Ah
-    (G + G') / 2
+    return (G + G') / 2
 end
 gaussian_G(p::Params) = gaussian_G(mutational_covariance(p), selection_variance_matrix(p))
 
@@ -66,8 +66,10 @@ largest: a numerical check on [`gaussian_G`](@ref), and with `erosion = 1/(2N_e)
 equilibrium of the aggregate recursion with drift's loss of variance (as
 `run_moments(…; loci = :aggregate, erosion = true)` with a constant `N_e`).
 """
-function gaussian_G_iterate(M::AbstractMatrix, A::AbstractMatrix; G0 = Matrix{Float64}(M), tol = 1e-13,
-                            maxiter::Integer = 10^7, erosion::Real = 0.0)
+function gaussian_G_iterate(
+        M::AbstractMatrix, A::AbstractMatrix; G0 = Matrix{Float64}(M), tol = 1.0e-13,
+        maxiter::Integer = 10^7, erosion::Real = 0.0
+    )
     G = Matrix{Float64}(G0)
     for _ in 1:maxiter
         Gs = G - G * ((A + G) \ G)
@@ -110,7 +112,7 @@ steady_lag_vector(k::AbstractVector; G::AbstractMatrix, A::AbstractMatrix) = (A 
 function steady_lag_vector(p::Params; G::AbstractMatrix)
     p.MoveType === :continuous ||
         throw(ArgumentError("a steady lag needs a constant rate of change, MoveType = :continuous; got :$(p.MoveType)"))
-    steady_lag_vector(p.MoveFitnessSD .* move_direction(p); G, A = selection_variance_matrix(p))
+    return steady_lag_vector(p.MoveFitnessSD .* move_direction(p); G, A = selection_variance_matrix(p))
 end
 
 """
@@ -122,8 +124,8 @@ The leading eigenvector of `G`, of unit length with a non-negative first nonzero
 function gmax(G::AbstractMatrix)
     F = eigen(Symmetric(Matrix{Float64}(G)))
     v = F.vectors[:, argmax(F.values)]
-    i = findfirst(x -> abs(x) > 1e-12, v)
-    i !== nothing && v[i] < 0 ? -v : v
+    i = findfirst(x -> abs(x) > 1.0e-12, v)
+    return i !== nothing && v[i] < 0 ? -v : v
 end
 
 "The angle between two vectors in degrees, in [0, 180]."
@@ -145,8 +147,10 @@ function response_deflection(λ::AbstractVector; G::AbstractMatrix, A::AbstractM
     r = G * β
     g = gmax(G)
     axis(v) = min(vector_angle(v, g), vector_angle(v, -g))
-    (β = β, response = r, angle_response_gradient = vector_angle(r, β),
-     angle_response_gmax = axis(r), angle_gradient_gmax = axis(β))
+    return (
+        β = β, response = r, angle_response_gradient = vector_angle(r, β),
+        angle_response_gmax = axis(r), angle_gradient_gmax = axis(β),
+    )
 end
 
 
@@ -174,11 +178,11 @@ function red_noise_lag_cov(Σ::AbstractMatrix, ρ::Real; G::AbstractMatrix, A::A
     n = size(G, 1)
     B = G / (A + G)
     Id = Matrix{Float64}(I, n, n)
-    F = [Id-B (ρ - 1) .* Id; zeros(n, n) ρ .* Id]
+    F = [Id - B (ρ - 1) .* Id; zeros(n, n) ρ .* Id]
     Q = (1 - ρ^2) .* [Σ Σ; Σ Σ]
     X = reshape((Matrix{Float64}(I, 4n^2, 4n^2) - kron(F, F)) \ vec(Q), 2n, 2n)
     Λ = X[1:n, 1:n]
-    (Λ + Λ') / 2
+    return (Λ + Λ') / 2
 end
 
 """
@@ -198,7 +202,7 @@ function periodic_lag_cov(P::Real, f::AbstractVector; G::AbstractMatrix, A::Abst
     e = exp(-im * ν)
     l = (Matrix{ComplexF64}(I, n, n) - e .* (I - B)) \ ((1 - e) .* f)
     Λ = real(l * l') ./ 2
-    (Λ + Λ') / 2
+    return (Λ + Λ') / 2
 end
 
 """
@@ -222,7 +226,7 @@ function expected_lag_cov(p::Params; G::AbstractMatrix)
     trend = λ * λ'
     p.MoveType === :red_noise && return trend + red_noise_lag_cov(move_noise_covariance(p), p.MoveAutocorr; G, A)
     p.MoveType === :periodic && return trend + p.MoveAmplitude^2 .* periodic_lag_cov(p.MovePeriod, fluct_direction(p); G, A)
-    trend
+    return trend
 end
 
 """
@@ -236,5 +240,5 @@ For one trait it is [`lag_load`](@ref).
 function trait_lag_load(p::Params; G::AbstractMatrix)
     n = size(G, 1)
     s = selection_covariance(p) + G + envVar(p) * Matrix{Float64}(I, n, n)
-    tr(s \ expected_lag_cov(p; G)) / 2
+    return tr(s \ expected_lag_cov(p; G)) / 2
 end

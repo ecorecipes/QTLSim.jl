@@ -50,7 +50,7 @@ const L = lifecycle()
 const G = L.generation
 const RATE = 0.01
 const GENS = 4000
-const CENSUS = collect(2000:10:GENS-10)
+const CENSUS = collect(2000:10:(GENS - 10))
 const K = 4
 const N = 100
 const PHI = [0.0, 60.0, 120.0, 180.0]
@@ -59,13 +59,19 @@ const out = IOBuffer()
 say(args...) = (s = string(args...); println(s); println(out, s))
 const failures = String[]
 
-const BASE = Params(Ploidy = 2, NoQTL = 50, PhenotypeVar = 2.0, Heritability = 0.5, MutationScalar = 1e-3,
-                    MutationRatePerGamete = 0.02, PopSize = N, NoGenerations = GENS, Sample = 10, InitFitnessSD = 5.0,
-                    NoTraits = 2, MutCorr = 0.3, SelCorr = 0.2)
+const BASE = Params(
+    Ploidy = 2, NoQTL = 50, PhenotypeVar = 2.0, Heritability = 0.5, MutationScalar = 1.0e-3,
+    MutationRatePerGamete = 0.02, PopSize = N, NoGenerations = GENS, Sample = 10, InitFitnessSD = 5.0,
+    NoTraits = 2, MutCorr = 0.3, SelCorr = 0.2
+)
 
-scenarios() = [(name = "T0 neutral", neutral = true, θ = [zeros(2) for _ in 1:K]),
-               (name = "T1 local optima along four directions", neutral = false,
-                θ = [2.0 .* [cosd(φ), sind(φ)] for φ in PHI])]
+scenarios() = [
+    (name = "T0 neutral", neutral = true, θ = [zeros(2) for _ in 1:K]),
+    (
+        name = "T1 local optima along four directions", neutral = false,
+        θ = [2.0 .* [cosd(φ), sind(φ)] for φ in PHI],
+    ),
+]
 
 params(s) = s.neutral ? Params(BASE; Drift = true) : BASE
 cycle(s) = foldl(⊗, [withparams(G, params(s); θ = s.θ[a]) for a in 1:K]) ⋅ L.migrate(K)
@@ -81,22 +87,26 @@ function runmeta(s, seed)
     nc = length(CENSUS)
     mg = [zeros(2) for _ in 1:K, _ in 1:nc]
     gw = [zeros(2, 2) for _ in 1:K, _ in 1:nc]
-    rec = operator(:record, function (w, rng)
-        j = searchsortedfirst(CENSUS, w.gen)
-        if j <= nc && CENSUS[j] == w.gen
-            gt = traitvalues(w; what = :genotype)
-            a = idx[w]
-            mg[a, j] = vec(mean(gt; dims = 2)); gw[a, j] = cov(gt; dims = 2)
+    rec = operator(
+        :record, function (w, rng)
+            j = searchsortedfirst(CENSUS, w.gen)
+            if j <= nc && CENSUS[j] == w.gen
+                gt = traitvalues(w; what = :genotype)
+                a = idx[w]
+                mg[a, j] = vec(mean(gt; dims = 2)); gw[a, j] = cov(gt; dims = 2)
+            end
+            return w
         end
-        w
-    end)
-    o = run_composed(st, Xoshiro(seed); cycle = cycle(s), record = false, images = Dict(:record => rec),
-                     migration_rate = RATE)
+    )
+    o = run_composed(
+        st, Xoshiro(seed); cycle = cycle(s), record = false, images = Dict(:record => rec),
+        migration_rate = RATE
+    )
     any(o.extinct_gen .>= 0) && error("a deme died in $(s.name)")
     W = mean(mean(gw[:, j]) for j in 1:nc)
     A = mean(cov(reduce(hcat, mg[:, j]); dims = 2) for j in 1:nc)
     means = [mean(mg[a, :]) for a in 1:K]
-    (; W, A, means)
+    return (; W, A, means)
 end
 
 function predict(s)
@@ -105,14 +115,18 @@ function predict(s)
     W, A = mean(mo.metapop.within[sel]), mean(mo.metapop.var_among[sel])
     rows = findall(in(CENSUS), mo.gen)
     means = [mean(mo.trait_mean[r] for r in rows if mo.deme[r] == a) for a in 1:K]
-    (; W, A, qst = qst_of(W, A), means)
+    return (; W, A, qst = qst_of(W, A), means)
 end
 
 function main()
     say("QTLSim validate/trait_moments_demes.jl")
     say("Julia threads: ", Threads.nthreads(), "; replicates per scenario R = ", R)
-    say(@sprintf("k = %d demes of N = %d, %d loci, 2 traits (MutCorr %.1f, SelCorr %.1f), V_E = %g, V_m = %g, ω = %g, forward rate %g",
-                 K, N, BASE.NoQTL, BASE.MutCorr, BASE.SelCorr, envVar(BASE), muteVar(BASE), BASE.InitFitnessSD, RATE))
+    say(
+        @sprintf(
+            "k = %d demes of N = %d, %d loci, 2 traits (MutCorr %.1f, SelCorr %.1f), V_E = %g, V_m = %g, ω = %g, forward rate %g",
+            K, N, BASE.NoQTL, BASE.MutCorr, BASE.SelCorr, envVar(BASE), muteVar(BASE), BASE.InitFitnessSD, RATE
+        )
+    )
     say("census generations $(first(CENSUS)):10:$(last(CENSUS)) of $GENS")
     sc = scenarios()
     jobs = [(i, r) for i in eachindex(sc) for r in 1:R]
@@ -129,18 +143,26 @@ function main()
         n = length(rs)
         pr = predict(s)
         say("\n", s.name, s.neutral ? " (Drift = true)" : "", "; ", n, " replicates")
-        say(@sprintf("  %-22s %10s %10s %9s %21s %9s %8s", "statistic", "moments", "kernel", "SE", "95% CI",
-                     s.neutral ? "z" : "dev/scale", "verdict"))
+        say(
+            @sprintf(
+                "  %-22s %10s %10s %9s %21s %9s %8s", "statistic", "moments", "kernel", "SE", "95% CI",
+                s.neutral ? "z" : "dev/scale", "verdict"
+            )
+        )
         function check(label, pred, sims, scale, tol)
             m, se = mean(sims), std(sims) / sqrt(n)
             d = m - pred
             ok = s.neutral ? abs(d / se) < 4 : abs(d) - 1.96se <= tol * scale
             stat = s.neutral ? @sprintf("%8.2f", d / se) : @sprintf("%+8.1f%%", 100d / scale)
             ok || push!(failures, "$(s.name) $label")
-            say(@sprintf("  %-22s %10.5g %10.5g %9.2g [%9.4g, %9.4g] %9s %8s", label, pred, m, se, m - 1.96se, m + 1.96se,
-                         stat, ok ? "ok" : "FAIL"))
+            return say(
+                @sprintf(
+                    "  %-22s %10.5g %10.5g %9.2g [%9.4g, %9.4g] %9s %8s", label, pred, m, se, m - 1.96se, m + 1.96se,
+                    stat, ok ? "ok" : "FAIL"
+                )
+            )
         end
-        for (X, Xs, tol, nm) in ((pr.W, [x.W for x in rs], 0.10, "G_W"), (pr.A, [x.A for x in rs], 0.15, "A"))
+        for (X, Xs, tol, nm) in ((pr.W, [x.W for x in rs], 0.1, "G_W"), (pr.A, [x.A for x in rs], 0.15, "A"))
             for (lab, (a, b)) in zip(("11", "12", "22"), ((1, 1), (1, 2), (2, 2)))
                 check(nm * lab, X[a, b], [x[a, b] for x in Xs], sqrt(X[a, a] * X[b, b]), tol)
             end
@@ -153,9 +175,13 @@ function main()
             d = qk - pr.qst[t]
             ok = s.neutral ? abs(d / se) < 4 : abs(d) - 1.96se <= 0.15 * pr.qst[t]
             ok || push!(failures, "$(s.name) Q_ST trait $t")
-            say(@sprintf("  %-22s %10.5g %10.5g %9.2g [%9.4g, %9.4g] %9s %8s", "Q_ST trait $t", pr.qst[t], qk, se,
-                         qk - 1.96se, qk + 1.96se, s.neutral ? @sprintf("%8.2f", d / se) : @sprintf("%+8.1f%%", 100d / pr.qst[t]),
-                         ok ? "ok" : "FAIL"))
+            say(
+                @sprintf(
+                    "  %-22s %10.5g %10.5g %9.2g [%9.4g, %9.4g] %9s %8s", "Q_ST trait $t", pr.qst[t], qk, se,
+                    qk - 1.96se, qk + 1.96se, s.neutral ? @sprintf("%8.2f", d / se) : @sprintf("%+8.1f%%", 100d / pr.qst[t]),
+                    ok ? "ok" : "FAIL"
+                )
+            )
         end
         s.neutral && continue
         say("  deme means (moments vs kernel), tolerance 0.2 per component:")
@@ -171,8 +197,12 @@ function main()
             offaxis = PHI[a] in (60.0, 120.0)
             ok = !offaxis || abs(angk - angm) <= 10
             ok || push!(failures, "$(s.name) deflection deme $a")
-            say(@sprintf("    deme %d: optimum %5.1f°, moments mean %6.1f°, kernel mean %6.1f°%s", a, PHI[a], angm, angk,
-                         offaxis ? (ok ? "  ok" : "  FAIL") : ""))
+            say(
+                @sprintf(
+                    "    deme %d: optimum %5.1f°, moments mean %6.1f°, kernel mean %6.1f°%s", a, PHI[a], angm, angk,
+                    offaxis ? (ok ? "  ok" : "  FAIL") : ""
+                )
+            )
         end
     end
     say("")
@@ -182,7 +212,7 @@ function main()
         say("FAIL: ", join(failures, "; "))
     end
     write(LOG, String(take!(out)))
-    isempty(failures) || exit(1)
+    return isempty(failures) || exit(1)
 end
 
 main()

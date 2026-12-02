@@ -26,12 +26,14 @@ struct DeleteriousLoadSpec
     h::Vector{Float64}
     mutation_rate::Float64
     recomb_mean::Float64
-    loci::Union{Nothing,Vector{Int}}
+    loci::Union{Nothing, Vector{Int}}
     allele_threshold::Float64
-    function DeleteriousLoadSpec(s::AbstractVector{<:Real}, h::AbstractVector{<:Real};
-                                 mutation_rate::Real=1e-4, recomb_mean::Real=1.0,
-                                 loci::Union{Nothing,AbstractVector{<:Integer}}=nothing,
-                                 allele_threshold::Real=0.0)
+    function DeleteriousLoadSpec(
+            s::AbstractVector{<:Real}, h::AbstractVector{<:Real};
+            mutation_rate::Real = 1.0e-4, recomb_mean::Real = 1.0,
+            loci::Union{Nothing, AbstractVector{<:Integer}} = nothing,
+            allele_threshold::Real = 0.0
+        )
         isempty(s) &&
             throw(ArgumentError("DeleteriousLoadSpec requires at least one locus"))
         length(s) == length(h) ||
@@ -64,12 +66,16 @@ struct DeleteriousLoadSpec
     end
 end
 
-function DeleteriousLoadSpec(n_loci::Integer; s::Real=0.05, h::Real=0.05,
-                             mutation_rate::Real=1e-4, recomb_mean::Real=1.0)
+function DeleteriousLoadSpec(
+        n_loci::Integer; s::Real = 0.05, h::Real = 0.05,
+        mutation_rate::Real = 1.0e-4, recomb_mean::Real = 1.0
+    )
     L = Int(n_loci)
     L >= 1 || throw(ArgumentError("n_loci must be >= 1, got $n_loci"))
-    return DeleteriousLoadSpec(fill(Float64(s), L), fill(Float64(h), L); mutation_rate,
-                               recomb_mean)
+    return DeleteriousLoadSpec(
+        fill(Float64(s), L), fill(Float64(h), L); mutation_rate,
+        recomb_mean
+    )
 end
 
 """
@@ -82,8 +88,8 @@ founder heterozygosity `founder_het`. Construct via [`init_deleterious_load`](@r
 """
 mutable struct DeleteriousLoadState
     spec::DeleteriousLoadSpec
-    hap::Array{UInt8,3}
-    shap::Array{UInt8,3}
+    hap::Array{UInt8, 3}
+    shap::Array{UInt8, 3}
     N::Int
     founder_het::Float64
 end
@@ -103,10 +109,12 @@ Initialise a diploid [`DeleteriousLoadState`](@ref) of `N` individuals (buffer c
 - Otherwise draws from deterministic mutation–selection equilibrium
   ``q_l \\approx \\mu / (h_l s_l)`` (or ``\\sqrt{\\mu / s_l}`` when ``h_l = 0``).
 """
-function init_deleterious_load(spec::DeleteriousLoadSpec, N::Integer,
-                               rng::AbstractRNG=Xoshiro(1); capacity::Integer=N,
-                               freqs::Union{Nothing,Real,AbstractVector{<:Real}}=nothing,
-                               target_B::Union{Nothing,Real}=nothing)
+function init_deleterious_load(
+        spec::DeleteriousLoadSpec, N::Integer,
+        rng::AbstractRNG = Xoshiro(1); capacity::Integer = N,
+        freqs::Union{Nothing, Real, AbstractVector{<:Real}} = nothing,
+        target_B::Union{Nothing, Real} = nothing
+    )
     n = Int(N)
     cap = Int(capacity)
     n >= 1 || throw(ArgumentError("N must be >= 1, got $N"))
@@ -200,8 +208,10 @@ Compute individual multiplicative fitness multipliers
 `spec` for a [`DeleteriousLoadState`](@ref), phased haplotype array `(L, 2, N)` (entries
 `0`/`1`), dosage matrix `(L, N)` (entries `0`/`1`/`2`), or diploid [`World`](@ref).
 """
-function deleterious_fitness(spec::DeleteriousLoadSpec, H::AbstractArray{<:Integer,3};
-                             N::Int=size(H, 3))
+function deleterious_fitness(
+        spec::DeleteriousLoadSpec, H::AbstractArray{<:Integer, 3};
+        N::Int = size(H, 3)
+    )
     L, P, cap = size(H)
     P == 2 || throw(ArgumentError("phased deleterious array must have ploidy 2, got $P"))
     length(spec.s) == L ||
@@ -248,11 +258,11 @@ function deleterious_fitness(spec::DeleteriousLoadSpec, M::AbstractMatrix{<:Inte
 end
 
 function deleterious_fitness(st::DeleteriousLoadState)
-    return deleterious_fitness(st.spec, st.hap; N=st.N)
+    return deleterious_fitness(st.spec, st.hap; N = st.N)
 end
 
 function deleterious_fitness(spec::DeleteriousLoadSpec, st::DeleteriousLoadState)
-    return deleterious_fitness(spec, st.hap; N=st.N)
+    return deleterious_fitness(spec, st.hap; N = st.N)
 end
 
 function deleterious_fitness(spec::DeleteriousLoadSpec, w::World)
@@ -266,14 +276,14 @@ end
 Realised genetic load: individual load ``1 - w_i`` when `individual = true`, or population
 realised load ``L_{\\text{real}} = 1 - \\bar{w}`` by default.
 """
-function realized_load(spec::DeleteriousLoadSpec, pop; individual::Bool=false)
+function realized_load(spec::DeleteriousLoadSpec, pop; individual::Bool = false)
     w = deleterious_fitness(spec, pop)
     individual && return 1.0 .- w
     isempty(w) && return 0.0
     return 1.0 - mean(w)
 end
 
-function realized_load(st::DeleteriousLoadState; individual::Bool=false)
+function realized_load(st::DeleteriousLoadState; individual::Bool = false)
     return realized_load(st.spec, st; individual)
 end
 
@@ -292,8 +302,10 @@ Masked (inbreeding) load ``B`` (haploid lethal equivalents, the exact exponentia
 - `individual = false, expected = true`: Hardy–Weinberg inbreeding load
   ``B_{\\text{HWE}} = \\sum_l p_l q_l (1 - 2 h_l) s_l`` (Morton–Crow–Muller 1956).
 """
-function masked_load(spec::DeleteriousLoadSpec, H::AbstractArray{<:Integer,3};
-                     N::Int=size(H, 3), individual::Bool=false, expected::Bool=false)
+function masked_load(
+        spec::DeleteriousLoadSpec, H::AbstractArray{<:Integer, 3};
+        N::Int = size(H, 3), individual::Bool = false, expected::Bool = false
+    )
     L, P, _ = size(H)
     P == 2 || throw(ArgumentError("masked_load requires diploid genomes (Ploidy == 2)"))
     length(spec.s) == L ||
@@ -339,8 +351,10 @@ function masked_load(spec::DeleteriousLoadSpec, H::AbstractArray{<:Integer,3};
     return B
 end
 
-function masked_load(spec::DeleteriousLoadSpec, M::AbstractMatrix{<:Integer};
-                     individual::Bool=false, expected::Bool=false)
+function masked_load(
+        spec::DeleteriousLoadSpec, M::AbstractMatrix{<:Integer};
+        individual::Bool = false, expected::Bool = false
+    )
     L, N = size(M)
     length(spec.s) == L ||
         throw(ArgumentError("spec loci ($(length(spec.s))) must match dosage loci ($L)"))
@@ -384,17 +398,21 @@ function masked_load(spec::DeleteriousLoadSpec, M::AbstractMatrix{<:Integer};
     return B
 end
 
-function masked_load(st::DeleteriousLoadState; individual::Bool=false, expected::Bool=false)
-    return masked_load(st.spec, st.hap; N=st.N, individual, expected)
+function masked_load(st::DeleteriousLoadState; individual::Bool = false, expected::Bool = false)
+    return masked_load(st.spec, st.hap; N = st.N, individual, expected)
 end
 
-function masked_load(spec::DeleteriousLoadSpec, st::DeleteriousLoadState;
-                     individual::Bool=false, expected::Bool=false)
-    return masked_load(spec, st.hap; N=st.N, individual, expected)
+function masked_load(
+        spec::DeleteriousLoadSpec, st::DeleteriousLoadState;
+        individual::Bool = false, expected::Bool = false
+    )
+    return masked_load(spec, st.hap; N = st.N, individual, expected)
 end
 
-function masked_load(spec::DeleteriousLoadSpec, w::World; individual::Bool=false,
-                     expected::Bool=false)
+function masked_load(
+        spec::DeleteriousLoadSpec, w::World; individual::Bool = false,
+        expected::Bool = false
+    )
     return masked_load(spec, _world_deleterious_dosage(spec, w); individual, expected)
 end
 
@@ -405,8 +423,10 @@ Mean observed heterozygosity ``H_o`` (or per-locus vector when `per_locus = true
 diploid individuals in a [`DeleteriousLoadState`](@ref), phased array `(L, 2, N)`,
 biallelic dosage matrix `(L, N)`, or diploid [`World`](@ref).
 """
-function observed_heterozygosity(H::AbstractArray{<:Real,3}; N::Int=size(H, 3),
-                                 per_locus::Bool=false, tol::Real=0.0)
+function observed_heterozygosity(
+        H::AbstractArray{<:Real, 3}; N::Int = size(H, 3),
+        per_locus::Bool = false, tol::Real = 0.0
+    )
     L, P, _ = size(H)
     P == 2 || throw(ArgumentError("observed_heterozygosity requires diploid genomes"))
     N == 0 && return per_locus ? zeros(Float64, L) : 0.0
@@ -423,7 +443,7 @@ function observed_heterozygosity(H::AbstractArray{<:Real,3}; N::Int=size(H, 3),
     return per_locus ? ho : mean(ho)
 end
 
-function observed_heterozygosity(M::AbstractMatrix{<:Integer}; per_locus::Bool=false)
+function observed_heterozygosity(M::AbstractMatrix{<:Integer}; per_locus::Bool = false)
     L, N = size(M)
     N == 0 && return per_locus ? zeros(Float64, L) : 0.0
     ho = Vector{Float64}(undef, L)
@@ -438,16 +458,19 @@ function observed_heterozygosity(M::AbstractMatrix{<:Integer}; per_locus::Bool=f
     return per_locus ? ho : mean(ho)
 end
 
-function observed_heterozygosity(st::DeleteriousLoadState; per_locus::Bool=false)
-    return observed_heterozygosity(st.hap; N=st.N, per_locus, tol=0.0)
+function observed_heterozygosity(st::DeleteriousLoadState; per_locus::Bool = false)
+    return observed_heterozygosity(st.hap; N = st.N, per_locus, tol = 0.0)
 end
 
-function observed_heterozygosity(w::World; per_locus::Bool=false, tol::Real=0.0)
+function observed_heterozygosity(w::World; per_locus::Bool = false, tol::Real = 0.0)
     w.p.Ploidy == 2 ||
         throw(ArgumentError("observed_heterozygosity requires diploid World (Ploidy == 2)"))
     w.p.NoTraits == 1 ||
         throw(ArgumentError("observed_heterozygosity on World currently supports NoTraits == 1"))
-    return observed_heterozygosity(genomes(w); N=w.N, per_locus, tol)
+    G = genomes(w)
+    G isa Array{Float64, 3} ||
+        throw(ArgumentError("observed_heterozygosity on World currently supports NoTraits == 1"))
+    return observed_heterozygosity(G; N = w.N, per_locus, tol)
 end
 
 """
@@ -456,8 +479,10 @@ end
 Expected Hardy–Weinberg heterozygosity ``H_e`` (``2 p_l q_l`` for biallelic loci, or
 ``1 - \\sum_a p_{l,a}^2`` for multi-allelic continuous `World` loci) across loci.
 """
-function expected_heterozygosity(H::AbstractArray{<:Integer,3}; N::Int=size(H, 3),
-                                 per_locus::Bool=false)
+function expected_heterozygosity(
+        H::AbstractArray{<:Integer, 3}; N::Int = size(H, 3),
+        per_locus::Bool = false
+    )
     L, P, _ = size(H)
     P == 2 || throw(ArgumentError("expected_heterozygosity requires diploid genomes"))
     N == 0 && return per_locus ? zeros(Float64, L) : 0.0
@@ -474,7 +499,7 @@ function expected_heterozygosity(H::AbstractArray{<:Integer,3}; N::Int=size(H, 3
     return per_locus ? he : mean(he)
 end
 
-function expected_heterozygosity(M::AbstractMatrix{<:Integer}; per_locus::Bool=false)
+function expected_heterozygosity(M::AbstractMatrix{<:Integer}; per_locus::Bool = false)
     L, N = size(M)
     N == 0 && return per_locus ? zeros(Float64, L) : 0.0
     he = Vector{Float64}(undef, L)
@@ -490,11 +515,11 @@ function expected_heterozygosity(M::AbstractMatrix{<:Integer}; per_locus::Bool=f
     return per_locus ? he : mean(he)
 end
 
-function expected_heterozygosity(st::DeleteriousLoadState; per_locus::Bool=false)
-    return expected_heterozygosity(st.hap; N=st.N, per_locus)
+function expected_heterozygosity(st::DeleteriousLoadState; per_locus::Bool = false)
+    return expected_heterozygosity(st.hap; N = st.N, per_locus)
 end
 
-function expected_heterozygosity(w::World; per_locus::Bool=false)
+function expected_heterozygosity(w::World; per_locus::Bool = false)
     w.p.Ploidy == 2 ||
         throw(ArgumentError("expected_heterozygosity requires diploid World (Ploidy == 2)"))
     w.p.NoTraits == 1 ||
@@ -504,7 +529,7 @@ function expected_heterozygosity(w::World; per_locus::Bool=false)
     N == 0 && return per_locus ? zeros(Float64, L) : 0.0
     he = Vector{Float64}(undef, L)
     inv_2N = 1.0 / (2.0 * N)
-    counts = Dict{Float64,Int}()
+    counts = Dict{Float64, Int}()
     for l in 1:L
         empty!(counts)
         @inbounds for i in 1:N, c in 1:2
@@ -565,24 +590,30 @@ Compute pedigree or molecular inbreeding coefficient ``F``:
     `ibd_sharing(w).ind[1]`.
   - `method = :molecular`: molecular ``1 - H_o / H_e`` (or ``1 - H_o / H_0`` if `H0` given).
 """
-function inbreeding_coefficient(ped::Pedigree;
-                                individuals::Union{Nothing,AbstractVector{<:Integer}}=nothing,
-                                individual::Bool=false)
+function inbreeding_coefficient(
+        ped::Pedigree;
+        individuals::Union{Nothing, AbstractVector{<:Integer}} = nothing,
+        individual::Bool = false
+    )
     Φ = _tabular_kinship(ped.ind_p1, ped.ind_p2)
     inds = individuals === nothing ? collect(1:length(ped.ind_p1)) : Int.(individuals)
     Fvec = Float64[2.0 * Φ[i, i] - 1.0 for i in inds]
     return individual ? Fvec : (isempty(Fvec) ? 0.0 : mean(Fvec))
 end
 
-function inbreeding_coefficient(p1::AbstractVector{<:Integer},
-                                p2::AbstractVector{<:Integer}; individual::Bool=true)
+function inbreeding_coefficient(
+        p1::AbstractVector{<:Integer},
+        p2::AbstractVector{<:Integer}; individual::Bool = true
+    )
     Φ = _tabular_kinship(p1, p2)
     Fvec = Float64[2.0 * Φ[i, i] - 1.0 for i in axes(Φ, 1)]
     return individual ? Fvec : (isempty(Fvec) ? 0.0 : mean(Fvec))
 end
 
-function inbreeding_coefficient(st::DeleteriousLoadState; reference::Symbol=:expected,
-                                H0::Union{Nothing,Real}=nothing, individual::Bool=false)
+function inbreeding_coefficient(
+        st::DeleteriousLoadState; reference::Symbol = :expected,
+        H0::Union{Nothing, Real} = nothing, individual::Bool = false
+    )
     ref_h = if H0 !== nothing
         Float64(H0)
     elseif reference === :founder
@@ -612,8 +643,10 @@ function inbreeding_coefficient(st::DeleteriousLoadState; reference::Symbol=:exp
     return ref_h > 0.0 ? (1.0 - ho / ref_h) : 0.0
 end
 
-function inbreeding_coefficient(M::AbstractMatrix{<:Integer};
-                                H0::Union{Nothing,Real}=nothing, individual::Bool=false)
+function inbreeding_coefficient(
+        M::AbstractMatrix{<:Integer};
+        H0::Union{Nothing, Real} = nothing, individual::Bool = false
+    )
     ref_h = H0 === nothing ? expected_heterozygosity(M) : Float64(H0)
     if individual
         L, N = size(M)
@@ -632,8 +665,10 @@ function inbreeding_coefficient(M::AbstractMatrix{<:Integer};
     return ref_h > 0.0 ? (1.0 - ho / ref_h) : 0.0
 end
 
-function inbreeding_coefficient(H::AbstractArray{<:Integer,3}; N::Int=size(H, 3),
-                                H0::Union{Nothing,Real}=nothing, individual::Bool=false)
+function inbreeding_coefficient(
+        H::AbstractArray{<:Integer, 3}; N::Int = size(H, 3),
+        H0::Union{Nothing, Real} = nothing, individual::Bool = false
+    )
     ref_h = H0 === nothing ? expected_heterozygosity(H; N) : Float64(H0)
     if individual
         L = size(H, 1)
@@ -652,8 +687,10 @@ function inbreeding_coefficient(H::AbstractArray{<:Integer,3}; N::Int=size(H, 3)
     return ref_h > 0.0 ? (1.0 - ho / ref_h) : 0.0
 end
 
-function inbreeding_coefficient(w::World; method::Symbol=:auto,
-                                H0::Union{Nothing,Real}=nothing, individual::Bool=false)
+function inbreeding_coefficient(
+        w::World; method::Symbol = :auto,
+        H0::Union{Nothing, Real} = nothing, individual::Bool = false
+    )
     w.p.Ploidy == 2 ||
         throw(ArgumentError("inbreeding_coefficient requires diploid World (Ploidy == 2)"))
     eff = if method === :auto
@@ -664,7 +701,7 @@ function inbreeding_coefficient(w::World; method::Symbol=:auto,
     if eff === :pedigree
         w.anc === nothing &&
             throw(ArgumentError("method = :pedigree requires a recorded pedigree (call record_pedigree! first)"))
-        return inbreeding_coefficient(w.anc.ped; individuals=w.anc.inds[1:w.N], individual)
+        return inbreeding_coefficient(w.anc.ped; individuals = w.anc.inds[1:w.N], individual)
     elseif eff === :blocks
         if individual
             return Float64[ibd_fraction(w, i, 1, i, 2) for i in 1:w.N]
@@ -712,16 +749,18 @@ function inbreeding_depression(B::Real, F::Real)
 end
 
 function inbreeding_depression(spec::DeleteriousLoadSpec, pop, F::Real)
-    return inbreeding_depression(masked_load(spec, pop; expected=true), F)
+    return inbreeding_depression(masked_load(spec, pop; expected = true), F)
 end
 
 function inbreeding_depression(st::DeleteriousLoadState, F::Real)
-    return inbreeding_depression(masked_load(st; expected=true), F)
+    return inbreeding_depression(masked_load(st; expected = true), F)
 end
 
 # Generate one gamete into `dest[:, c, j]` from parent `par` of `src`.
-function _load_gamete!(dest::Array{UInt8,3}, c::Int, j::Int, src::Array{UInt8,3}, par::Int,
-                       recomb_mean::Float64, rng::AbstractRNG, pts::Vector{Int})
+function _load_gamete!(
+        dest::Array{UInt8, 3}, c::Int, j::Int, src::Array{UInt8, 3}, par::Int,
+        recomb_mean::Float64, rng::AbstractRNG, pts::Vector{Int}
+    )
     L = size(src, 1)
     if isinf(recomb_mean)
         @inbounds for l in 1:L
@@ -764,13 +803,17 @@ end
 Introduce `Poisson(L * rate)` forward deleterious mutations (`0x00 -> 0x01`) per gamete in
 `state.hap` (`target = :current`) or `state.shap` (`target = :offspring`).
 """
-function mutate_load!(st::DeleteriousLoadState, rng::AbstractRNG; target::Symbol=:current,
-                      n::Int=st.N, rate::Real=st.spec.mutation_rate)
+function mutate_load!(
+        st::DeleteriousLoadState, rng::AbstractRNG; target::Symbol = :current,
+        n::Int = st.N, rate::Real = st.spec.mutation_rate
+    )
     mu = Float64(rate)
     mu <= 0.0 && return st
     buf = target === :current ? st.hap :
-          (target === :offspring ? st.shap :
-           throw(ArgumentError("target must be :current or :offspring, got :$target")))
+        (
+            target === :offspring ? st.shap :
+            throw(ArgumentError("target must be :current or :offspring, got :$target"))
+        )
     L = size(buf, 1)
     λ = L * mu
     @inbounds for j in 1:n, c in 1:2
@@ -792,9 +835,11 @@ Produce `length(parents)` diploid offspring into `state`'s double buffer from th
 parent index pairs `(p1, p2)` using Mendelian segregation and recombination
 (`state.spec.recomb_mean`), optionally apply forward deleterious mutation, and swap buffers.
 """
-function reproduce_load!(st::DeleteriousLoadState,
-                         parents::AbstractVector{<:Tuple{Integer,Integer}},
-                         rng::AbstractRNG; mutate::Bool=true)
+function reproduce_load!(
+        st::DeleteriousLoadState,
+        parents::AbstractVector{<:Tuple{Integer, Integer}},
+        rng::AbstractRNG; mutate::Bool = true
+    )
     noff = length(parents)
     cap = size(st.hap, 3)
     noff <= cap ||
@@ -808,7 +853,7 @@ function reproduce_load!(st::DeleteriousLoadState,
         _load_gamete!(st.shap, 2, j, st.hap, Int(p2), rm, rng, pts)
     end
     if mutate && st.spec.mutation_rate > 0.0
-        mutate_load!(st, rng; target=:offspring, n=noff)
+        mutate_load!(st, rng; target = :offspring, n = noff)
     end
     st.hap, st.shap = st.shap, st.hap
     st.N = noff

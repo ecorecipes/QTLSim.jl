@@ -34,11 +34,13 @@ Apply `f`, then `g`; the rest of a composite is skipped once the population is e
 """
 function ⋅(f::Operator, g::Operator)
     sc = (f.scope === :meta || g.scope === :meta) ? :meta : :deme
-    Operator(Symbol(f.name, :⋅, g.name), function (state, rng)
-        f(state, rng)
-        isextinct(state) && return state
-        g(state, rng)
-    end, sc)
+    return Operator(
+        Symbol(f.name, :⋅, g.name), function (state, rng)
+            f(state, rng)
+            isextinct(state) && return state
+            return g(state, rng)
+        end, sc
+    )
 end
 
 # Catlab's `compose` is `⋅` on operators, so that a functor from the life-cycle category
@@ -57,18 +59,23 @@ isextinct(w::World) = w.extinct
 # matters. An image checks that it got a population of its model.
 
 # the steps whose kernel image is the same in both models
-shared_kernel_images(rec) = Dict{Symbol,Any}(
+shared_kernel_images(rec) = Dict{Symbol, Any}(
     :reproduce => Operator(:reproduce, (w, rng) -> isextinct(w) ? w : QTLSim.reproduce!(w, rng)),
     :record => Operator(:record, (w, rng) -> record!(rec, w)),
     :rescale => Operator(:rescale, (w, rng) -> rescale!(w)),
-    :swap => Operator(:swap, (w, rng) -> (QTLSim.swapbuffers!(w); w.gen += 1; w)))
+    :swap => Operator(:swap, (w, rng) -> (QTLSim.swapbuffers!(w); w.gen += 1; w))
+)
 
 "A `World` of the one-trait model, or an error that says which model it belongs to."
 @inline function onetrait(w::World)
     w.traits === nothing ||
-        throw(ArgumentError("the one-trait model's image of a step got a population of $(w.p.NoTraits) traits; " *
-                            "lower with model = model_of(p), TraitModel($(w.p.NoTraits))"))
-    w
+        throw(
+        ArgumentError(
+            "the one-trait model's image of a step got a population of $(w.p.NoTraits) traits; " *
+                "lower with model = model_of(p), TraitModel($(w.p.NoTraits))"
+        )
+    )
+    return w
 end
 
 "A `World` of `n` traits, or an error that says which model it belongs to."
@@ -76,9 +83,13 @@ end
     t = w.traits
     w.p.ReactionNorm && throw(ArgumentError("the image of a step for $n traits got a population with a heritable reaction norm; lower with model = model_of(p), ReactionNormModel()"))
     t !== nothing && t.n == n ||
-        throw(ArgumentError("the image of a step for $n traits got a population of $(w.p.NoTraits) trait" *
-                            "$(w.p.NoTraits == 1 ? "" : "s"); lower with model = model_of(p)"))
-    w
+        throw(
+        ArgumentError(
+            "the image of a step for $n traits got a population of $(w.p.NoTraits) trait" *
+                "$(w.p.NoTraits == 1 ? "" : "s"); lower with model = model_of(p)"
+        )
+    )
+    return w
 end
 
 """
@@ -89,27 +100,36 @@ operators, with `record` appending to `rec` (see `QTLSim.records`), or discardin
 observations when `rec` is `nothing`. `OneTraitModel()` (QTSim's) and `TraitModel(n)` share
 the images of reproduce, record, rescale and swap, and differ in develop, select and mutate.
 """
-kernel_images(::OneTraitModel, rec = nothing) = merge!(shared_kernel_images(rec), Dict{Symbol,Any}(
-    :develop => Operator(:develop, (w, rng) -> QTLSim.develop_one!(onetrait(w))),
-    :select => Operator(:select, (w, rng) -> QTLSim.select_one!(onetrait(w), rng)),
-    :mutate => Operator(:mutate, (w, rng) -> QTLSim.mutate_one!(onetrait(w), rng))))
-kernel_images(m::TraitModel, rec = nothing) = merge!(shared_kernel_images(rec), Dict{Symbol,Any}(
-    :develop => Operator(:develop, (w, rng) -> QTLSim.develop_traits!(ntraits_world(w, m.n))),
-    :select => Operator(:select, (w, rng) -> QTLSim.select_traits!(ntraits_world(w, m.n), rng)),
-    :mutate => Operator(:mutate, (w, rng) -> QTLSim.mutate_traits!(ntraits_world(w, m.n), rng))))
+kernel_images(::OneTraitModel, rec = nothing) = merge!(
+    shared_kernel_images(rec), Dict{Symbol, Any}(
+        :develop => Operator(:develop, (w, rng) -> QTLSim.develop_one!(onetrait(w))),
+        :select => Operator(:select, (w, rng) -> QTLSim.select_one!(onetrait(w), rng)),
+        :mutate => Operator(:mutate, (w, rng) -> QTLSim.mutate_one!(onetrait(w), rng))
+    )
+)
+kernel_images(m::TraitModel, rec = nothing) = merge!(
+    shared_kernel_images(rec), Dict{Symbol, Any}(
+        :develop => Operator(:develop, (w, rng) -> QTLSim.develop_traits!(ntraits_world(w, m.n))),
+        :select => Operator(:select, (w, rng) -> QTLSim.select_traits!(ntraits_world(w, m.n), rng)),
+        :mutate => Operator(:mutate, (w, rng) -> QTLSim.mutate_traits!(ntraits_world(w, m.n), rng))
+    )
+)
 # a heritable reaction norm: TraitModel(2)'s images, but for select, which reads the pair
 # (elevation, slope) through the environment, z = a + b·ε + e (QTLSim.select_norm!)
-kernel_images(::ReactionNormModel, rec = nothing) = merge!(shared_kernel_images(rec), Dict{Symbol,Any}(
-    :develop => Operator(:develop, (w, rng) -> QTLSim.develop_traits!(normworld(w))),
-    :select => Operator(:select, (w, rng) -> QTLSim.select_norm!(normworld(w), rng)),
-    :mutate => Operator(:mutate, (w, rng) -> QTLSim.mutate_traits!(normworld(w), rng))))
+kernel_images(::ReactionNormModel, rec = nothing) = merge!(
+    shared_kernel_images(rec), Dict{Symbol, Any}(
+        :develop => Operator(:develop, (w, rng) -> QTLSim.develop_traits!(normworld(w))),
+        :select => Operator(:select, (w, rng) -> QTLSim.select_norm!(normworld(w), rng)),
+        :mutate => Operator(:mutate, (w, rng) -> QTLSim.mutate_traits!(normworld(w), rng))
+    )
+)
 kernel_images(rec = nothing) = kernel_images(OneTraitModel(), rec)
 
 "A `World` with a heritable reaction norm, or an error that says which model it belongs to."
 @inline function normworld(w::World)
     w.p.ReactionNorm && w.traits !== nothing ||
         throw(ArgumentError("the reaction-norm model's image of a step got a population of $(model_of(w.p)); lower with model = model_of(p)"))
-    w
+    return w
 end
 
 """
@@ -135,25 +155,27 @@ function with_step_params(::OneTraitModel, s, op::Operator)
     ω = get(s.params, :ω, nothing)
     θ = get(s.params, :θ, nothing)
     θ === nothing || (fields = merge(fields, (MoveFitnessSDGen = -1,)))
-    cache = Tuple{Params,Params}[]           # the overridden Params, per deme's Params
-    Operator(Symbol(string(s)), function (w, rng)
-        p0, ω0, θ0 = w.p, w.ω, w.θ
-        if !isempty(fields)
-            i = cacheindex(cache, p0)
-            i == 0 && (push!(cache, (p0, QTLSim.checkparams(Params(p0; fields...)))); i = length(cache))
-            w.p = cache[i][2]
-        end
-        ω === nothing || (w.ω = ω)
-        θ === nothing || (w.θ = θ)
-        try
-            op(w, rng)
-        finally
-            w.p = p0
-            ω === nothing || (w.ω = ω0)
-            θ === nothing || (w.θ = θ0)
-        end
-        w
-    end, op.scope)
+    cache = Tuple{Params, Params}[]           # the overridden Params, per deme's Params
+    return Operator(
+        Symbol(string(s)), function (w, rng)
+            p0, ω0, θ0 = w.p, w.ω, w.θ
+            if !isempty(fields)
+                i = cacheindex(cache, p0)
+                i == 0 && (push!(cache, (p0, QTLSim.checkparams(Params(p0; fields...)))); i = length(cache))
+                w.p = cache[i][2]
+            end
+            ω === nothing || (w.ω = ω)
+            θ === nothing || (w.θ = θ)
+            try
+                op(w, rng)
+            finally
+                w.p = p0
+                ω === nothing || (w.ω = ω0)
+                θ === nothing || (w.θ = θ0)
+            end
+            return w
+        end, op.scope
+    )
 end
 
 # A heritable reaction norm: its optimum and width are numbers, as for one trait, and its
@@ -166,25 +188,27 @@ function with_step_params(::ReactionNormModel, s, op::Operator)
     ω = get(s.params, :ω, nothing)
     θ = get(s.params, :θ, nothing)
     θ === nothing || (fields = merge(fields, (MoveFitnessSDGen = -1,)))
-    cache = Tuple{Params,Params}[]
-    Operator(Symbol(string(s)), function (w, rng)
-        p0, ω0, θ0 = w.p, w.ω, norm_optimum(w)
-        if !isempty(fields)
-            i = cacheindex(cache, p0)
-            i == 0 && (push!(cache, (p0, QTLSim.checkparams(Params(p0; fields...)))); i = length(cache))
-            w.p = cache[i][2]
-        end
-        ω === nothing || (w.ω = ω)
-        θ === nothing || set_norm_optimum!(w, θ)
-        try
-            op(w, rng)
-        finally
-            w.p = p0
-            ω === nothing || (w.ω = ω0)
-            θ === nothing || set_norm_optimum!(w, θ0)
-        end
-        w
-    end, op.scope)
+    cache = Tuple{Params, Params}[]
+    return Operator(
+        Symbol(string(s)), function (w, rng)
+            p0, ω0, θ0 = w.p, w.ω, norm_optimum(w)
+            if !isempty(fields)
+                i = cacheindex(cache, p0)
+                i == 0 && (push!(cache, (p0, QTLSim.checkparams(Params(p0; fields...)))); i = length(cache))
+                w.p = cache[i][2]
+            end
+            ω === nothing || (w.ω = ω)
+            θ === nothing || set_norm_optimum!(w, θ)
+            try
+                op(w, rng)
+            finally
+                w.p = p0
+                ω === nothing || (w.ω = ω0)
+                θ === nothing || set_norm_optimum!(w, θ0)
+            end
+            return w
+        end, op.scope
+    )
 end
 norm_optimum(w::World) = w.θ
 set_norm_optimum!(w::World, θ) = (w.θ = θ; w)
@@ -196,7 +220,7 @@ set_norm_optimum!(w::World, θ) = (w.θ = θ; w)
     for i in eachindex(cache)
         cache[i][1] === p && return i
     end
-    0
+    return 0
 end
 
 function with_step_params(::TraitModel, s, op::Operator)
@@ -206,30 +230,32 @@ function with_step_params(::TraitModel, s, op::Operator)
     ω = Ω === nothing ? get(s.params, :ω, nothing) : 1.0      # Ω is the whole covariance: Ω = 1² Ω
     # per deme's Params: the overridden Params and the state's matrices for the step, all
     # derived from them (where the step overrides none of their fields, the deme's values)
-    cache = Tuple{Params,Params,Tuple{Matrix{Float64},Matrix{Float64},Vector{Float64},Matrix{Float64},Vector{Float64}}}[]
-    Operator(Symbol(string(s)), function (w, rng)
-        p0, ω0 = w.p, w.ω
-        i = cacheindex(cache, p0)
-        if i == 0
-            q = isempty(fields) ? p0 : QTLSim.checkparams(Params(p0; fields...))
-            push!(cache, (p0, q, derived_slots(w, q, Ω)))
-            i = length(cache)
-        end
-        _, q, d = cache[i]
-        saved = trait_slots(w)               # (θ, selection, mutation, direction, noise, cycle direction)
-        w.p = q
-        ω === nothing || (w.ω = ω)
-        set_trait_slots!(w, (θ === nothing ? saved[1] : θ, d...))
-        try
-            op(w, rng)
-        finally
-            w.p = p0
-            ω === nothing || (w.ω = ω0)
-            # the optimum stays where the step's own move put it, unless the step fixed it
-            set_trait_slots!(w, (θ === nothing ? trait_slots(w)[1] : saved[1], Base.tail(saved)...))
-        end
-        w
-    end, op.scope)
+    cache = Tuple{Params, Params, Tuple{Matrix{Float64}, Matrix{Float64}, Vector{Float64}, Matrix{Float64}, Vector{Float64}}}[]
+    return Operator(
+        Symbol(string(s)), function (w, rng)
+            p0, ω0 = w.p, w.ω
+            i = cacheindex(cache, p0)
+            if i == 0
+                q = isempty(fields) ? p0 : QTLSim.checkparams(Params(p0; fields...))
+                push!(cache, (p0, q, derived_slots(w, q, Ω)))
+                i = length(cache)
+            end
+            _, q, d = cache[i]
+            saved = trait_slots(w)               # (θ, selection, mutation, direction, noise, cycle direction)
+            w.p = q
+            ω === nothing || (w.ω = ω)
+            set_trait_slots!(w, (θ === nothing ? saved[1] : θ, d...))
+            try
+                op(w, rng)
+            finally
+                w.p = p0
+                ω === nothing || (w.ω = ω0)
+                # the optimum stays where the step's own move put it, unless the step fixed it
+                set_trait_slots!(w, (θ === nothing ? trait_slots(w)[1] : saved[1], Base.tail(saved)...))
+            end
+            return w
+        end, op.scope
+    )
 end
 
 # The state of n traits that a step's parameters replace, in the kernel: the optimum
@@ -241,19 +267,23 @@ function set_trait_slots!(w::World, (θ, Sinv, Lmut, u, Lnoise, f))
     t = w.traits
     t.θ, t.Sinv, t.Lmut, t.u, t.Lnoise, t.f = θ, Sinv, Lmut, u, Lnoise, f
     w.θ = θ[1]
-    w
+    return w
 end
 # the matrices of the step's Params (with Ω, width 1 and shape Ω) as the kernel holds them,
 # computed as TraitState computes them
 derived_slots(::World, q::Params, Ω) =
-    (Matrix(inv(QTLSim.Symmetric(Ω === nothing ? QTLSim.selection_shape(q) : Ω))),
-     QTLSim.psd_sqrt(QTLSim.mutational_covariance(q) ./ (q.Ploidy * q.NoQTL * q.MutationRatePerGamete)),
-     QTLSim.move_direction(q), QTLSim.psd_sqrt(QTLSim.move_noise_covariance(q)), QTLSim.fluct_direction(q))
+    (
+    Matrix(inv(QTLSim.Symmetric(Ω === nothing ? QTLSim.selection_shape(q) : Ω))),
+    QTLSim.psd_sqrt(QTLSim.mutational_covariance(q) ./ (q.Ploidy * q.NoQTL * q.MutationRatePerGamete)),
+    QTLSim.move_direction(q), QTLSim.psd_sqrt(QTLSim.move_noise_covariance(q)), QTLSim.fluct_direction(q),
+)
 
 # --- a run driven by one lowered life cycle -------------------------------
 
-function run_composed(w::World, rng; record::Bool=true, cycle = lifecycle().generation,
-                      images = Dict{Symbol,Any}())
+function run_composed(
+        w::World, rng; record::Bool = true, cycle = lifecycle().generation,
+        images = Dict{Symbol, Any}()
+    )
     zygotes = LifeCycle[:Zygotes]
     dom(cycle) == zygotes && codom(cycle) == zygotes ||
         throw(ArgumentError("a run iterates a life cycle Zygotes → Zygotes; got $(dom(cycle)) → $(codom(cycle))"))
@@ -267,10 +297,10 @@ function run_composed(w::World, rng; record::Bool=true, cycle = lifecycle().gene
     while w.gen < p.NoGenerations
         it = w.gen
         step(w, rng)
-        w.extinct && return (extinct=true, extinct_gen=w.gen, rec...)
+        w.extinct && return (extinct = true, extinct_gen = w.gen, rec...)
         w.gen = max(w.gen, it + 1)
     end
-    (extinct=false, extinct_gen=-1, rec...)
+    return (extinct = false, extinct_gen = -1, rec...)
 end
 
 # --- stratification: ⊗ builds a metapopulation of demes ------------------
@@ -293,15 +323,19 @@ end
 function ⊗(w::World, d::Demes)
     w1 = deepcopy(w)
     w1.anc = nothing                 # the copies record no pedigree: record_pedigree!(w ⊗ demes(k))
-    Stratified([w1; [QTLSim.shared_copy(w1) for _ in 2:d.k]])
+    return Stratified([w1; [QTLSim.shared_copy(w1) for _ in 2:d.k]])
 end
 function ⊗(ps::AbstractVector{Params}, d::Demes)
     length(ps) == d.k || throw(ArgumentError("$(length(ps)) parameter sets for $(d.k) demes"))
     all(q -> q.NoGenerations == ps[1].NoGenerations, ps) ||
         throw(ArgumentError("the demes of a metapopulation run for the same number of generations"))
-    pools = Dict{Tuple{Int,Int},QTLSim.BlockPool}()
-    Stratified([World(q; pool = get!(() -> QTLSim.BlockPool(q.NoQTL; traits = q.NoTraits), pools, (q.NoQTL, q.NoTraits)))
-                for q in ps])
+    pools = Dict{Tuple{Int, Int}, QTLSim.BlockPool}()
+    return Stratified(
+        [
+            World(q; pool = get!(() -> QTLSim.BlockPool(q.NoQTL; traits = q.NoTraits), pools, (q.NoQTL, q.NoTraits)))
+                for q in ps
+        ]
+    )
 end
 
 isextinct(s::Stratified) = all(w -> w.extinct, s.demes)
@@ -311,7 +345,7 @@ QTLSim.record_pedigree!(s::Stratified; kw...) = QTLSim.record_pedigree!(s.demes;
 QTLSim.tag_founders!(s::Stratified) = QTLSim.tag_founders!(s.demes)
 QTLSim.ibd_sharing(s::Stratified) = QTLSim.ibd_sharing(s.demes)
 QTLSim.ibd_fst(s::Stratified) = QTLSim.ibd_fst(s.demes)
-totalpop(s::Stratified) = sum(w -> w.N, s.demes; init=0)
+totalpop(s::Stratified) = sum(w -> w.N, s.demes; init = 0)
 ndemes(s::Stratified) = length(s.demes)
 
 # a :meta operator acts on the whole metapopulation, a :deme operator on each deme
@@ -323,12 +357,12 @@ function (op::Operator)(s::Stratified, rng)
             w.extinct || op.act(w, rng)
         end
     end
-    s
+    return s
 end
 
-function migrate!(s::Stratified, rng; rate=0.01, demes=eachindex(s.demes))
+function migrate!(s::Stratified, rng; rate = 0.01, demes = eachindex(s.demes))
     k = length(demes)
-    k < 2 && return (count=0,)
+    k < 2 && return (count = 0,)
     shape = QTLSim.genome_shape(s.demes[first(demes)])
     all(d -> QTLSim.genome_shape(s.demes[d]) == shape, demes) ||
         throw(ArgumentError("migration needs demes with the same loci and ploidy; got $([QTLSim.genome_shape(s.demes[d]) for d in demes])"))
@@ -339,12 +373,12 @@ function migrate!(s::Stratified, rng; rate=0.01, demes=eachindex(s.demes))
         w.extinct && continue
         for i in 1:w.N
             rand(rng) < rate || continue
-            dj = rand(rng, 1:k-1); dj >= di && (dj += 1)   # a different deme
+            dj = rand(rng, 1:(k - 1)); dj >= di && (dj += 1)   # a different deme
             v = s.demes[demes[dj]]; v.extinct && continue
             count += swap_individuals!(w, i, v, rand(rng, 1:v.N))
         end
     end
-    (count=count,)
+    return (count = count,)
 end
 
 # Exchange individual i of deme w and individual j of deme v: their genomes, by swapping
@@ -353,7 +387,7 @@ end
 function swap_individuals!(w::World, i, v::World, j)
     QTLSim.exchange_genomes!(w, i, v, j)
     QTLSim.exchange_env!(w, i, v, j)
-    1
+    return 1
 end
 
 # Migration along a graph: an individual of the deme in position `a` starts a swap with
@@ -375,10 +409,10 @@ function migrate_graph!(s::Stratified, rng, M::AbstractMatrix, demes)
             count += swap_individuals!(w, i, v, rand(rng, 1:v.N))
         end
     end
-    (count=count,)
+    return (count = count,)
 end
 
-migration(rate) = Operator(:migrate, (s, rng) -> (migrate!(s, rng; rate=rate); s), :meta)
+migration(rate) = Operator(:migrate, (s, rng) -> (migrate!(s, rng; rate = rate); s), :meta)
 
 # --- the image of a life cycle on several demes ---------------------------
 
@@ -404,11 +438,11 @@ demeop(op::Operator) =
     DemeOp(1, [1], (s, d, rng) -> (w = s.demes[d[1]]; w.extinct || op(w, rng); s))
 demeop(op::DemeOp) = op
 
-const AnyOp = Union{Operator,DemeOp}
+const AnyOp = Union{Operator, DemeOp}
 
 function compose(a::DemeOp, b::DemeOp)
     a.n == b.n || throw(ArgumentError("composing operators on $(a.n) and $(b.n) demes"))
-    DemeOp(a.n, a.perm[b.perm], (s, d, rng) -> (a.act(s, d, rng); b.act(s, d[a.perm], rng); s))
+    return DemeOp(a.n, a.perm[b.perm], (s, d, rng) -> (a.act(s, d, rng); b.act(s, d[a.perm], rng); s))
 end
 compose(a::AnyOp, b::AnyOp) = compose(demeop(a), demeop(b))
 compose(a::AnyOp, b::AnyOp, c::AnyOp, rest::AnyOp...) = foldl(compose, (a, b, c, rest...))
@@ -417,8 +451,10 @@ compose(a::AnyOp, b::AnyOp, c::AnyOp, rest::AnyOp...) = foldl(compose, (a, b, c,
 
 function otimes(a::DemeOp, b::DemeOp)
     na = a.n
-    DemeOp(na + b.n, vcat(a.perm, na .+ b.perm),
-           (s, d, rng) -> (a.act(s, d[1:na], rng); b.act(s, d[na+1:end], rng); s))
+    return DemeOp(
+        na + b.n, vcat(a.perm, na .+ b.perm),
+        (s, d, rng) -> (a.act(s, d[1:na], rng); b.act(s, d[(na + 1):end], rng); s)
+    )
 end
 otimes(a::AnyOp, b::AnyOp) = otimes(demeop(a), demeop(b))
 otimes(a::AnyOp, b::AnyOp, c::AnyOp, rest::AnyOp...) = foldl(otimes, (a, b, c, rest...))
@@ -426,13 +462,19 @@ otimes(a::AnyOp, b::AnyOp, c::AnyOp, rest::AnyOp...) = foldl(otimes, (a, b, c, r
 "Migration among `k` demes at `rate`, as the kernel image of the step `migrate`."
 migrate_op(k, rate) = DemeOp(k, collect(1:k), (s, d, rng) -> (migrate!(s, rng; rate, demes = d); s))
 
-function run_composed(s::Stratified, rng; cycle, record::Bool=true, images = Dict{Symbol,Any}(),
-                      migration_rate::Union{Real,AbstractMatrix} = 0.0)
+function run_composed(
+        s::Stratified, rng; cycle, record::Bool = true, images = Dict{Symbol, Any}(),
+        migration_rate::Union{Real, AbstractMatrix} = 0.0
+    )
     k = ndemes(s)
     zk = zygotes_word(k)
     dom(cycle) == zk && codom(cycle) == zk ||
-        throw(ArgumentError("a run of $k demes iterates a life cycle on $k zygote stages, Zygotes⊗…⊗Zygotes; " *
-                            "got $(dom(cycle)) → $(codom(cycle))"))
+        throw(
+        ArgumentError(
+            "a run of $k demes iterates a life cycle on $k zygote stages, Zygotes⊗…⊗Zygotes; " *
+                "got $(dom(cycle)) → $(codom(cycle))"
+        )
+    )
     m = model_of(first(s.demes).p)
     all(w -> model_of(w.p) == m, s.demes) ||
         throw(ArgumentError("the demes of a metapopulation belong to one model; got $(unique(model_of(w.p) for w in s.demes))"))
@@ -453,8 +495,10 @@ function run_composed(s::Stratified, rng; cycle, record::Bool=true, images = Dic
         d = d[step.perm]
         gen = max(gen + 1, maximum(w.gen for w in s.demes if !w.extinct))
     end
-    out = (extinct = isextinct(s), extinct_gen, gen = rec.gen, deme = rec.deme, pheno_mean = rec.pheno_mean,
-           pheno_var = rec.pheno_var, geno_var = rec.geno_var, nsurv = rec.nsurv, theta = rec.theta, omega = rec.omega,
-           mean_fitness = rec.mean_fitness, sel_diff = rec.sel_diff, popsize = rec.popsize)
-    haskey(rec, :gmatrix) ? merge(out, NamedTuple(k => rec[k] for k in keys(QTLSim.trait_records()))) : out
+    out = (
+        extinct = isextinct(s), extinct_gen, gen = rec.gen, deme = rec.deme, pheno_mean = rec.pheno_mean,
+        pheno_var = rec.pheno_var, geno_var = rec.geno_var, nsurv = rec.nsurv, theta = rec.theta, omega = rec.omega,
+        mean_fitness = rec.mean_fitness, sel_diff = rec.sel_diff, popsize = rec.popsize,
+    )
+    return haskey(rec, :gmatrix) ? merge(out, NamedTuple(k => rec[k] for k in keys(QTLSim.trait_records()))) : out
 end

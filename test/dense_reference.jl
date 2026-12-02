@@ -11,7 +11,7 @@ using QTLSim: Params, checkparams, initFitSD, envVar
 mutable struct World
     p::Params
     gen::Int
-    genome::Array{Float64,3}
+    genome::Array{Float64, 3}
     env::Vector{Float64}
     genotype::Vector{Float64}
     phenotype::Vector{Float64}
@@ -20,7 +20,7 @@ mutable struct World
     nsurv::Int
     θ::Float64
     ω::Float64
-    sgenome::Array{Float64,3}
+    sgenome::Array{Float64, 3}
     senv::Vector{Float64}
     extinct::Bool
     N::Int
@@ -32,11 +32,13 @@ end
 function World(p::Params)
     checkparams(p)
     N, L, P = p.PopSize, p.NoQTL, p.Ploidy
-    World(p, 0,
-          zeros(L, P, N), zeros(N),
-          zeros(N), zeros(N), zeros(N),
-          Int[], 0, 0.0, initFitSD(p),
-          zeros(L, P, N), zeros(N), false, N, N, 0.0, 0.0)
+    return World(
+        p, 0,
+        zeros(L, P, N), zeros(N),
+        zeros(N), zeros(N), zeros(N),
+        Int[], 0, 0.0, initFitSD(p),
+        zeros(L, P, N), zeros(N), false, N, N, 0.0, 0.0
+    )
 end
 
 # --- environment ---------------------------------------------------------
@@ -48,7 +50,7 @@ function init_env!(w::World, rng)
     @inbounds for i in 1:w.N
         w.env[i] = esd * randn(rng)
     end
-    w
+    return w
 end
 
 # --- operators (morphisms K → K) ----------------------------------------
@@ -58,7 +60,7 @@ function develop!(w::World)
         w.genotype[i] = sum(@view w.genome[:, :, i])
         w.phenotype[i] = w.genotype[i] + w.env[i]
     end
-    w
+    return w
 end
 
 function moveoptimum!(w::World, rng = nothing)
@@ -83,7 +85,7 @@ function moveoptimum!(w::World, rng = nothing)
     else # :continuous
         w.θ += p.MoveFitnessSD
     end
-    w
+    return w
 end
 
 function fluctuating_optimum(p::Params, θ0::Real, t::Real, ε::Real = 0.0)
@@ -113,10 +115,10 @@ function select!(w::World, rng)
     if (p.Ploidy == 1 && w.nsurv == 0) || (p.Ploidy == 2 && w.nsurv < 2)
         w.extinct = true
     end
-    w
+    return w
 end
 
-function gamete!(dest, chrA, chrB, rng, recombMean, L, allpoints::Bool=false, pts::Vector{Int}=Int[])
+function gamete!(dest, chrA, chrB, rng, recombMean, L, allpoints::Bool = false, pts::Vector{Int} = Int[])
     npts = rand(rng, Poisson(recombMean))
     if npts == 0 || npts >= L
         copyto!(dest, rand(rng, Bool) ? chrA : chrB)
@@ -124,7 +126,7 @@ function gamete!(dest, chrA, chrB, rng, recombMean, L, allpoints::Bool=false, pt
     end
     empty!(pts)                        # scratch for the crossover points, reused by reproduce!
     while length(pts) < npts
-        c = rand(rng, 0:L-2)
+        c = rand(rng, 0:(L - 2))
         c in pts || push!(pts, c)
     end
     cp, other = rand(rng, Bool) ? (chrA, chrB) : (chrB, chrA)
@@ -144,14 +146,14 @@ function gamete!(dest, chrA, chrB, rng, recombMean, L, allpoints::Bool=false, pt
         cp, other = other, cp
     end
     copyto!(dest, lo, cp, lo, L - lo + 1)
-    dest
+    return dest
 end
 
 function noffspring(w::World, rng)
     p = w.p
     p.Demography === :fixed && return p.PopSize
     R, K, n = p.GrowthRate, p.PopSize, w.nsurv
-    min(K, rand(rng, Poisson(R * n / (1 + (R - 1) * n / K))))
+    return min(K, rand(rng, Poisson(R * n / (1 + (R - 1) * n / K))))
 end
 
 function reproduce!(w::World, rng)
@@ -175,14 +177,18 @@ function reproduce!(w::World, rng)
             while p2 == p1
                 p2 = w.survivors[rand(rng, 1:w.nsurv)]
             end
-            gamete!(@view(w.sgenome[:, 1, j]), @view(w.genome[:, 1, p1]),
-                    @view(w.genome[:, 2, p1]), rng, p.RecombPoissonMean, L, allpts, pts)
-            gamete!(@view(w.sgenome[:, 2, j]), @view(w.genome[:, 1, p2]),
-                    @view(w.genome[:, 2, p2]), rng, p.RecombPoissonMean, L, allpts, pts)
+            gamete!(
+                @view(w.sgenome[:, 1, j]), @view(w.genome[:, 1, p1]),
+                @view(w.genome[:, 2, p1]), rng, p.RecombPoissonMean, L, allpts, pts
+            )
+            gamete!(
+                @view(w.sgenome[:, 2, j]), @view(w.genome[:, 1, p2]),
+                @view(w.genome[:, 2, p2]), rng, p.RecombPoissonMean, L, allpts, pts
+            )
             w.senv[j] = esd * randn(rng)
         end
     end
-    w
+    return w
 end
 
 function mutate!(w::World, rng)
@@ -200,29 +206,33 @@ function mutate!(w::World, rng)
             end
         end
     end
-    w
+    return w
 end
 
 function swapbuffers!(w::World)
     w.genome, w.sgenome = w.sgenome, w.genome
     w.env, w.senv = w.senv, w.env
     w.N = w.Noff
-    w
+    return w
 end
 
 function rescale!(w::World)
     w.gen == w.p.ChangeFitnessGen && (w.ω = w.p.ChangeFitnessSD)
-    w
+    return w
 end
 
 records(; demes = nothing) = demes === nothing ?
-    (gen = Int[], pheno_mean = Float64[], pheno_var = Float64[], geno_var = Float64[],
-     nsurv = Int[], theta = Float64[], omega = Float64[], mean_fitness = Float64[],
-     sel_diff = Float64[], popsize = Int[]) :
-    (gen = Int[], deme = Int[], pheno_mean = Float64[], pheno_var = Float64[],
-     geno_var = Float64[], nsurv = Int[], theta = Float64[], omega = Float64[],
-     mean_fitness = Float64[], sel_diff = Float64[], popsize = Int[],
-     demeof = IdDict{World,Int}(w => i for (i, w) in enumerate(demes)))
+    (
+        gen = Int[], pheno_mean = Float64[], pheno_var = Float64[], geno_var = Float64[],
+        nsurv = Int[], theta = Float64[], omega = Float64[], mean_fitness = Float64[],
+        sel_diff = Float64[], popsize = Int[],
+    ) :
+    (
+        gen = Int[], deme = Int[], pheno_mean = Float64[], pheno_var = Float64[],
+        geno_var = Float64[], nsurv = Int[], theta = Float64[], omega = Float64[],
+        mean_fitness = Float64[], sel_diff = Float64[], popsize = Int[],
+        demeof = IdDict{World, Int}(w => i for (i, w) in enumerate(demes)),
+    )
 
 function record!(rec, w::World)
     (rec === nothing || w.gen % w.p.Sample != 0) && return w
@@ -234,7 +244,7 @@ function record!(rec, w::World)
     push!(rec.mean_fitness, mean(view(w.fitness, 1:w.N)))
     push!(rec.sel_diff, mean(w.phenotype[i] for i in w.survivors) - mean(z))
     push!(rec.popsize, w.N)
-    w
+    return w
 end
 
 function generation!(w::World, rng; rec = nothing)
@@ -249,21 +259,21 @@ function generation!(w::World, rng; rec = nothing)
     mutate!(w, rng)
     swapbuffers!(w)
     w.gen += 1
-    w
+    return w
 end
 
 # --- driver --------------------------------------------------------------
 
-function run!(w::World, rng; record::Bool=true)
+function run!(w::World, rng; record::Bool = true)
     p = w.p
     init_env!(w, rng)
     rec = records()
-    for it in 0:p.NoGenerations-1
+    for it in 0:(p.NoGenerations - 1)
         w.gen = it
         generation!(w, rng; rec = record ? rec : nothing)
-        w.extinct && return (extinct=true, extinct_gen=it, rec...)
+        w.extinct && return (extinct = true, extinct_gen = it, rec...)
     end
-    (extinct=false, extinct_gen=-1, rec...)
+    return (extinct = false, extinct_gen = -1, rec...)
 end
 
 end # module

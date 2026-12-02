@@ -4,9 +4,11 @@
 # `julia --project=vignettes test/runtests.jl two_stage`.
 
 @testset "two-stage emulator" begin
-    p = Params(Ploidy = 2, PopSize = 200, NoQTL = 50, NoGenerations = 1000, MoveFitnessSDGen = 500, MoveType = :continuous,
-               MoveFitnessSD = 0.02, PhenotypeVar = 1.0, Heritability = 0.3, MutationScalar = 0.005,
-               MutationRatePerGamete = 0.002, RecombPoissonMean = 3.0, InitFitnessSD = 3.0)
+    p = Params(
+        Ploidy = 2, PopSize = 200, NoQTL = 50, NoGenerations = 1000, MoveFitnessSDGen = 500, MoveType = :continuous,
+        MoveFitnessSD = 0.02, PhenotypeVar = 1.0, Heritability = 0.3, MutationScalar = 0.005,
+        MutationRatePerGamete = 0.002, RecombPoissonMean = 3.0, InitFitnessSD = 3.0
+    )
     kw = (; burnin = 100, horizon = 200)
     bk = (; blocks = 10, replicates = 8)
     scr = QTLSim.TWO_STAGE_SCREEN
@@ -52,8 +54,10 @@
     @test_throws ArgumentError emulate(near; loci = :two_stage, band = w, bk..., kw...)       # needs a seed or an rng
     @test emulate(near; loci = :two_stage, band = w, rng = Xoshiro(3), bk..., kw...).stage == 2
     # the block model's own defaults are unchanged (40 blocks, snapping) when loci = :blocks
-    @test isequal(emulate(near; loci = :blocks, replicates = 3, seed = 2, kw...),
-                  QTLSim.blocks_emulate(near; blocks = 40, replicates = 3, seed = 2, within = :snap, kw...))
+    @test isequal(
+        emulate(near; loci = :blocks, replicates = 3, seed = 2, kw...),
+        QTLSim.blocks_emulate(near; blocks = 40, replicates = 3, seed = 2, within = :snap, kw...)
+    )
 
     # emulate_sweep: per-input seeds from job_seed, the stage and the screen's values recorded
     ps = [far, near]
@@ -71,13 +75,15 @@
 
     # the half-survival rate: the screen's k50, then the block model's bisected from ±band around it
     t = emulated_half_survival_rate(p; loci = :two_stage, band = w, seed = 5, bk..., kw...)
-    @test t.stage == 2 && isapprox(t.k50_screen, h.k50; rtol = 2e-3) && 0 < t.k50 < Inf && t.evals_blocks >= 2
+    @test t.stage == 2 && isapprox(t.k50_screen, h.k50; rtol = 2.0e-3) && 0 < t.k50 < Inf && t.evals_blocks >= 2
     # with common random numbers, the block model's P2000 is ≥ 1/2 just below k50 and < 1/2 just above
     b = QTLSim.blocks_half_survival_rate(p; blocks = 10, replicates = 8, seed = 5, within = :gaussian, kw...)
     @test 0.5 < t.k50 / b.k50 < 2
     # a bracket that misses the root is moved toward it (or falls back to the wide search)
-    m = QTLSim.blocks_half_survival_rate(p; blocks = 10, replicates = 8, seed = 5, within = :gaussian, kw...,
-                                         bracket = (0.2b.k50, 0.3b.k50))
+    m = QTLSim.blocks_half_survival_rate(
+        p; blocks = 10, replicates = 8, seed = 5, within = :gaussian, kw...,
+        bracket = (0.2b.k50, 0.3b.k50)
+    )
     @test 0.5 < m.k50 / b.k50 < 2 && haskey(m, :bracketed)
     @test !haskey(b, :bracketed)
     @test_throws ArgumentError emulated_half_survival_rate(p; loci = :two_stage, band = w, bk..., kw...)

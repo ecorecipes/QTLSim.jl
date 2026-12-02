@@ -9,13 +9,19 @@
 end
 
 @testset "Catlab ACSet schema + lift/lower round-trip" begin
-    p = Params(PopSize=8, NoQTL=3, Ploidy=2, PhenotypeVar=0.02,
-               Heritability=0.5, MutationScalar=0.001)
+    p = Params(
+        PopSize = 8, NoQTL = 3, Ploidy = 2, PhenotypeVar = 0.02,
+        Heritability = 0.5, MutationScalar = 0.001
+    )
     w = World(p); rng = MersenneTwister(11)
     G = zeros(p.NoQTL, p.Ploidy, p.PopSize)
-    for k in eachindex(G); G[k] = randn(rng); end
+    for k in eachindex(G)
+        G[k] = randn(rng)
+    end
     setgenomes!(w, G)
-    for i in 1:p.PopSize; w.env[i] = randn(rng); end
+    for i in 1:p.PopSize
+        w.env[i] = randn(rng)
+    end
     develop!(w)
 
     pop = lift(w)
@@ -40,8 +46,10 @@ end
 end
 
 @testset "⋅ composition: run_composed == run! bitwise" begin
-    p = Params(PopSize=250, NoQTL=1, Ploidy=2, NoGenerations=35,
-               PhenotypeVar=0.02, Heritability=0.5, MutationScalar=0.001)
+    p = Params(
+        PopSize = 250, NoQTL = 1, Ploidy = 2, NoGenerations = 35,
+        PhenotypeVar = 0.02, Heritability = 0.5, MutationScalar = 0.001
+    )
     a = run!(World(p), MersenneTwister(99))
     b = run_composed(World(p), MersenneTwister(99))
     @test a.geno_var == b.geno_var
@@ -53,28 +61,34 @@ end
 end
 
 @testset "⊗ stratification conserves population and evolves each deme" begin
-    p = Params(PopSize=150, NoQTL=1, Ploidy=2, PhenotypeVar=0.02,
-               Heritability=0.5, MutationScalar=0.001)
+    p = Params(
+        PopSize = 150, NoQTL = 1, Ploidy = 2, PhenotypeVar = 0.02,
+        Heritability = 0.5, MutationScalar = 0.001
+    )
     s = p ⊗ demes(5)
     @test ndemes(s) == 5
     @test totalpop(s) == 5 * p.PopSize
     rng = MersenneTwister(21)
-    for w in s.demes, i in 1:w.p.PopSize; w.env[i] = QTLSim.envsd(p) * randn(rng); end
+    for w in s.demes, i in 1:w.p.PopSize
+        w.env[i] = QTLSim.envsd(p) * randn(rng)
+    end
     generation(s, rng)                      # one operator, applied per deme
     @test all(w -> w.gen == 1, s.demes)
     @test totalpop(s) == 5 * p.PopSize
 end
 
 @testset "migrate! moves individuals and conserves total population" begin
-    p = Params(PopSize=200, NoQTL=1, Ploidy=2, PhenotypeVar=0.02,
-               Heritability=0.5, MutationScalar=0.001)
+    p = Params(
+        PopSize = 200, NoQTL = 1, Ploidy = 2, PhenotypeVar = 0.02,
+        Heritability = 0.5, MutationScalar = 0.001
+    )
     s = p ⊗ demes(3)
     rng = MersenneTwister(31)
     for w in s.demes
         setgenomes!(w, randn(rng, p.NoQTL, p.Ploidy, p.PopSize))
     end
     before = totalpop(s)
-    m = migrate!(s, rng; rate=0.2)
+    m = migrate!(s, rng; rate = 0.2)
     @test m.count > 0
     @test totalpop(s) == before
     # migration is composable as an operator
@@ -84,11 +98,15 @@ end
 @testset "⋅ migration composes on a metapopulation (regression)" begin
     # `generation ⋅ migration(rate)` must dispatch correctly on a Stratified:
     # the generation acts per deme, migration acts on the whole metapopulation.
-    p = Params(PopSize=150, NoQTL=1, Ploidy=2, PhenotypeVar=0.02,
-               Heritability=0.5, MutationScalar=0.001)
+    p = Params(
+        PopSize = 150, NoQTL = 1, Ploidy = 2, PhenotypeVar = 0.02,
+        Heritability = 0.5, MutationScalar = 0.001
+    )
     s = p ⊗ demes(3)
     rng = MersenneTwister(5)
-    for w in s.demes, i in 1:w.p.PopSize; w.env[i] = QTLSim.envsd(p) * randn(rng); end
+    for w in s.demes, i in 1:w.p.PopSize
+        w.env[i] = QTLSim.envsd(p) * randn(rng)
+    end
     step = generation ⋅ migration(0.1)
     @test step isa Ext.Operator
     step(s, rng)                              # must not error (was a MethodError before the fix)
@@ -110,9 +128,13 @@ end
     attrs = nameof.(Catlab.generators(sch, :Attr))
     @test Set(obs) == Set([:Deme, :Individual, :Haplotype, :Locus, :Allele, :Trait])
     @test Set(homs) == Set([:ind_deme, :hap_ind, :allele_hap, :allele_locus, :trait_ind])
-    @test Set(attrs) == Set([:deme_name, :deme_size, :ind_sex, :ind_id, :hap_ploidy_slot,
-                             :locus_name, :locus_position, :locus_effect, :allele_state,
-                             :trait_name, :trait_value])
+    @test Set(attrs) == Set(
+        [
+            :deme_name, :deme_size, :ind_sex, :ind_id, :hap_ploidy_slot,
+            :locus_name, :locus_position, :locus_effect, :allele_state,
+            :trait_name, :trait_value,
+        ]
+    )
 
     # 1-trait diploid round-trip
     p = Params(PopSize = 6, NoQTL = 4, Ploidy = 2, PhenotypeVar = 0.04, Heritability = 0.5)
@@ -142,14 +164,16 @@ end
     # Explicit locus effects, map positions, and phasing
     effs = [0.5, 2.0, -1.0, 1.5]
     pos = [0.1, 0.4, 0.7, 0.9]
-    pop_lab = to_population_acset(w; deme_name = "core", phased = true,
-                                  locus_names = ["q1", "q2", "q3", "q4"],
-                                  locus_positions = pos, locus_effects = effs,
-                                  ind_ids = ["i$k" for k in 1:6])
+    pop_lab = to_population_acset(
+        w; deme_name = "core", phased = true,
+        locus_names = ["q1", "q2", "q3", "q4"],
+        locus_positions = pos, locus_effects = effs,
+        ind_ids = ["i$k" for k in 1:6]
+    )
     @test genotypes(pop_lab) ≈ w.genotype
     @test phenotypes(pop_lab) ≈ w.phenotype
     w_lab = from_population_acset(pop_lab, p)
-    @test genomes(w_lab) ≈ genomes(w) rtol = 1e-12
+    @test genomes(w_lab) ≈ genomes(w) rtol = 1.0e-12
     @test w_lab.env == w.env
     @test_throws ArgumentError to_population_acset(w; locus_effects = [1.0, 0.0, 1.0, 1.0])
 
@@ -259,22 +283,28 @@ end
     @test Catlab.is_isomorphic(pops1, to_population_acset(s2))
 
     # Simultaneous permutation of ALL 4 biological levels (demes, individuals, haplotypes, loci)
-    s_all = Ext.Stratified([begin
-        w0 = s1.demes[d]
-        G0 = genomes(w0)
-        Gnew = G0[loc_p, [2, 1], ind_p]
-        wn = World(p); setgenomes!(wn, Gnew); wn.env .= w0.env[ind_p]; develop!(wn); wn
-    end for d in deme_p])
+    s_all = Ext.Stratified(
+        [
+            begin
+                w0 = s1.demes[d]
+                G0 = genomes(w0)
+                Gnew = G0[loc_p, [2, 1], ind_p]
+                wn = World(p); setgenomes!(wn, Gnew); wn.env .= w0.env[ind_p]; develop!(wn); wn
+            end for d in deme_p
+        ]
+    )
     @test Catlab.is_isomorphic(pops1, to_population_acset(s_all))
 
     # Simultaneous part-index permutation across ALL 6 ACSet sorts via permute_population
-    pops_reindexed = permute_population(pops1;
+    pops_reindexed = permute_population(
+        pops1;
         deme_perm = [2, 3, 1],
         ind_perm = randperm(rng, Catlab.nparts(pops1, :Individual)),
         hap_perm = randperm(rng, Catlab.nparts(pops1, :Haplotype)),
         locus_perm = [2, 3, 1],
         allele_perm = randperm(rng, Catlab.nparts(pops1, :Allele)),
-        trait_perm = randperm(rng, Catlab.nparts(pops1, :Trait)))
+        trait_perm = randperm(rng, Catlab.nparts(pops1, :Trait))
+    )
     @test Catlab.is_isomorphic(pops1, pops_reindexed)
     # Round-trip from shuffled part indices recovers an ACSet-isomorphic metapopulation!
     s_rt = from_population_acset(pops_reindexed, p)
@@ -300,9 +330,11 @@ end
         s.demes[d].env .= randn(rng, p.PopSize)
         develop!(s.demes[d])
     end
-    pop = to_population_acset(s; deme_names = ["north", "central", "south"],
-                              locus_names = ["L1", "L2", "L3", "L4"],
-                              locus_positions = [0.1, 0.3, 0.6, 0.9])
+    pop = to_population_acset(
+        s; deme_names = ["north", "central", "south"],
+        locus_names = ["L1", "L2", "L3", "L4"],
+        locus_positions = [0.1, 0.3, 0.6, 0.9]
+    )
 
     # Deme inclusion (by index and by name)
     ι_d = deme_inclusion(pop, [1, 3])

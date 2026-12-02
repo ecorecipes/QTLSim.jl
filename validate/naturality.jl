@@ -21,8 +21,10 @@ const out = IOBuffer()
 say(x...) = (s = string(x...); println(s); println(out, s); flush(stdout))
 
 say("QTLSim validate/naturality.jl: the table of naturality cases (validate/naturality_cases.jl)")
-say("threads ", Threads.nthreads(), "; ", length(cases), " of ", length(NATURALITY_CASES), " cases",
-    isempty(PATTERN) ? "" : " matching \"$PATTERN\"")
+say(
+    "threads ", Threads.nthreads(), "; ", length(cases), " of ", length(NATURALITY_CASES), " cases",
+    isempty(PATTERN) ? "" : " matching \"$PATTERN\""
+)
 notrep = String[]
 skipped = String[]
 t0 = time()
@@ -39,8 +41,10 @@ for c in cases
     r.reproduced || push!(notrep, c.name)
 end
 say()
-say("total ", round(Int, time() - t0), " s; ", length(cases) - length(skipped) - length(notrep), " verdicts reproduced, ",
-    length(notrep), " not reproduced, ", length(skipped), " skipped")
+say(
+    "total ", round(Int, time() - t0), " s; ", length(cases) - length(skipped) - length(notrep), " verdicts reproduced, ",
+    length(notrep), " not reproduced, ", length(skipped), " skipped"
+)
 isempty(notrep) || say("NOT REPRODUCED: ", join(notrep, "; "))
 isempty(PATTERN) && write(joinpath(@__DIR__, "naturality.log"), take!(out))
 isempty(notrep) || exit(1)

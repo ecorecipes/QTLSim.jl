@@ -34,11 +34,13 @@ struct AGFSchedule{P}
     predicate::P
 end
 
-function AGFSchedule(; mode::Symbol=:pulse, n_migrants::Integer=5,
-                     times::AbstractVector{<:Integer}=Int[1], period::Integer=10,
-                     start::Integer=1, threshold_N::Integer=0, threshold_F::Real=1.0,
-                     cooldown::Integer=1, max_events::Integer=typemax(Int),
-                     replace::Bool=false, predicate=nothing)
+function AGFSchedule(;
+        mode::Symbol = :pulse, n_migrants::Integer = 5,
+        times::AbstractVector{<:Integer} = Int[1], period::Integer = 10,
+        start::Integer = 1, threshold_N::Integer = 0, threshold_F::Real = 1.0,
+        cooldown::Integer = 1, max_events::Integer = typemax(Int),
+        replace::Bool = false, predicate = nothing
+    )
     mode in (:pulse, :periodic, :triggered_N, :triggered_F, :custom) ||
         throw(ArgumentError("AGFSchedule mode must be :pulse, :periodic, :triggered_N, :triggered_F, or :custom; got :$mode"))
     m = Int(n_migrants)
@@ -59,13 +61,17 @@ function AGFSchedule(; mode::Symbol=:pulse, n_migrants::Integer=5,
     if mode === :custom && predicate === nothing
         throw(ArgumentError("mode = :custom requires a callable `predicate(gen, N, F)`"))
     end
-    return AGFSchedule{typeof(predicate)}(mode, m, sort(unique(Int.(times))), per, st, tn,
-                                          tf,
-                                          cd, me, replace, predicate)
+    return AGFSchedule{typeof(predicate)}(
+        mode, m, sort(unique(Int.(times))), per, st, tn,
+        tf,
+        cd, me, replace, predicate
+    )
 end
 
-function _agf_should_trigger(sched::AGFSchedule, gen::Int, N::Int, F::Float64,
-                             events_used::Int, last_event_gen::Int)
+function _agf_should_trigger(
+        sched::AGFSchedule, gen::Int, N::Int, F::Float64,
+        events_used::Int, last_event_gen::Int
+    )
     (events_used >= sched.max_events || sched.n_migrants <= 0) && return false
     if sched.mode === :pulse
         return gen in sched.times
@@ -73,13 +79,13 @@ function _agf_should_trigger(sched::AGFSchedule, gen::Int, N::Int, F::Float64,
         return gen >= sched.start && (gen - sched.start) % sched.period == 0
     elseif sched.mode === :triggered_N
         return gen >= sched.start && (gen - last_event_gen) >= sched.cooldown &&
-               N <= sched.threshold_N
+            N <= sched.threshold_N
     elseif sched.mode === :triggered_F
         return gen >= sched.start && (gen - last_event_gen) >= sched.cooldown &&
-               isfinite(F) && F >= sched.threshold_F
+            isfinite(F) && F >= sched.threshold_F
     else
         return gen >= sched.start && (gen - last_event_gen) >= sched.cooldown &&
-               Bool(sched.predicate(gen, N, F))
+            Bool(sched.predicate(gen, N, F))
     end
 end
 
@@ -93,8 +99,10 @@ function _copy_individual!(recipient::World, dst_i::Int, donor::World, src_i::In
         @inbounds for c in axes(recipient.chr, 2), k in axes(recipient.chr, 1)
             # Copy block rather than share if needed to preserve donor independence on mutation,
             # or share via BlockPool ref-counting (copy-on-write on mutate!).
-            share!(pr, recipient.chr, LinearIndices(recipient.chr)[k, c, dst_i],
-                   donor.chr[k, c, src_i])
+            share!(
+                pr, recipient.chr, LinearIndices(recipient.chr)[k, c, dst_i],
+                donor.chr[k, c, src_i]
+            )
         end
     elseif pr.B == pd.B
         for c in axes(recipient.chr, 2), k in axes(recipient.chr, 1)
@@ -119,8 +127,10 @@ function _copy_individual!(recipient::World, dst_i::Int, donor::World, src_i::In
     return nothing
 end
 
-function _copy_load_individual!(rec_load::DeleteriousLoadState, dst_i::Int,
-                                don_load::DeleteriousLoadState, src_i::Int)
+function _copy_load_individual!(
+        rec_load::DeleteriousLoadState, dst_i::Int,
+        don_load::DeleteriousLoadState, src_i::Int
+    )
     size(rec_load.hap, 1) == size(don_load.hap, 1) ||
         throw(DimensionMismatch("recipient and donor DeleteriousLoadState locus counts differ"))
     @inbounds for c in 1:2, l in axes(rec_load.hap, 1)
@@ -149,28 +159,40 @@ resident slots keeping `recipient.N` unchanged. Synchronously copies deleterious
 when `recipient_load` and `donor_load` (`donor_loads`) are provided, and updates phenotypes
 via `develop!(recipient)` (or `develop!(recipient, arch)`).
 """
-function assisted_gene_flow!(recipient::World, donor::World, m::Integer,
-                             rng::AbstractRNG=Xoshiro(1);
-                             recipient_load::Union{Nothing,DeleteriousLoadState}=nothing,
-                             donor_load::Union{Nothing,DeleteriousLoadState}=nothing,
-                             arch::Union{Nothing,DominanceArchitecture,
-                                         EpistasisArchitecture,TraitArchitecture}=nothing,
-                             replace::Bool=false)
-    return assisted_gene_flow!(recipient, World[donor], m, rng; donor_weights=Float64[1.0],
-                               recipient_load,
-                               donor_loads=donor_load === nothing ? nothing :
-                                           DeleteriousLoadState[donor_load], arch, replace)
+function assisted_gene_flow!(
+        recipient::World, donor::World, m::Integer,
+        rng::AbstractRNG = Xoshiro(1);
+        recipient_load::Union{Nothing, DeleteriousLoadState} = nothing,
+        donor_load::Union{Nothing, DeleteriousLoadState} = nothing,
+        arch::Union{
+            Nothing, DominanceArchitecture,
+            EpistasisArchitecture, TraitArchitecture,
+        } = nothing,
+        replace::Bool = false
+    )
+    return assisted_gene_flow!(
+        recipient, World[donor], m, rng; donor_weights = Float64[1.0],
+        recipient_load,
+        donor_loads = donor_load === nothing ? nothing :
+            DeleteriousLoadState[donor_load], arch, replace
+    )
 end
 
-function assisted_gene_flow!(recipient::World, donors::AbstractVector{World}, m::Integer,
-                             rng::AbstractRNG=Xoshiro(1);
-                             donor_weights::Union{Nothing,AbstractVector{<:Real}}=nothing,
-                             recipient_load::Union{Nothing,DeleteriousLoadState}=nothing,
-                             donor_loads::Union{Nothing,
-                                                AbstractVector{DeleteriousLoadState}}=nothing,
-                             arch::Union{Nothing,DominanceArchitecture,
-                                         EpistasisArchitecture,TraitArchitecture}=nothing,
-                             replace::Bool=false)
+function assisted_gene_flow!(
+        recipient::World, donors::AbstractVector{World}, m::Integer,
+        rng::AbstractRNG = Xoshiro(1);
+        donor_weights::Union{Nothing, AbstractVector{<:Real}} = nothing,
+        recipient_load::Union{Nothing, DeleteriousLoadState} = nothing,
+        donor_loads::Union{
+            Nothing,
+            AbstractVector{DeleteriousLoadState},
+        } = nothing,
+        arch::Union{
+            Nothing, DominanceArchitecture,
+            EpistasisArchitecture, TraitArchitecture,
+        } = nothing,
+        replace::Bool = false
+    )
     nm = Int(m)
     nm >= 0 || throw(ArgumentError("m must be non-negative, got $m"))
     isempty(donors) && throw(ArgumentError("donors must be non-empty"))
@@ -199,18 +221,22 @@ function assisted_gene_flow!(recipient::World, donors::AbstractVector{World}, m:
     N_pre = recipient.N
     pre_mean = N_pre > 0 ? mean(view(recipient.phenotype, 1:N_pre)) : NaN
     pre_het = (recipient.p.Ploidy == 2 && N_pre > 0) ?
-              (recipient_load !== nothing ? observed_heterozygosity(recipient_load) :
-               observed_heterozygosity(recipient)) : NaN
+        (
+            recipient_load !== nothing ? observed_heterozygosity(recipient_load) :
+            observed_heterozygosity(recipient)
+        ) : NaN
     pre_rload = recipient_load !== nothing ? realized_load(recipient_load) : NaN
     pre_mload = recipient_load !== nothing ? masked_load(recipient_load) : NaN
 
-    nm == 0 && return (; n_introduced=0, migrant_fraction=0.0,
-            donor_sources=Tuple{Int,Int}[], recipient_slots=Int[],
-            pre_mean_trait=pre_mean, post_mean_trait=pre_mean,
-            adaptive_trait_shift=0.0, pre_heterozygosity=pre_het,
-            post_heterozygosity=pre_het, pre_realized_load=pre_rload,
-            post_realized_load=pre_rload, pre_masked_load=pre_mload,
-            post_masked_load=pre_mload)
+    nm == 0 && return (;
+        n_introduced = 0, migrant_fraction = 0.0,
+        donor_sources = Tuple{Int, Int}[], recipient_slots = Int[],
+        pre_mean_trait = pre_mean, post_mean_trait = pre_mean,
+        adaptive_trait_shift = 0.0, pre_heterozygosity = pre_het,
+        post_heterozygosity = pre_het, pre_realized_load = pre_rload,
+        post_realized_load = pre_rload, pre_masked_load = pre_mload,
+        post_masked_load = pre_mload,
+    )
 
     cap = recipient.p.PopSize
     if recipient_load !== nothing
@@ -240,7 +266,7 @@ function assisted_gene_flow!(recipient::World, donors::AbstractVector{World}, m:
     # Draw donor individuals from structured donor demes according to donor_weights
     cdf = cumsum(wts)
     cdf[end] = 1.0
-    donor_sources = Tuple{Int,Int}[]
+    donor_sources = Tuple{Int, Int}[]
     used_per_donor = [Set{Int}() for _ in 1:K_d]
     for dst_i in slots
         u = rand(rng)
@@ -277,19 +303,23 @@ function assisted_gene_flow!(recipient::World, donors::AbstractVector{World}, m:
 
     post_mean = new_N > 0 ? mean(view(recipient.phenotype, 1:new_N)) : NaN
     post_het = (recipient.p.Ploidy == 2 && new_N > 0) ?
-               (recipient_load !== nothing ? observed_heterozygosity(recipient_load) :
-                observed_heterozygosity(recipient)) : NaN
+        (
+            recipient_load !== nothing ? observed_heterozygosity(recipient_load) :
+            observed_heterozygosity(recipient)
+        ) : NaN
     post_rload = recipient_load !== nothing ? realized_load(recipient_load) : NaN
     post_mload = recipient_load !== nothing ? masked_load(recipient_load) : NaN
     n_intro = length(slots)
     m_frac = new_N > 0 ? n_intro / new_N : 0.0
 
-    return (; n_introduced=n_intro, migrant_fraction=m_frac, donor_sources,
-            recipient_slots=slots, pre_mean_trait=pre_mean, post_mean_trait=post_mean,
-            adaptive_trait_shift=post_mean - pre_mean, pre_heterozygosity=pre_het,
-            post_heterozygosity=post_het, pre_realized_load=pre_rload,
-            post_realized_load=post_rload, pre_masked_load=pre_mload,
-            post_masked_load=post_mload)
+    return (;
+        n_introduced = n_intro, migrant_fraction = m_frac, donor_sources,
+        recipient_slots = slots, pre_mean_trait = pre_mean, post_mean_trait = post_mean,
+        adaptive_trait_shift = post_mean - pre_mean, pre_heterozygosity = pre_het,
+        post_heterozygosity = post_het, pre_realized_load = pre_rload,
+        post_realized_load = post_rload, pre_masked_load = pre_mload,
+        post_masked_load = post_mload,
+    )
 end
 
 """
@@ -323,8 +353,10 @@ end
 
 # Compute combined individual viability fitness (Gaussian stabilising trait selection ×
 # deleterious recessive load multiplier).
-function _agf_individual_fitness!(w::World, load::Union{Nothing,DeleteriousLoadState},
-                                  optimum::Float64, couple_trait::Bool)
+function _agf_individual_fitness!(
+        w::World, load::Union{Nothing, DeleteriousLoadState},
+        optimum::Float64, couple_trait::Bool
+    )
     N = w.N
     w_del = load === nothing ? nothing : deleterious_fitness(load)
     i2ω2 = 0.5 / (w.ω * w.ω)
@@ -366,19 +398,25 @@ Explicitly tracks:
 - `outbreeding_depression_risk`: `max(0.0, -f2_outbreeding_effect)` plus any immediate F1
   fitness drop when donor traits or epistasis conflict with recipient local adaptation.
 """
-function assisted_gene_flow(recipient::World,
-                            donor::Union{World,AbstractVector{World}};
-                            schedule::AGFSchedule=AGFSchedule(),
-                            n_generations::Integer=20, rng::AbstractRNG=Xoshiro(1),
-                            donor_weights::Union{Nothing,AbstractVector{<:Real}}=nothing,
-                            recipient_load::Union{Nothing,DeleteriousLoadState}=nothing,
-                            donor_load::Union{Nothing,DeleteriousLoadState}=nothing,
-                            donor_loads::Union{Nothing,
-                                               AbstractVector{DeleteriousLoadState}}=nothing,
-                            arch::Union{Nothing,DominanceArchitecture,
-                                        EpistasisArchitecture,TraitArchitecture}=nothing,
-                            optimum::Real=recipient.θ, couple_trait_fitness::Bool=true,
-                            mating::Symbol=:random)
+function assisted_gene_flow(
+        recipient::World,
+        donor::Union{World, AbstractVector{World}};
+        schedule::AGFSchedule = AGFSchedule(),
+        n_generations::Integer = 20, rng::AbstractRNG = Xoshiro(1),
+        donor_weights::Union{Nothing, AbstractVector{<:Real}} = nothing,
+        recipient_load::Union{Nothing, DeleteriousLoadState} = nothing,
+        donor_load::Union{Nothing, DeleteriousLoadState} = nothing,
+        donor_loads::Union{
+            Nothing,
+            AbstractVector{DeleteriousLoadState},
+        } = nothing,
+        arch::Union{
+            Nothing, DominanceArchitecture,
+            EpistasisArchitecture, TraitArchitecture,
+        } = nothing,
+        optimum::Real = recipient.θ, couple_trait_fitness::Bool = true,
+        mating::Symbol = :random
+    )
     T = Int(n_generations)
     T >= 1 || throw(ArgumentError("n_generations must be >= 1, got $n_generations"))
     mating in (:random, :minimum_kinship) ||
@@ -412,9 +450,9 @@ function assisted_gene_flow(recipient::World,
     last_ev = -schedule.cooldown
 
     # Helper to compute current F for triggering & logging
-    function _curr_F(world::World, ld::Union{Nothing,DeleteriousLoadState})
+    function _curr_F(world::World, ld::Union{Nothing, DeleteriousLoadState})
         if ld !== nothing
-            return inbreeding_coefficient(ld; reference=:founder)
+            return inbreeding_coefficient(ld; reference = :founder)
         elseif world.p.Ploidy == 2
             return inbreeding_coefficient(world)
         else
@@ -450,10 +488,12 @@ function assisted_gene_flow(recipient::World,
                 pre_agf_rload = rload === nothing ? 0.0 : realized_load(rload)
                 first_event_gen = g
             end
-            res_ev = assisted_gene_flow!(w, donors_vec, schedule.n_migrants, rng;
-                                         donor_weights, recipient_load=rload,
-                                         donor_loads=dloads_vec, arch,
-                                         replace=schedule.replace)
+            res_ev = assisted_gene_flow!(
+                w, donors_vec, schedule.n_migrants, rng;
+                donor_weights, recipient_load = rload,
+                donor_loads = dloads_vec, arch,
+                replace = schedule.replace
+            )
             push!(events, g)
             total_migs += res_ev.n_introduced
             last_ev = g
@@ -504,13 +544,15 @@ function assisted_gene_flow(recipient::World,
             break
         end
         if mating === :minimum_kinship && w.p.Ploidy == 2
-            breed_minimum_kinship!(w, rng; n_offspring=noff, load=rload, mutate=true,
-                                   swap=true)
+            breed_minimum_kinship!(
+                w, rng; n_offspring = noff, load = rload, mutate = true,
+                swap = true
+            )
         else
             w.Noff = noff
             esd = envsd(w.p)
             allpts = w.p.CrossoverModel === :all
-            parents = Vector{Tuple{Int,Int}}(undef, noff)
+            parents = Vector{Tuple{Int, Int}}(undef, noff)
             @inbounds for j in 1:noff
                 if w.p.Ploidy == 1
                     p1 = weighted_parent(w, rng)
@@ -525,7 +567,7 @@ function assisted_gene_flow(recipient::World,
                     tries = 1
                     while p2 == p1
                         p2 = tries < 100 ? weighted_parent(w, rng) :
-                             weighted_parent_except(w, rng, p1)
+                            weighted_parent_except(w, rng, p1)
                         tries += 1
                     end
                     parents[j] = (p1, p2)
@@ -535,7 +577,7 @@ function assisted_gene_flow(recipient::World,
                 newenv!(w, j, esd, rng)
             end
             if rload !== nothing
-                reproduce_load!(rload, parents, rng; mutate=true)
+                reproduce_load!(rload, parents, rng; mutate = true)
             end
             mutate!(w, rng)
             swapbuffers!(w)
@@ -546,10 +588,12 @@ function assisted_gene_flow(recipient::World,
     f1_het = (isfinite(f1_fit) && isfinite(pre_agf_fit)) ? (f1_fit - pre_agf_fit) : 0.0
     f2_eff = (isfinite(f2_fit) && isfinite(f1_fit)) ? (f2_fit - f1_fit) : 0.0
     l_mask = (isfinite(pre_agf_rload) && isfinite(f1_rload)) ? (pre_agf_rload - f1_rload) :
-             0.0
+        0.0
     shift = length(mtraits) >= 2 ? (mtraits[end] - mtraits[1]) : 0.0
     out_risk = max(0.0, -f2_eff) + max(0.0, -f1_het)
 
-    return AGFResult(gens, pops, mtraits, tlags, hets, Fs, rloads, mloads, mfits, events,
-                     total_migs, f1_het, f2_eff, l_mask, shift, out_risk, w.extinct)
+    return AGFResult(
+        gens, pops, mtraits, tlags, hets, Fs, rloads, mloads, mfits, events,
+        total_migs, f1_het, f2_eff, l_mask, shift, out_risk, w.extinct
+    )
 end

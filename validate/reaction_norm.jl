@@ -34,15 +34,17 @@ const SEED0 = isempty(ARGS) ? 31_000 : parse(Int, ARGS[1])
 const NRUN = 40
 const T0 = 1000
 const TIMES = (250, 500, 1000, 1500)
-base = Params(NoGenerations = T0 + 1500, PopSize = 1000, Ploidy = 2, NoQTL = 50, MutationRatePerGamete = 0.01,
-              MoveType = :continuous, MoveFitnessSDGen = T0, MoveFitnessSD = 0.02, RecombPoissonMean = 3.0,
-              InitFitnessSD = 1.0, PhenotypeVar = 1.0, Heritability = 0.5)
+base = Params(
+    NoGenerations = T0 + 1500, PopSize = 1000, Ploidy = 2, NoQTL = 50, MutationRatePerGamete = 0.01,
+    MoveType = :continuous, MoveFitnessSDGen = T0, MoveFitnessSD = 0.02, RecombPoissonMean = 3.0,
+    InitFitnessSD = 1.0, PhenotypeVar = 1.0, Heritability = 0.5
+)
 Vm = muteVar(base)
 norm(cost) = Params(base; NoTraits = 2, ReactionNorm = true, Plasticity = 0.2, MutCov = [Vm 0.0; 0.0 Vm / 4], PlasticityCostSD = cost)
 
 const NPASS = Ref(0); const NALL = Ref(0)
 verdict(ok) = (NALL[] += 1; NPASS[] += ok; ok ? "PASS" : "FAIL")
-win(t) = T0 + t - 49:T0 + t        # record rows are generation + 1
+win(t) = (T0 + t - 49):(T0 + t)        # record rows are generation + 1
 
 function scenario(name, p, seedoff)
     println("\n── $name ──")
@@ -52,10 +54,12 @@ function scenario(name, p, seedoff)
     end
     m = run_moments(p; erosion = true, loci = :multilocus)
     sdP = sqrt(mean(r.pheno_var[T0] for r in rs))
-    @printf("  at the move: kernel mean slope %.3f (SD among runs %.3f), G = [%.3f %.3f; %.3f %.3f]; moments slope %.3f, G = [%.3f %.3f; %.3f %.3f]; phenotypic SD %.3f\n",
-            mean(r.trait_mean[T0][2] for r in rs), std([r.trait_mean[T0][2] for r in rs]),
-            mean(r.gmatrix[T0][1, 1] for r in rs), mean(r.gmatrix[T0][1, 2] for r in rs), mean(r.gmatrix[T0][2, 1] for r in rs),
-            mean(r.gmatrix[T0][2, 2] for r in rs), m.trait_mean[T0][2], m.gmatrix[T0]..., sdP)
+    @printf(
+        "  at the move: kernel mean slope %.3f (SD among runs %.3f), G = [%.3f %.3f; %.3f %.3f]; moments slope %.3f, G = [%.3f %.3f; %.3f %.3f]; phenotypic SD %.3f\n",
+        mean(r.trait_mean[T0][2] for r in rs), std([r.trait_mean[T0][2] for r in rs]),
+        mean(r.gmatrix[T0][1, 1] for r in rs), mean(r.gmatrix[T0][1, 2] for r in rs), mean(r.gmatrix[T0][2, 1] for r in rs),
+        mean(r.gmatrix[T0][2, 2] for r in rs), m.trait_mean[T0][2], m.gmatrix[T0]..., sdP
+    )
     ends = Float64[]
     for t in TIMES
         w = win(t)
@@ -64,19 +68,29 @@ function scenario(name, p, seedoff)
         lagm = mean(x[1] for x in m.trait_lag[w])
         gk = mean(mean(G[2, 2] for G in r.gmatrix[w]) for r in rs)
         gm = mean(G[2, 2] for G in m.gmatrix[w])
-        @printf("  +%4d  slope kernel %.3f moments %.3f  C1 %s | lag kernel %.4f moments %.4f  C3 %s | G_bb kernel %.4g moments %.4g  C4 %s\n",
-                t, bk, bm, verdict(abs(bk - bm) <= 0.1), lagk, lagm, verdict(abs(lagk - lagm) <= 0.1sdP), gk, gm, verdict(0.5 <= gk / gm <= 2))
+        @printf(
+            "  +%4d  slope kernel %.3f moments %.3f  C1 %s | lag kernel %.4f moments %.4f  C3 %s | G_bb kernel %.4g moments %.4g  C4 %s\n",
+            t, bk, bm, verdict(abs(bk - bm) <= 0.1), lagk, lagm, verdict(abs(lagk - lagm) <= 0.1sdP), gk, gm, verdict(0.5 <= gk / gm <= 2)
+        )
         if p.PlasticityCostSD == Inf
-            q = mean(mean(reaction_norm_lag(r.gmatrix[g] .* ((p.PopSize - 1) / p.PopSize), r.theta[g]; k = p.MoveFitnessSD,
-                                            bbar = r.trait_mean[g][2], ω = 1.0, VE = envVar(p)) for g in w) for r in rs)
-            @printf("         quasi-steady lag at the kernel's own G, slope and environment %.4f; kernel/it %.3f  C2 %s\n",
-                    q, lagk / q, verdict(0.75 <= lagk / q <= 1.25))
+            q = mean(
+                mean(
+                    reaction_norm_lag(
+                        r.gmatrix[g] .* ((p.PopSize - 1) / p.PopSize), r.theta[g]; k = p.MoveFitnessSD,
+                        bbar = r.trait_mean[g][2], ω = 1.0, VE = envVar(p)
+                    ) for g in w
+                ) for r in rs
+            )
+            @printf(
+                "         quasi-steady lag at the kernel's own G, slope and environment %.4f; kernel/it %.3f  C2 %s\n",
+                q, lagk / q, verdict(0.75 <= lagk / q <= 1.25)
+            )
         end
         t == TIMES[end] && append!(ends, (bk, bm))
     end
     surv = count(r -> !r.extinct, rs)
     println("  runs alive at the end: $surv/$NRUN")
-    ends
+    return ends
 end
 
 println("A heritable reaction norm, kernel vs moments and theory; $NRUN runs, seeds from $SEED0, $(Threads.nthreads()) threads")
@@ -85,7 +99,9 @@ a = scenario("A: no cost", norm(Inf), 0)
 b = scenario("B: cost ω_b = 1", norm(1.0), 1000)
 println("\n── C5 ──")
 @printf("  scenario A: final slope kernel %.3f, moments %.3f, both above 0.8  %s\n", a..., verdict(all(>(0.8), a)))
-@printf("  scenario B: final slope kernel %.3f, moments %.3f, each at least 0.05 below scenario A's  %s\n", b...,
-        verdict(b[1] <= a[1] - 0.05 && b[2] <= a[2] - 0.05))
+@printf(
+    "  scenario B: final slope kernel %.3f, moments %.3f, each at least 0.05 below scenario A's  %s\n", b...,
+    verdict(b[1] <= a[1] - 0.05 && b[2] <= a[2] - 0.05)
+)
 @printf("\n%d of %d criteria pass (%.1f min)\n", NPASS[], NALL[], (time() - t0) / 60)
 NPASS[] == NALL[] || exit(1)

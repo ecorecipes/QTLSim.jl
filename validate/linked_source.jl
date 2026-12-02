@@ -62,7 +62,7 @@ function g_candidates()
         idx = p.MoveFitnessSD^2 / vg; ratio = p.MoveFitnessSD / kc
         push!(out, (r..., idx = idx, ratio = ratio, pass = idx >= 0.01 && ratio <= 1.4))
     end
-    out
+    return out
 end
 function g_rows()
     cand = filter(r -> r.pass, g_candidates())
@@ -72,7 +72,7 @@ function g_rows()
         c = sort(filter(r -> startswith(r.id, s * "/"), cand); by = r -> r.id)
         append!(out, c[randperm(rng, length(c))[1:min(GPER, length(c))]])
     end
-    out
+    return out
 end
 
 ls_rows(set) = set == "G" ? g_rows() : ld_rows(set)
@@ -86,7 +86,7 @@ mutable struct LSBuf
     L::Int; NB::Int
     binl::Vector{Int}
     xbar::Vector{Float64}; v::Vector{Float64}
-    S::Array{Float64,3}              # (8, NB, L) accumulators
+    S::Array{Float64, 3}              # (8, NB, L) accumulators
     acc::Matrix{Float64}             # (8, NB) accumulators of one locus
     Sd2::Vector{Float64}; Sd3::Vector{Float64}; Sd4::Vector{Float64}; SY::Vector{Float64}
     Bs::Matrix{Float64}; Gc::Vector{Float64}
@@ -107,10 +107,12 @@ function LSBuf(L, Nmax, u; NB = LD_NB)
     end
     nmax = maximum(count(==(a), [ld_bin(l - 1, L; nb = NB) for l in 1:L]) for a in 1:NB)
     M = 2Nmax
-    LSBuf(L, NB, [ld_bin(l - 1, L; nb = NB) for l in 1:L], zeros(L), zeros(L), zeros(8, NB, L), zeros(8, NB),
-          zeros(L), zeros(L), zeros(L), zeros(L), zeros(NB, M), zeros(M),
-          zeros(NB, M), zeros(NB, M), zeros(M), zeros(M), zeros(L), zeros(L, M), zeros(M, L),
-          Sv, rcl, zeros(Float32, M, L), zeros(Float32, M, L), zeros(Float32, L, nmax))
+    return LSBuf(
+        L, NB, [ld_bin(l - 1, L; nb = NB) for l in 1:L], zeros(L), zeros(L), zeros(8, NB, L), zeros(8, NB),
+        zeros(L), zeros(L), zeros(L), zeros(L), zeros(NB, M), zeros(M),
+        zeros(NB, M), zeros(NB, M), zeros(M), zeros(M), zeros(L), zeros(L, M), zeros(M, L),
+        Sv, rcl, zeros(Float32, M, L), zeros(Float32, M, L), zeros(Float32, L, nmax)
+    )
 end
 
 """
@@ -270,7 +272,9 @@ function ls_measure!(B::LSBuf, w, wt::AbstractVector; gram = false)
             Xv[m, l] = d; Qv[m, l] = d * d - v[l]
         end
         for a in 1:NB
-            cols = let f = findall(==(a), B.binl); isempty(f) ? (1:0) : (first(f):last(f)) end
+            cols = let f = findall(==(a), B.binl)
+                isempty(f) ? (1:0) : (first(f):last(f))
+            end
             Gt = view(B.Gt, :, 1:length(cols))
             # D_kl for l ∈ a, all k
             mul!(Gt, transpose(Xv), view(Xv, :, cols))
@@ -291,14 +295,16 @@ function ls_measure!(B::LSBuf, w, wt::AbstractVector; gram = false)
             end
         end
     end
-    (; A..., V, V2, k3, g, c = cb, Cbb, sumC, sk3, sk3sq, sk3C, genic, VGchr, shape_res, shape_tot, Dsq, H2p, W)
+    return (; A..., V, V2, k3, g, c = cb, Cbb, sumC, sk3, sk3sq, sk3C, genic, VGchr, shape_res, shape_tot, Dsq, H2p, W)
 end
 
 # ---------------------------------------------------------------------------------------
 # the instrumented run (linked_decay's ld_run, extended; draws nothing)
 
-const LS_SCAL = [:gen, :N, :nsurv, :theta, :gbar, :VG, :VGchr, :Sc, :beta, :beta2, :genic, :sumC, :sk3, :sk3sq, :sk3C,
-                 :VE, :omega2, :Vm, :shape_res, :shape_tot, :VGchr_pi]
+const LS_SCAL = [
+    :gen, :N, :nsurv, :theta, :gbar, :VG, :VGchr, :Sc, :beta, :beta2, :genic, :sumC, :sk3, :sk3sq, :sk3C,
+    :VE, :omega2, :Vm, :shape_res, :shape_tot, :VGchr_pi,
+]
 const LS_MATS = [:y, :T, :K, :K3, :yY, :H, :H2, :J, :J2, :sJ, :sJ2, :sy, :TY, :yC, :JY, :yJ, :Hb, :CCov, :Jv, :Tv2Y, :Cbb]
 const LS_VECS = [:V, :V2, :k3, :g, :c]
 const LS_PI = [:y, :T, :K, :yY, :H, :H2, :J]          # under π weights (every LS_STRIDE)
@@ -312,7 +318,7 @@ function ls_run(p, seed; from = LD_FROM, to = LD_TO, stride = LS_STRIDE, decompo
     L = q.NoQTL
     Bf = LSBuf(L, q.PopSize, q.RecombPoissonMean)
     VE = QTLSim.envVar(q)
-    rec = Dict{Symbol,Any}(s => Float64[] for s in LS_SCAL)
+    rec = Dict{Symbol, Any}(s => Float64[] for s in LS_SCAL)
     for s in [LS_MATS; Symbol.(:pi_, LS_PI); :Dsq; :H2p]
         rec[s] = Matrix{Float32}[]
     end
@@ -321,7 +327,7 @@ function ls_run(p, seed; from = LD_FROM, to = LD_TO, stride = LS_STRIDE, decompo
     end
     vgser = Float64[]
     extinct_gen = -1
-    for it in w.gen:q.NoGenerations-1
+    for it in w.gen:(q.NoGenerations - 1)
         it >= to && break
         w.gen = it
         QTLSim.develop!(w)
@@ -344,10 +350,12 @@ function ls_run(p, seed; from = LD_FROM, to = LD_TO, stride = LS_STRIDE, decompo
             ms = ls_measure!(Bf, w, ones(N); gram = dogram)
             Sc = ω2 + VE + ms.VGchr
             mp = dostride ? ls_measure!(Bf, w, π ./ πbar) : nothing
-            vals = (gen = it, N = N, nsurv = w.nsurv, theta = w.θ, gbar = gb, VG = var(g), VGchr = ms.VGchr, Sc = Sc,
-                    beta = β, beta2 = β2, genic = ms.genic, sumC = ms.sumC, sk3 = ms.sk3, sk3sq = ms.sk3sq, sk3C = ms.sk3C,
-                    VE = VE, omega2 = ω2, Vm = QTLSim.muteVar(q), shape_res = ms.shape_res, shape_tot = ms.shape_tot,
-                    VGchr_pi = mp === nothing ? NaN : mp.VGchr)
+            vals = (
+                gen = it, N = N, nsurv = w.nsurv, theta = w.θ, gbar = gb, VG = var(g), VGchr = ms.VGchr, Sc = Sc,
+                beta = β, beta2 = β2, genic = ms.genic, sumC = ms.sumC, sk3 = ms.sk3, sk3sq = ms.sk3sq, sk3C = ms.sk3C,
+                VE = VE, omega2 = ω2, Vm = QTLSim.muteVar(q), shape_res = ms.shape_res, shape_tot = ms.shape_tot,
+                VGchr_pi = mp === nothing ? NaN : mp.VGchr,
+            )
             for s in LS_SCAL
                 push!(rec[s], Float64(vals[s]))
             end
@@ -369,25 +377,27 @@ function ls_run(p, seed; from = LD_FROM, to = LD_TO, stride = LS_STRIDE, decompo
         QTLSim.mutate!(w, rng)
         QTLSim.swapbuffers!(w)
     end
-    (; seed, extinct_gen, rec, vgser, L, u = q.RecombPoissonMean, PopSize = q.PopSize)
+    return (; seed, extinct_gen, rec, vgser, L, u = q.RecombPoissonMean, PopSize = q.PopSize)
 end
 
 function ls_check(; id = "QT1000-Possion3.0/Input-09697.txt", j = 89, r = 1)
     p = readp(id)
     t = @elapsed tr = ls_run(p, KSEED + 100j + r; to = LD_FROM + 9)
     o = simulate(kernel_params(p); seed = KSEED + 100j + r, init = :equilibrium, burnin = KBURN)
-    k = [findfirst(==(g), o.gen) for g in LD_FROM:LD_FROM+length(tr.vgser)-1]
+    k = [findfirst(==(g), o.gen) for g in LD_FROM:(LD_FROM + length(tr.vgser) - 1)]
     same = all(o.geno_var[k] .== tr.vgser)
     # the new statistics reproduce linked_decay's on the same generations
     t2 = ld_run(p, KSEED + 100j + r; to = LD_FROM + 9)
     agree = true
     for (s, s2) in ((:K, :Kab), (:T, :Tab), (:yY, :yYab)), kk in 1:length(tr.vgser)
         a1 = Float64.(tr.rec[s][kk]); a2 = Float64.(t2.rec[s2][kk])
-        agree &= maximum(abs.(a1 .- a2)) <= 1e-4 * max(maximum(abs.(a2)), 1e-30)
+        agree &= maximum(abs.(a1 .- a2)) <= 1.0e-4 * max(maximum(abs.(a2)), 1.0e-30)
     end
-    @printf("check %s: %d generations, V_G bitwise identical to simulate: %s; K, T, yY as linked_decay's: %s (%.1f s)\n",
-            id, length(tr.vgser), same, agree, t)
-    (same && agree) || error("check failed")
+    @printf(
+        "check %s: %d generations, V_G bitwise identical to simulate: %s; K, T, yY as linked_decay's: %s (%.1f s)\n",
+        id, length(tr.vgser), same, agree, t
+    )
+    return (same && agree) || error("check failed")
 end
 
 function ls_kernel(set, R; decompose = set != "G")
@@ -406,7 +416,7 @@ function ls_kernel(set, R; decompose = set != "G")
         d = Threads.atomic_add!(done, 1) + 1
         @printf("  %d/%d %s #%d  %.0f s\n", d, length(jobs), id, k, time() - t0)
     end
-    @printf("done: %d runs, %.0f s wall, %.0f thread-s\n", length(jobs), time() - t0, cpu[])
+    return @printf("done: %d runs, %.0f s wall, %.0f thread-s\n", length(jobs), time() - t0, cpu[])
 end
 
 
@@ -419,7 +429,7 @@ function load_ls(id, R, set)
         f = ls_file(id, k, set)
         isfile(f) && push!(out, deserialize(f))
     end
-    out
+    return out
 end
 
 tot(x) = sum(Float64, x)
@@ -439,21 +449,27 @@ function parts(tr)
     selcand = [2β[k] * (tot(r[:TY][k]) + tot(r[:JY][k]) + tot(r[:yC][k]) + tot(r[:yJ][k])) for k in 1:n]
     # moment form, dropping the fifth-order central-moment heterogeneity term:
     # −β[C(y_s + Cov(B_s,B)) + T_s(Y + Var B) + 2J_s(v + Y)]
-    selmom = haskey(r, :CCov) ? [-β[k] * (tot(r[:yC][k]) + tot(r[:CCov][k]) + tot(r[:TY][k]) + r[:VGchr][k] * tot(r[:T][k]) - tot(r[:Tv2Y][k]) +
-                                        2tot(r[:Jv][k]) + 2tot(r[:JY][k])) for k in 1:n] : fill(NaN, n)
+    selmom = haskey(r, :CCov) ? [
+            -β[k] * (
+                tot(r[:yC][k]) + tot(r[:CCov][k]) + tot(r[:TY][k]) + r[:VGchr][k] * tot(r[:T][k]) - tot(r[:Tv2Y][k]) +
+                2tot(r[:Jv][k]) + 2tot(r[:JY][k])
+            ) for k in 1:n
+        ] : fill(NaN, n)
     msk = isnan.(piS(:H)); selcand[msk] .= NaN; selmom[msk] .= NaN      # compare on the generations with the π pass
     gm(x) = ifelse.(isnan.(Dsq), NaN, x)
-    (; t, K, m2yY = -2 .* yY, yY, H, H2, yYg = gm(yY), Kg = gm(K), H2g = gm(H2), H3 = H .- H2, Dsq, H2p, cross = yY .- Dsq,
-     K2 = H2p .- 2 .* Dsq, K3c = K .- (H2p .- 2 .* Dsq), sJ = S(:sJ), sJ2 = S(:sJ2), T = S(:T), sy = S(:sy),
-     shape = r[:shape_res] ./ r[:shape_tot], dHsel = piS(:H) .- H, dKsel = piS(:K) .- K, dyYsel = piS(:yY) .- yY,
-     dTsel = piS(:T) .- S(:T), selcand, selmom, beta = β, C = r[:sumC], genic = r[:genic], nsurv = r[:nsurv])
+    return (;
+        t, K, m2yY = -2 .* yY, yY, H, H2, yYg = gm(yY), Kg = gm(K), H2g = gm(H2), H3 = H .- H2, Dsq, H2p, cross = yY .- Dsq,
+        K2 = H2p .- 2 .* Dsq, K3c = K .- (H2p .- 2 .* Dsq), sJ = S(:sJ), sJ2 = S(:sJ2), T = S(:T), sy = S(:sy),
+        shape = r[:shape_res] ./ r[:shape_tot], dHsel = piS(:H) .- H, dKsel = piS(:K) .- K, dyYsel = piS(:yY) .- yY,
+        dTsel = piS(:T) .- S(:T), selcand, selmom, beta = β, C = r[:sumC], genic = r[:genic], nsurv = r[:nsurv],
+    )
 end
 
 function ls_decompose(set, R; io = stdout)
     rows = ls_rows(set)
     cols = [:K, :m2yY, :H, :H2, :H3, :Dsq, :H2p, :yYg, :Kg, :H2g, :cross, :K2, :K3c, :sJ, :sJ2, :T, :sy, :dHsel, :selcand, :selmom, :dKsel, :dyYsel, :dTsel]
     println(io, "\n== decomposition of K, set $set, R = $R (sums over loci; window means over runs alive) ==")
-    summ = Dict{Symbol,Dict{Tuple{Int,Int},Vector{Float64}}}()
+    summ = Dict{Symbol, Dict{Tuple{Int, Int}, Vector{Float64}}}()
     for r in rows
         runs = load_ls(r.id, R, set)
         isempty(runs) && continue
@@ -470,15 +486,19 @@ function ls_decompose(set, R; io = stdout)
                 @printf(io, " %10.3e", vals[c])
             end
             println(io)
-            for (nm, v) in ((:K_over_m2yY, vals[:K] / vals[:m2yY]), (:H_over_2yY, -vals[:H] / vals[:m2yY]),
-                            (:H2_over_H, vals[:H2] / vals[:H]), (:Dsq_over_yY, vals[:Dsq] / vals[:yYg]), (:H2p_over_H2, vals[:H2p] / vals[:H2g]),
-                            (:K2_over_K, vals[:K2] / vals[:Kg]), (:sJ_over_H, vals[:sJ] / vals[:H]), (:sJ2_over_H2, vals[:sJ2] / vals[:H2]),
-                            (:sy_over_T, vals[:sy] / vals[:T]), (:selcand_over_dHsel, vals[:selcand] / vals[:dHsel]), (:selmom_over_dHsel, vals[:selmom] / vals[:dHsel]))
-                push!(get!(get!(summ, nm, Dict{Tuple{Int,Int},Vector{Float64}}()), wdw, Float64[]), v)
+            for (nm, v) in (
+                    (:K_over_m2yY, vals[:K] / vals[:m2yY]), (:H_over_2yY, -vals[:H] / vals[:m2yY]),
+                    (:H2_over_H, vals[:H2] / vals[:H]), (:Dsq_over_yY, vals[:Dsq] / vals[:yYg]), (:H2p_over_H2, vals[:H2p] / vals[:H2g]),
+                    (:K2_over_K, vals[:K2] / vals[:Kg]), (:sJ_over_H, vals[:sJ] / vals[:H]), (:sJ2_over_H2, vals[:sJ2] / vals[:H2]),
+                    (:sy_over_T, vals[:sy] / vals[:T]), (:selcand_over_dHsel, vals[:selcand] / vals[:dHsel]), (:selmom_over_dHsel, vals[:selmom] / vals[:dHsel]),
+                )
+                push!(get!(get!(summ, nm, Dict{Tuple{Int, Int}, Vector{Float64}}()), wdw, Float64[]), v)
             end
         end
-        @printf(io, "  shape (residual within-locus variance of d² not explained by a biallelic locus, fraction): %.3f\n",
-                mean(filter(isfinite, reduce(vcat, [p.shape for p in P]))))
+        @printf(
+            io, "  shape (residual within-locus variance of d² not explained by a biallelic locus, fraction): %.3f\n",
+            mean(filter(isfinite, reduce(vcat, [p.shape for p in P])))
+        )
     end
     println(io, "\n== medians over inputs ==")
     for (nm, d) in sort(collect(summ); by = first)
@@ -488,7 +508,7 @@ function ls_decompose(set, R; io = stdout)
         end
         println(io)
     end
-    summ
+    return summ
 end
 
 
@@ -501,7 +521,7 @@ function ldview(tr)
     for (a, b) in ((:Tab, :T), (:Kab, :K), (:K3ab, :K3), (:yab, :y), (:yYab, :yY))
         r[a] = tr.rec[b]
     end
-    (; tr.seed, tr.extinct_gen, rec = r, tr.vgser, tr.L, tr.u, tr.PopSize)
+    return (; tr.seed, tr.extinct_gen, rec = r, tr.vgser, tr.L, tr.u, tr.PopSize)
 end
 
 """
@@ -529,7 +549,7 @@ function levelBp(tr, G::LDGroups; couple = true, hsel = :none)
             yH_step!(st, G, d, a; couple, hsel, Tvec = T[a])
         end
     end
-    out
+    return out
 end
 
 const BP_VARIANTS = [(:Bp, (couple = true, hsel = :bulmer)), (:Bd, (couple = true, hsel = :none))]
@@ -538,8 +558,8 @@ function ls_analyse_input(r, R, set; io = stdout)
     runs = load_ls(r.id, R, set)
     isempty(runs) && return nothing
     G = ld_groups(runs[1].L, runs[1].u)
-    ser = Dict{Symbol,Vector{Any}}()
-    cum = Dict{Symbol,Vector{Float64}}()
+    ser = Dict{Symbol, Vector{Any}}()
+    cum = Dict{Symbol, Vector{Float64}}()
     for tr0 in runs
         tr = ldview(tr0)
         m = measured(tr)
@@ -553,7 +573,7 @@ function ls_analyse_input(r, R, set; io = stdout)
         end
         B = levelB(tr, G)
         push!(get!(ser, :B_C, []), (m.t, B.predC)); push!(get!(ser, :B_K, []), (m.t, -2 .* B.predyY))
-        preds = Dict{Symbol,Any}(:B => B.predC)
+        preds = Dict{Symbol, Any}(:B => B.predC)
         for (nm, kw) in BP_VARIANTS
             P = levelBp(tr, G; kw...)
             push!(get!(ser, Symbol(nm, :_C), []), (m.t, P.C)); push!(get!(ser, Symbol(nm, :_K), []), (m.t, P.K))
@@ -562,7 +582,7 @@ function ls_analyse_input(r, R, set; io = stdout)
         end
         k100 = findfirst(==(100), m.t)
         if k0 !== nothing && k100 !== nothing
-            rg = k0+1:k100-1
+            rg = (k0 + 1):(k100 - 1)
             push!(get!(cum, :meas_loss, Float64[]), sum(2 .* m.beta[rg] .* m.C[rg]) / g0)
             push!(get!(cum, :meas_losssym, Float64[]), sum(2 .* m.beta[rg] .* m.Csym[rg]) / g0)
             for (nm, pc) in preds
@@ -570,7 +590,7 @@ function ls_analyse_input(r, R, set; io = stdout)
             end
         end
     end
-    res = Dict{Symbol,Any}()
+    res = Dict{Symbol, Any}()
     for (s, v) in ser
         res[s] = Dict(wdw => winmean(v, wdw) for wdw in WINS)
     end
@@ -593,9 +613,11 @@ function ls_analyse_input(r, R, set; io = stdout)
         end
         println(io)
     end
-    @printf(io, "  cumulative loss 0..99 / genic(pre): measured 2βC %+.3f (sign-symmetric %+.3f), level B %+.3f, level B′ %+.3f\n",
-            res[:meas_loss], res[:meas_losssym], get(res, :B_loss, NaN), get(res, :Bp_loss, NaN))
-    res
+    @printf(
+        io, "  cumulative loss 0..99 / genic(pre): measured 2βC %+.3f (sign-symmetric %+.3f), level B %+.3f, level B′ %+.3f\n",
+        res[:meas_loss], res[:meas_losssym], get(res, :B_loss, NaN), get(res, :Bp_loss, NaN)
+    )
+    return res
 end
 
 function ls_analyse(set, R; io = stdout)
@@ -613,13 +635,17 @@ function ls_analyse(set, R; io = stdout)
     println(io, "\n== summary: $(length(all)) inputs, $(length(elig)) eligible (measured cumulative 2βΣC over 0..99 ≤ −0.05 of the genic variance) ==")
     println(io, "(a) source: predicted ΣK / measured ΣK, median over all inputs (level B′; level B = linked_decay's −2E[yY] for reference):")
     for wdw in WINS
-        @printf(io, "  %4d..%-4d  B′ %.3f   B %.3f   B′ drift-only %.3f\n", wdw..., medf([x[2][:Bp_K][wdw] / x[2][:K][wdw] for x in all]),
-                medf([x[2][:B_K][wdw] / x[2][:K][wdw] for x in all]), medf([x[2][:Bd_K][wdw] / x[2][:K][wdw] for x in all]))
+        @printf(
+            io, "  %4d..%-4d  B′ %.3f   B %.3f   B′ drift-only %.3f\n", wdw..., medf([x[2][:Bp_K][wdw] / x[2][:K][wdw] for x in all]),
+            medf([x[2][:B_K][wdw] / x[2][:K][wdw] for x in all]), medf([x[2][:Bd_K][wdw] / x[2][:K][wdw] for x in all])
+        )
     end
     println(io, "    level B′ Σ E[yY] / measured Σ yY and Σ H / measured Σ H (median):")
     for wdw in WINS
-        @printf(io, "  %4d..%-4d  yY %.3f   H %.3f\n", wdw..., medf([x[2][:Bp_yY][wdw] / x[2][:yY][wdw] for x in all]),
-                medf([x[2][:Bp_H][wdw] / x[2][:H][wdw] for x in all]))
+        @printf(
+            io, "  %4d..%-4d  yY %.3f   H %.3f\n", wdw..., medf([x[2][:Bp_yY][wdw] / x[2][:yY][wdw] for x in all]),
+            medf([x[2][:Bp_H][wdw] / x[2][:H][wdw] for x in all])
+        )
     end
     println(io, "(b) closed ΣC, eligible inputs: log(predicted / measured), median and median |.| (level B′, level B):")
     for wdw in WINS[3:5]
@@ -627,8 +653,10 @@ function ls_analyse(set, R; io = stdout)
         @printf(io, "  ΣC %4d..%-4d  B′ median %+.3f |.| %.3f (n %d)   B median %+.3f |.| %.3f\n", wdw..., medf(v), mabs(v), count(isfinite, v), medf(u), mabs(u))
     end
     v = [lr(x[2][:Bp_loss], x[2][:meas_losssym]) for x in elig]; u = [lr(x[2][:B_loss], x[2][:meas_losssym]) for x in elig]
-    @printf(io, "  cumulative loss 0..99 vs sign-symmetric: B′ median %+.3f |.| %.3f (n %d)   B median %+.3f |.| %.3f\n",
-            medf(v), mabs(v), count(isfinite, v), medf(u), mabs(u))
+    @printf(
+        io, "  cumulative loss 0..99 vs sign-symmetric: B′ median %+.3f |.| %.3f (n %d)   B median %+.3f |.| %.3f\n",
+        medf(v), mabs(v), count(isfinite, v), medf(u), mabs(u)
+    )
     for wdw in WINS[3:5]
         v = [lr(x[2][:Bd_C][wdw], x[2][:C][wdw]) for x in elig]
         @printf(io, "  comparator B′ drift-only ΣC %4d..%-4d median %+.3f |.| %.3f\n", wdw..., medf(v), mabs(v))
@@ -640,7 +668,7 @@ function ls_analyse(set, R; io = stdout)
         v = [lr(x[2][Symbol(:A_, md)][wdw], x[2][:C][wdw]) for x in elig]
         @printf(io, "  %-9s %4d..%-4d median %+.3f  |.| %.3f  (n %d)\n", md, wdw..., medf(v), mabs(v), count(isfinite, v))
     end
-    all
+    return all
 end
 
 if abspath(PROGRAM_FILE) == @__FILE__

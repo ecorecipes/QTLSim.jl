@@ -2,15 +2,17 @@
 # the operators; run alone with `julia --project=vignettes test/runtests.jl init`.
 
 @testset "populations initialised from theory (src/init.jl)" begin
-    p = Params(Ploidy = 2, PopSize = 200, NoQTL = 20, MutationRatePerGamete = 1e-3, MutationScalar = 0.01,
-               NoGenerations = 60, MoveFitnessSDGen = 40, MoveType = :continuous, MoveFitnessSD = 0.01)
+    p = Params(
+        Ploidy = 2, PopSize = 200, NoQTL = 20, MutationRatePerGamete = 1.0e-3, MutationScalar = 0.01,
+        NoGenerations = 60, MoveFitnessSDGen = 40, MoveType = :continuous, MoveFitnessSD = 0.01
+    )
     # the default is unchanged: simulate is run! on a World of zeros, which is init_env!
     # followed by NoGenerations generations, with the same draws
     o = simulate(p; seed = 11)
     @test !haskey(o, :start) && o.gen == 0:59
     w = World(p); rng = MersenneTwister(11); init_env!(w, rng)
     rec = QTLSim.records()
-    for it in 0:p.NoGenerations-1
+    for it in 0:(p.NoGenerations - 1)
         w.gen = it; generation!(w, rng; rec)
     end
     @test all(k -> getfield(o, k) == getfield(rec, k), keys(rec))            # bitwise
@@ -20,11 +22,11 @@
     @test o2.geno_var == o.geno_var
     # the functions of the stationary spectrum
     @test QTLSim.sojourn_mass(0.0) == 1.0
-    @test QTLSim.sojourn_mass(1e-3) ≈ 1 - 1e-3 / 6 rtol = 1e-7
-    @test QTLSim.sojourn_mass(1e4) ≈ 2e-4 rtol = 1e-3
-    @test QTLSim.sojourn_mass(79.9) ≈ QTLSim.sojourn_mass(80.1) rtol = 1e-2      # across the split of the quadrature
+    @test QTLSim.sojourn_mass(1.0e-3) ≈ 1 - 1.0e-3 / 6 rtol = 1.0e-7
+    @test QTLSim.sojourn_mass(1.0e4) ≈ 2.0e-4 rtol = 1.0e-3
+    @test QTLSim.sojourn_mass(79.9) ≈ QTLSim.sojourn_mass(80.1) rtol = 1.0e-2      # across the split of the quadrature
     @test QTLSim.sojourn_ratio(0.0, 0.4) == 1.0
-    @test all(0 <= QTLSim.sojourn_ratio(γ, x) <= 1 for γ in (1e-6, 0.1, 5.0, 300.0, 1e5), x in (1e-5, 0.1, 0.5, 0.9, 1 - 1e-9))
+    @test all(0 <= QTLSim.sojourn_ratio(γ, x) <= 1 for γ in (1.0e-6, 0.1, 5.0, 300.0, 1.0e5), x in (1.0e-5, 0.1, 0.5, 0.9, 1 - 1.0e-9))
     @test QTLSim.sojourn_ratio(50.0, 0.5) < QTLSim.sojourn_ratio(5.0, 0.5) < QTLSim.sojourn_ratio(0.5, 0.5)
     st = stationary_spectrum(p)
     @test 0 < st.VG < 2 * p.PopSize * muteVar(p)
@@ -34,7 +36,7 @@
     pn = Params(p; Drift = true)
     sn = stationary_spectrum(pn)
     @test sn.VG ≈ 2 * p.PopSize * muteVar(p) && isinf(sn.S)                    # neutral: 2N V_m
-    @test QTLSim.stationary_sites(sn) ≈ 4 * p.PopSize * p.NoQTL * p.MutationRatePerGamete * sum(1 / k for k in 1:2*p.PopSize-1)
+    @test QTLSim.stationary_sites(sn) ≈ 4 * p.PopSize * p.NoQTL * p.MutationRatePerGamete * sum(1 / k for k in 1:(2 * p.PopSize - 1))
     nsites = QTLSim.stationary_sites(st)
     @test nsites < QTLSim.stationary_sites(sn)
     @test st.theta ≈ 4 * st.nparents * p.NoQTL * p.MutationRatePerGamete && st.L == 20 && st.chromosomes == 400
@@ -122,10 +124,12 @@ end
     # a published input (QT1000-Possion3.0/Input-03628) with a narrow fitness width: the genic
     # target exceeds twice the spectrum's S, which gave a negative variance (and a DomainError
     # in the sampler) before 2026-11-13
-    p = Params(PopSize = 1000, Ploidy = 2, NoQTL = 1000, RecombPoissonMean = 3.0, PhenotypeVar = 0.05087199158578899,
-               Heritability = 0.1657241443963545, MutationScalar = 0.011396701904242695, MutationRatePerGamete = 1e-4,
-               InitFitnessSD = 0.103579454153947, MoveType = :continuous, MoveFitnessSD = 0.1356285084785247,
-               MoveFitnessSDGen = 10000, NoGenerations = 250000)
+    p = Params(
+        PopSize = 1000, Ploidy = 2, NoQTL = 1000, RecombPoissonMean = 3.0, PhenotypeVar = 0.05087199158578899,
+        Heritability = 0.1657241443963545, MutationScalar = 0.011396701904242695, MutationRatePerGamete = 1.0e-4,
+        InitFitnessSD = 0.103579454153947, MoveType = :continuous, MoveFitnessSD = 0.1356285084785247,
+        MoveFitnessSDGen = 10000, NoGenerations = 250000
+    )
     st = stationary_spectrum(p)
     Vt = QTLSim.init_target(p, st, :genic)
     v = QTLSim.stationary_mean_var(p, st; VG = Vt)

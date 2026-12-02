@@ -26,25 +26,29 @@ SLIM === nothing && error(slim_missing())
 const R = isempty(ARGS) ? 50 : parse(Int, ARGS[1])
 
 L = lifecycle(); g = L.generation
-base = Params(PopSize = 500, NoQTL = 1, Ploidy = 2, NoGenerations = 1000, PhenotypeVar = 0.02,
-              Heritability = 0.5, MutationScalar = 0.02, MutationRatePerGamete = 0.5, InitFitnessSD = 0.3)
+base = Params(
+    PopSize = 500, NoQTL = 1, Ploidy = 2, NoGenerations = 1000, PhenotypeVar = 0.02,
+    Heritability = 0.5, MutationScalar = 0.02, MutationRatePerGamete = 0.5, InitFitnessSD = 0.3
+)
 
 "Per deme, the mean phenotype and mean genetic variance over generations ≥ `from`."
 function summarise(gen, deme, zbar, vg, k; from = 500)
-    map(1:k) do d
+    return map(1:k) do d
         i = findall(j -> deme[j] == d && gen[j] >= from, eachindex(gen))
         (zbar = mean(zbar[i]), vg = mean(vg[i]))
     end
 end
 function kernel_run(ps, cycle, seed)
     o = run_composed(ps ⊗ demes(length(ps)), MersenneTwister(seed); cycle)
-    summarise(o.gen, o.deme, o.pheno_mean, o.geno_var, length(ps))
+    return summarise(o.gen, o.deme, o.pheno_mean, o.geno_var, length(ps))
 end
 slim_out(path, seed) = read(`$SLIM -s $seed $path`, String)
 function slim_run(path, seed, k)
     rows = [split(l, '\t') for l in split(slim_out(path, seed), '\n') if occursin(r"^\d+\t", l)]
-    summarise([parse(Int, r[1]) for r in rows], [parse(Int, r[7]) for r in rows],
-              [parse(Float64, r[2]) for r in rows], [parse(Float64, r[3]) for r in rows], k)
+    return summarise(
+        [parse(Int, r[1]) for r in rows], [parse(Int, r[7]) for r in rows],
+        [parse(Float64, r[2]) for r in rows], [parse(Float64, r[3]) for r in rows], k
+    )
 end
 
 function both(ps, cycle, seed0)
@@ -54,14 +58,14 @@ function both(ps, cycle, seed0)
         j <= R ? (k[j] = kernel_run(ps, cycle, seed0 + j)) : (s[j - R] = slim_run(path, seed0 + j, length(ps)))
     end
     rm(path; force = true)
-    k, s
+    return k, s
 end
 
 const PMIN = Ref(1.0)
 function report(name, a, b)
     pv = pvalue(ApproximateTwoSampleKSTest(Float64.(a), Float64.(b)))
     PMIN[] = min(PMIN[], pv)
-    @printf("  %-34s kernel %9.4g ± %-8.2g SLiM %9.4g ± %-8.2g KS p = %.3f\n", name, mean(a), std(a), mean(b), std(b), pv)
+    return @printf("  %-34s kernel %9.4g ± %-8.2g SLiM %9.4g ± %-8.2g KS p = %.3f\n", name, mean(a), std(a), mean(b), std(b), pv)
 end
 
 println("QTLSim kernel vs generated SLiM model, demes with parameters of their own, R = $R runs each\n")

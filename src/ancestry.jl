@@ -37,7 +37,7 @@ function tag_founders!(w::World)
         chr[k, c, i] = nid
         ncopied += 1
     end
-    ncopied
+    return ncopied
 end
 tag_founders!(ws::AbstractVector{World}) = sum(tag_founders!, ws; init = 0)
 
@@ -85,7 +85,7 @@ are unrelated (an `ArgumentError`).
 function shared_blocks(w::World, i::Integer, c::Integer, v::World, j::Integer, d::Integer)
     w.pool === v.pool || throw(ArgumentError("block ids of different pools cannot be compared"))
     (1 <= i <= w.N && 1 <= j <= v.N) || throw(BoundsError())
-    [w.chr[k, c, i] == v.chr[k, d, j] for k in 1:w.pool.nb]
+    return [w.chr[k, c, i] == v.chr[k, d, j] for k in 1:w.pool.nb]
 end
 shared_blocks(w::World, i::Integer, c::Integer, j::Integer, d::Integer) = shared_blocks(w, i, c, w, j, d)
 
@@ -98,7 +98,7 @@ a lower bound on the fraction of the genome identical by descent between them.
 function ibd_fraction(w::World, i::Integer, c::Integer, v::World, j::Integer, d::Integer)
     s = shared_blocks(w, i, c, v, j, d)
     pool = w.pool
-    sum(blocklen(pool, k) for k in 1:pool.nb if s[k]; init = 0) / pool.L
+    return sum(blocklen(pool, k) for k in 1:pool.nb if s[k]; init = 0) / pool.L
 end
 ibd_fraction(w::World, i::Integer, c::Integer, j::Integer, d::Integer) = ibd_fraction(w, i, c, w, j, d)
 
@@ -123,7 +123,9 @@ demes and demes without a pair of that kind give `NaN`.
 function ibd_sharing(ws::AbstractVector{World})
     isempty(ws) && throw(ArgumentError("no populations"))
     pool = first(ws).pool
-    all(w -> w.pool === pool, ws) || throw(ArgumentError("block ids of different pools cannot be compared"))
+    for w in ws
+        w.pool === pool || throw(ArgumentError("block ids of different pools cannot be compared"))
+    end
     k, nb = length(ws), pool.nb
     P = size(first(ws).chr, 2)
     N = [w.extinct ? 0 : w.N for w in ws]
@@ -158,9 +160,11 @@ function ibd_sharing(ws::AbstractVector{World})
     end
     weights = [blocklen(pool, pos) / pool.L for pos in 1:nb]
     wmean(x) = sum(weights .* x)
-    (ind = [wmean(view(bind, :, a)) for a in 1:k], deme = [wmean(view(bdeme, :, a)) for a in 1:k],
-     between = [wmean(view(bbetween, :, a, b)) for a in 1:k, b in 1:k],
-     block = (ind = bind, deme = bdeme, between = bbetween), weights)
+    return (
+        ind = [wmean(view(bind, :, a)) for a in 1:k], deme = [wmean(view(bdeme, :, a)) for a in 1:k],
+        between = [wmean(view(bbetween, :, a, b)) for a in 1:k, b in 1:k],
+        block = (ind = bind, deme = bdeme, between = bbetween), weights,
+    )
 end
 ibd_sharing(w::World) = ibd_sharing([w])
 
@@ -192,9 +196,11 @@ function ibd_fst(within::AbstractVector{<:Real}, between::AbstractMatrix{<:Real}
     f0 = sum(within) / k
     f1 = sum(between[a, b] for a in 1:k, b in 1:k if a != b) / (k * (k - 1))
     fT = (f0 + (k - 1) * f1) / k
-    pairwise = [a == b ? 0.0 : (f = (within[a] + within[b]) / 2; t = (f + between[a, b]) / 2; (f - t) / (1 - t))
-                for a in 1:k, b in 1:k]
-    (fst = (f0 - fT) / (1 - fT), f_within = f0, f_between = f1, f_total = fT, pairwise)
+    pairwise = [
+        a == b ? 0.0 : (f = (within[a] + within[b]) / 2; t = (f + between[a, b]) / 2; (f - t) / (1 - t))
+            for a in 1:k, b in 1:k
+    ]
+    return (fst = (f0 - fT) / (1 - fT), f_within = f0, f_between = f1, f_total = fT, pairwise)
 end
 ibd_fst(ws::AbstractVector{World}) = (s = ibd_sharing(ws); ibd_fst(s.deme, s.between))
 
@@ -237,14 +243,20 @@ individuals in between (their identities, parents and migrations).
 Do not write genomes (`setgenomes!`, `lower!`) while recording: the pedigree would not
 know about them.
 """
-function record_pedigree!(ws::AbstractVector{World}; simplify_every::Integer = 0, mutations::Bool = true,
-                          tag::Bool = true)
+function record_pedigree!(
+        ws::AbstractVector{World}; simplify_every::Integer = 0, mutations::Bool = true,
+        tag::Bool = true
+    )
     isempty(ws) && throw(ArgumentError("no populations to record"))
     simplify_every >= 0 || throw(ArgumentError("simplify_every must be non-negative, got $simplify_every"))
     shape = genome_shape(first(ws))
-    all(w -> genome_shape(w) == shape, ws) ||
-        throw(ArgumentError("the demes of one pedigree have the same loci, ploidy and traits"))
-    any(w -> w.anc !== nothing, ws) && throw(ArgumentError("a population is already recording a pedigree"))
+    for w in ws
+        genome_shape(w) == shape ||
+            throw(ArgumentError("the demes of one pedigree have the same loci, ploidy and traits"))
+    end
+    for w in ws
+        w.anc === nothing || throw(ArgumentError("a population is already recording a pedigree"))
+    end
     length(unique(objectid, ws)) == length(ws) || throw(ArgumentError("a population is listed twice"))
     p = first(ws).p
     ped = Pedigree{World}(p.NoQTL, p.Ploidy, p.NoTraits; simplify_every, mutations)
@@ -253,8 +265,10 @@ function record_pedigree!(ws::AbstractVector{World}; simplify_every::Integer = 0
     nt = p.NoTraits
     for (a, w) in enumerate(ws)
         P, cap = p.Ploidy, size(w.chr, 3)
-        anc = Ancestry{World}(ped, Int32(a), 0, zeros(Int32, P, cap), zeros(Int32, P, cap),
-                              zeros(Int32, cap), zeros(Int32, cap))
+        anc = Ancestry{World}(
+            ped, Int32(a), 0, zeros(Int32, P, cap), zeros(Int32, P, cap),
+            zeros(Int32, cap), zeros(Int32, cap)
+        )
         G = mutations ? genomes(w) : nothing
         for i in 1:(w.extinct ? 0 : w.N)
             push!(ped.ind_time, Int32(0)); push!(ped.ind_birth, Int32(a)); push!(ped.ind_deme, Int32(a))
@@ -263,18 +277,26 @@ function record_pedigree!(ws::AbstractVector{World}; simplify_every::Integer = 0
             for c in 1:P
                 push!(ped.node_time, Int32(0)); push!(ped.node_ind, anc.inds[i])
                 n = anc.nodes[c, i] = Int32(length(ped.node_time))
-                mutations || continue
-                for l in 1:p.NoQTL        # a founder's non-zero alleles, as mutations at time 0
-                    eff = nt == 1 ? (G[l, c, i],) : ntuple(r -> G[r, l, c, i], nt)
-                    all(iszero, eff) && continue
-                    push!(ped.mut_node, n); push!(ped.mut_locus, Int32(l)); push!(ped.mut_time, Int32(0))
-                    append!(ped.mut_effect, eff)
+                if G isa Array{Float64, 3}
+                    for l in 1:p.NoQTL        # a founder's non-zero alleles, as mutations at time 0
+                        val = G[l, c, i]
+                        iszero(val) && continue
+                        push!(ped.mut_node, n); push!(ped.mut_locus, Int32(l)); push!(ped.mut_time, Int32(0))
+                        push!(ped.mut_effect, val)
+                    end
+                elseif G isa Array{Float64, 4}
+                    for l in 1:p.NoQTL        # a founder's non-zero alleles, as mutations at time 0
+                        eff = ntuple(r -> G[r, l, c, i], nt)
+                        all(iszero, eff) && continue
+                        push!(ped.mut_node, n); push!(ped.mut_locus, Int32(l)); push!(ped.mut_time, Int32(0))
+                        append!(ped.mut_effect, eff)
+                    end
                 end
             end
         end
         w.anc = anc
     end
-    ped
+    return ped
 end
 record_pedigree!(w::World; kw...) = record_pedigree!([w]; kw...)
 
@@ -287,7 +309,7 @@ function stop_recording!(ped::Pedigree)
     for w in ped.worlds
         w.anc = nothing
     end
-    ped
+    return ped
 end
 
 # swapbuffers! with a pedigree: the offspring are the adults, one generation on
@@ -298,18 +320,22 @@ function swap_ancestry!(w::World)
     a.gen += 1
     ped = a.ped
     if ped.simplify_every > 0 && a.gen - ped.last_simplified >= ped.simplify_every &&
-       all(v -> v.extinct || (v.anc::Ancestry{World}).gen == a.gen, ped.worlds)
+            all(v -> v.extinct || (v.anc::Ancestry{World}).gen == a.gen, ped.worlds)
         simplify!(ped)
     end
-    nothing
+    return nothing
 end
 
 # exchange_genomes! with a pedigree: the two individuals exchange demes
 function exchange_ancestry!(w::World, i::Integer, v::World, j::Integer)
     a, b = w.anc, v.anc
     (a !== nothing && b !== nothing && a.ped === b.ped) ||
-        throw(ArgumentError("migration between a population that records a pedigree and one that does not, " *
-                            "or between two pedigrees; record the demes together, record_pedigree!([w, v])"))
+        throw(
+        ArgumentError(
+            "migration between a population that records a pedigree and one that does not, " *
+                "or between two pedigrees; record the demes together, record_pedigree!([w, v])"
+        )
+    )
     ped = a.ped
     @inbounds for c in axes(a.nodes, 1)
         a.nodes[c, i], b.nodes[c, j] = b.nodes[c, j], a.nodes[c, i]
@@ -319,7 +345,7 @@ function exchange_ancestry!(w::World, i::Integer, v::World, j::Integer)
         push!(ped.mig_ind, ind); push!(ped.mig_time, Int32(t)); push!(ped.mig_from, from); push!(ped.mig_to, to)
         ped.ind_deme[ind] = to
     end
-    nothing
+    return nothing
 end
 
 """
@@ -347,7 +373,7 @@ function samples(ped::Pedigree)
             push!(node, a.nodes[c, i]); push!(deme, Int32(d)); push!(ind, a.inds[i])
         end
     end
-    (; node, deme, ind)
+    return (; node, deme, ind)
 end
 
 """
@@ -402,7 +428,7 @@ function simplify!(ped::Pedigree)
         empty!(qL); empty!(qR); empty!(qN)
         while e <= length(order) && ped.parent[order[e]] == u
             ed = order[e]; c = ped.child[ed]
-            for s in astart[c]+1:astart[c]+acount[c]
+            for s in (astart[c] + 1):(astart[c] + acount[c])
                 l, r = max(aL[s], ped.left[ed]), min(aR[s], ped.right[ed])
                 l < r && (push!(qL, l); push!(qR, r); push!(qN, aN[s]))
             end
@@ -411,8 +437,8 @@ function simplify!(ped::Pedigree)
         (isempty(qL) || acount[u] > 0) && continue          # nothing ancestral below u (or u is a sample)
         empty!(bps); append!(bps, qL); append!(bps, qR); sort!(bps); unique!(bps)
         astart[u] = length(aL)
-        for ib in 1:length(bps)-1
-            l, r = bps[ib], bps[ib+1]
+        for ib in 1:(length(bps) - 1)
+            l, r = bps[ib], bps[ib + 1]
             n, node = 0, Int32(0)
             for s in eachindex(qL)
                 qL[s] <= l && qR[s] >= r && (n += 1; node = qN[s])
@@ -442,7 +468,7 @@ function simplify!(ped::Pedigree)
     mnode = Int32[]
     for m in eachindex(ped.mut_node)
         u, x = ped.mut_node[m], ped.mut_locus[m] - Int32(1)
-        for s in astart[u]+1:astart[u]+acount[u]
+        for s in (astart[u] + 1):(astart[u] + acount[u])
             if aL[s] <= x < aR[s]
                 push!(keepm, m); push!(mnode, Int32(rank[aN[s]]))
                 break
@@ -493,7 +519,7 @@ function simplify!(ped::Pedigree)
     end
     ped.last_simplified = pedigree_time(ped)
     ped.nsimplified += 1
-    ped
+    return ped
 end
 
 # --- realised coalescence times --------------------------------------------------------------
@@ -508,7 +534,7 @@ have time 1.
 """
 function tmrca(ped::Pedigree, locus::Integer, a::Integer, b::Integer; tree = marginal_tree(ped, locus))
     m = mrca(ped, tree, a, b)
-    m == 0 ? nothing : pedigree_time(ped) - Int(ped.node_time[m])
+    return m == 0 ? nothing : pedigree_time(ped) - Int(ped.node_time[m])
 end
 
 """
@@ -531,7 +557,7 @@ struct PairCoalescence
     t::Int
     nloci::Int
     W::Matrix{Int}
-    S::Array{Int,3}
+    S::Array{Int, 3}
 end
 
 """
@@ -577,23 +603,23 @@ function pair_coalescence(ped::Pedigree; loci = 1:ped.L)
             so, qo = (s - 1) * k, (slot[q] - 1) * k
             T = t - ped.node_time[q]
             for a in 1:k
-                ca, pa = cnt[so+a], cnt[qo+a]
+                ca, pa = cnt[so + a], cnt[qo + a]
                 for b in a:k
-                    pairs = a == b ? pa * ca : pa * cnt[so+b] + cnt[qo+b] * ca
+                    pairs = a == b ? pa * ca : pa * cnt[so + b] + cnt[qo + b] * ca
                     pairs == 0 && continue
                     S[T, a, b] += pairs
                     a == b || (S[T, b, a] += pairs)
                 end
             end
             for a in 1:k
-                cnt[qo+a] += cnt[so+a]
+                cnt[qo + a] += cnt[so + a]
             end
         end
         if ped.ploidy == 2                    # the two copies of one individual are not a pair of S
             for i in 1:2:length(smp.node)
                 d = smp.deme[i]
-                m = mrca(ped, tree, smp.node[i], smp.node[i+1])
-                m == 0 && (W[t+1, d] += 1; continue)
+                m = mrca(ped, tree, smp.node[i], smp.node[i + 1])
+                m == 0 && (W[t + 1, d] += 1; continue)
                 T = t - ped.node_time[m]
                 W[T, d] += 1; S[T, d, d] -= 1
             end
@@ -602,9 +628,9 @@ function pair_coalescence(ped::Pedigree; loci = 1:ped.L)
     nl = length(loci)
     for a in 1:k, b in 1:k                    # the pairs that did not coalesce
         total = a == b ? nd[a] * (nd[a] - 1) ÷ 2 - (ped.ploidy == 2 ? nd[a] ÷ 2 : 0) : nd[a] * nd[b]
-        S[t+1, a, b] = nl * total - sum(view(S, 1:t, a, b))
+        S[t + 1, a, b] = nl * total - sum(view(S, 1:t, a, b))
     end
-    PairCoalescence(t, nl, W, S)
+    return PairCoalescence(t, nl, W, S)
 end
 
 _frac(num, den) = den == 0 ? NaN : num / den
@@ -620,8 +646,10 @@ descent from the founders. `NaN` where there are no pairs.
 function coalescence_cdf(pc::PairCoalescence, s::Integer)
     0 <= s <= pc.t || throw(ArgumentError("s must be in 0:$(pc.t), got $s"))
     k = size(pc.W, 2)
-    (W = [_frac(sum(view(pc.W, 1:s, a)), sum(view(pc.W, :, a))) for a in 1:k],
-     S = [_frac(sum(view(pc.S, 1:s, a, b)), sum(view(pc.S, :, a, b))) for a in 1:k, b in 1:k])
+    return (
+        W = [_frac(sum(view(pc.W, 1:s, a)), sum(view(pc.W, :, a))) for a in 1:k],
+        S = [_frac(sum(view(pc.S, 1:s, a, b)), sum(view(pc.S, :, a, b))) for a in 1:k, b in 1:k],
+    )
 end
 
 """
@@ -634,8 +662,10 @@ the record (pairs without a common ancestor count `t`): the realised value of wh
 function coalescence_mean(pc::PairCoalescence)
     k, t = size(pc.W, 2), pc.t
     tt = [1:t; t]
-    (W = [_frac(sum(tt .* view(pc.W, :, a)), sum(view(pc.W, :, a))) for a in 1:k],
-     S = [_frac(sum(tt .* view(pc.S, :, a, b)), sum(view(pc.S, :, a, b))) for a in 1:k, b in 1:k])
+    return (
+        W = [_frac(sum(tt .* view(pc.W, :, a)), sum(view(pc.W, :, a))) for a in 1:k],
+        S = [_frac(sum(tt .* view(pc.S, :, a, b)), sum(view(pc.S, :, a, b))) for a in 1:k, b in 1:k],
+    )
 end
 
 """
@@ -649,8 +679,10 @@ rate `μ` per locus per generation: what block identity measures for blocks of o
 function coalescence_transform(pc::PairCoalescence, r::Real)
     k, t = size(pc.W, 2), pc.t
     e = [exp.(-r .* (1:t)); 0.0]
-    (W = [_frac(sum(e .* view(pc.W, :, a)), sum(view(pc.W, :, a))) for a in 1:k],
-     S = [_frac(sum(e .* view(pc.S, :, a, b)), sum(view(pc.S, :, a, b))) for a in 1:k, b in 1:k])
+    return (
+        W = [_frac(sum(e .* view(pc.W, :, a)), sum(view(pc.W, :, a))) for a in 1:k],
+        S = [_frac(sum(e .* view(pc.S, :, a, b)), sum(view(pc.S, :, a, b))) for a in 1:k, b in 1:k],
+    )
 end
 
 """
@@ -687,7 +719,7 @@ function pedigree_ibd(ped::Pedigree, loci::AbstractUnitRange{<:Integer}; block::
     for n in eachindex(tree)              # parents before children
         label[n] = (mutant[n] || tree[n] == 0) ? n : label[tree[n]]
     end
-    label[samples(ped).node]
+    return label[samples(ped).node]
 end
 pedigree_ibd(ped::Pedigree, locus::Integer; kw...) = pedigree_ibd(ped, locus:locus; kw...)
 
@@ -726,14 +758,20 @@ function tskit_tables(ped::Pedigree)
     smp = samples(ped)
     is_sample = zeros(Int, nn); is_sample[smp.node] .= 1
     age(t) = now - Int(t)
-    nodes = (is_sample = is_sample, time = age.(ped.node_time),
-             population = [Int(ped.ind_deme[i]) - 1 for i in ped.node_ind], individual = Int.(ped.node_ind) .- 1)
+    nodes = (
+        is_sample = is_sample, time = age.(ped.node_time),
+        population = [Int(ped.ind_deme[i]) - 1 for i in ped.node_ind], individual = Int.(ped.node_ind) .- 1,
+    )
     eo = sortperm([(age(ped.node_time[ped.parent[e]]), ped.parent[e], ped.child[e], ped.left[e]) for e in eachindex(ped.left)])
-    edges = (left = Int.(ped.left[eo]), right = Int.(ped.right[eo]), parent = Int.(ped.parent[eo]) .- 1,
-             child = Int.(ped.child[eo]) .- 1)
-    individuals = (flags = zeros(Int, length(ped.ind_time)),
-                   parents = [(Int(ped.ind_p1[i]) - 1, Int(ped.ind_p2[i]) - 1) for i in eachindex(ped.ind_time)],
-                   time = age.(ped.ind_time), birth_deme = Int.(ped.ind_birth) .- 1, deme = Int.(ped.ind_deme) .- 1)
+    edges = (
+        left = Int.(ped.left[eo]), right = Int.(ped.right[eo]), parent = Int.(ped.parent[eo]) .- 1,
+        child = Int.(ped.child[eo]) .- 1,
+    )
+    individuals = (
+        flags = zeros(Int, length(ped.ind_time)),
+        parents = [(Int(ped.ind_p1[i]) - 1, Int(ped.ind_p2[i]) - 1) for i in eachindex(ped.ind_time)],
+        time = age.(ped.ind_time), birth_deme = Int.(ped.ind_birth) .- 1, deme = Int.(ped.ind_deme) .- 1,
+    )
     populations = (metadata = ["{\"name\":\"deme_$a\"}" for a in eachindex(ped.worlds)],)
     # sites and mutations, site by site, in the order the mutations happened (oldest first)
     nt = ped.ntraits
@@ -756,7 +794,7 @@ function tskit_tables(ped::Pedigree)
                 q = tree[q]
             end
             par = q == 0 ? 0 : lastmut[q]
-            eff = ped.mut_effect[(m-1)*nt+1:m*nt]
+            eff = ped.mut_effect[((m - 1) * nt + 1):(m * nt)]
             push!(value, par == 0 ? 0.0 .+ eff : value[par] .+ eff)
             push!(msite, s - 1); push!(mnode, u - 1); push!(mtime, age(ped.mut_time[m])); push!(mparent, par - 1)
             push!(mstate, join(repr.(value[end]), ",")); push!(meffect, join(repr.(eff), ","))
@@ -782,7 +820,7 @@ function tskit_tables(ped::Pedigree)
         end
     end
     migrations = (left = gl, right = gr, node = gn, source = gs, dest = gd, time = gt)
-    (; sequence_length = ped.L, nodes, edges, individuals, populations, sites, mutations, migrations)
+    return (; sequence_length = ped.L, nodes, edges, individuals, populations, sites, mutations, migrations)
 end
 
 const _B64 = collect("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/")
@@ -794,11 +832,13 @@ function _base64(s::AbstractString)
     io = IOBuffer()
     for i in 1:3:length(b)
         n = min(3, length(b) - i + 1)
-        x = (UInt32(b[i]) << 16) | (n > 1 ? UInt32(b[i+1]) << 8 : UInt32(0)) | (n > 2 ? UInt32(b[i+2]) : UInt32(0))
-        print(io, _B64[(x >> 18) & 63 + 1], _B64[(x >> 12) & 63 + 1],
-              n > 1 ? _B64[(x >> 6) & 63 + 1] : '=', n > 2 ? _B64[x & 63 + 1] : '=')
+        x = (UInt32(b[i]) << 16) | (n > 1 ? UInt32(b[i + 1]) << 8 : UInt32(0)) | (n > 2 ? UInt32(b[i + 2]) : UInt32(0))
+        print(
+            io, _B64[(x >> 18) & 63 + 1], _B64[(x >> 12) & 63 + 1],
+            n > 1 ? _B64[(x >> 6) & 63 + 1] : '=', n > 2 ? _B64[x & 63 + 1] : '='
+        )
     end
-    String(take!(io))
+    return String(take!(io))
 end
 
 function _unbase64(s::AbstractString)
@@ -806,13 +846,13 @@ function _unbase64(s::AbstractString)
     out = UInt8[]
     cs = collect(s)
     for i in 1:4:length(cs)
-        q = cs[i:i+3]
+        q = cs[i:(i + 3)]
         x = sum(get(val, q[j], UInt32(0)) << (6 * (4 - j)) for j in 1:4)
         push!(out, UInt8((x >> 16) & 0xff))
         q[3] == '=' || push!(out, UInt8((x >> 8) & 0xff))
         q[4] == '=' || push!(out, UInt8(x & 0xff))
     end
-    String(out)
+    return String(out)
 end
 
 const _TSKIT_FILES = (:nodes, :edges, :individuals, :populations, :sites, :mutations, :migrations)
@@ -862,7 +902,7 @@ function write_tskit(dir::AbstractString, tables::NamedTuple)
         end
     end
     write(joinpath(dir, "sequence_length.txt"), string(tables.sequence_length, "\n"))
-    tables
+    return tables
 end
 write_tskit(dir::AbstractString, ped::Pedigree) = write_tskit(dir, tskit_tables(ped))
 
@@ -878,16 +918,22 @@ function read_tskit(dir::AbstractString)
         lines = readlines(joinpath(dir, "$name.txt"))
         cols = Symbol.(split(lines[1], '\t'))[2:end]
         rows = [split(l, '\t')[2:end] for l in lines[2:end]]
-        NamedTuple{Tuple(cols)}(Tuple(map(enumerate(cols)) do (j, c)
-            raw = String[r[j] for r in rows]
-            c === :metadata ? _unbase64.(raw) :
-            c in strcols ? raw :
-            c === :parents ? [Tuple(parse.(Int, split(x, ','))) for x in raw] :
-            (name === :migrations && c === :time) ? parse.(Float64, raw) : parse.(Int, raw)
-        end))
+        return NamedTuple{Tuple(cols)}(
+            Tuple(
+                map(enumerate(cols)) do (j, c)
+                    raw = String[r[j] for r in rows]
+                    c === :metadata ? _unbase64.(raw) :
+                        c in strcols ? raw :
+                        c === :parents ? [Tuple(parse.(Int, split(x, ','))) for x in raw] :
+                        (name === :migrations && c === :time) ? parse.(Float64, raw) : parse.(Int, raw)
+                end
+            )
+        )
     end
-    (; sequence_length = parse(Int, strip(read(joinpath(dir, "sequence_length.txt"), String))),
-     (name => table(name) for name in _TSKIT_FILES)...)
+    return (;
+        sequence_length = parse(Int, strip(read(joinpath(dir, "sequence_length.txt"), String))),
+        (name => table(name) for name in _TSKIT_FILES)...,
+    )
 end
 
 """
@@ -918,29 +964,29 @@ function check_tables(tb::NamedTuple; complete::Bool = false)
     nn, ni, np = length(nd.time), length(ind.flags), length(tb.populations.metadata)
     bad(msg) = error("invalid tables: " * msg)
     for n in 1:nn
-        (isfinite(nd.time[n]) && nd.time[n] >= 0) || bad("node $(n-1) has time $(nd.time[n])")
-        -1 <= nd.population[n] < np || bad("node $(n-1) has population $(nd.population[n])")
-        -1 <= nd.individual[n] < ni || bad("node $(n-1) has individual $(nd.individual[n])")
+        (isfinite(nd.time[n]) && nd.time[n] >= 0) || bad("node $(n - 1) has time $(nd.time[n])")
+        -1 <= nd.population[n] < np || bad("node $(n - 1) has population $(nd.population[n])")
+        -1 <= nd.individual[n] < ni || bad("node $(n - 1) has individual $(nd.individual[n])")
     end
     for i in 1:ni, q in ind.parents[i]
-        -1 <= q < ni || bad("individual $(i-1) has parent $q")
-        q == i - 1 && bad("individual $(i-1) is its own parent")
+        -1 <= q < ni || bad("individual $(i - 1) has parent $q")
+        q == i - 1 && bad("individual $(i - 1) is its own parent")
     end
     ne = length(ed.left)
     seen = Set{Int}()
     for e in 1:ne
         l, r, q, c = ed.left[e], ed.right[e], ed.parent[e], ed.child[e]
-        0 <= l < r <= L || bad("edge $(e-1) has interval [$l, $r)")
-        (0 <= q < nn && 0 <= c < nn) || bad("edge $(e-1) names nodes $q and $c")
-        nd.time[q+1] > nd.time[c+1] || bad("edge $(e-1): parent $q is not older than child $c")
+        0 <= l < r <= L || bad("edge $(e - 1) has interval [$l, $r)")
+        (0 <= q < nn && 0 <= c < nn) || bad("edge $(e - 1) names nodes $q and $c")
+        nd.time[q + 1] > nd.time[c + 1] || bad("edge $(e - 1): parent $q is not older than child $c")
         e == 1 && continue
-        q0, c0, l0 = ed.parent[e-1], ed.child[e-1], ed.left[e-1]
+        q0, c0, l0 = ed.parent[e - 1], ed.child[e - 1], ed.left[e - 1]
         if q != q0
             q in seen && bad("the edges of parent $q are not together")
             push!(seen, q0)
-            nd.time[q+1] >= nd.time[q0+1] || bad("edges are not sorted by the parent's time at edge $(e-1)")
+            nd.time[q + 1] >= nd.time[q0 + 1] || bad("edges are not sorted by the parent's time at edge $(e - 1)")
         else
-            (c0, l0) < (c, l) || bad("the edges of parent $q are not sorted by child and left at edge $(e-1)")
+            (c0, l0) < (c, l) || bad("the edges of parent $q are not sorted by child and left at edge $(e - 1)")
         end
     end
     # every locus of a child has at most one parent (exactly one, if complete)
@@ -948,42 +994,42 @@ function check_tables(tb::NamedTuple; complete::Bool = false)
     covered = zeros(Int, nn)
     for (j, e) in enumerate(bychild)
         c = ed.child[e]
-        if j > 1 && ed.child[bychild[j-1]] == c
-            ed.right[bychild[j-1]] <= ed.left[e] || bad("node $c inherits loci from two parents (edges overlap)")
-            complete && ed.right[bychild[j-1]] != ed.left[e] && bad("node $c has a gap in its ancestry")
+        if j > 1 && ed.child[bychild[j - 1]] == c
+            ed.right[bychild[j - 1]] <= ed.left[e] || bad("node $c inherits loci from two parents (edges overlap)")
+            complete && ed.right[bychild[j - 1]] != ed.left[e] && bad("node $c has a gap in its ancestry")
         elseif complete
             ed.left[e] == 0 || bad("the ancestry of node $c does not start at 0")
         end
-        covered[c+1] += ed.right[e] - ed.left[e]
+        covered[c + 1] += ed.right[e] - ed.left[e]
     end
     if complete
         tmax = maximum(nd.time; init = 0)
         for n in 1:nn
             want = nd.time[n] == tmax ? 0 : L
-            covered[n] == want || bad("node $(n-1), of age $(nd.time[n]), has parents over $(covered[n]) of $L loci")
+            covered[n] == want || bad("node $(n - 1), of age $(nd.time[n]), has parents over $(covered[n]) of $L loci")
         end
     end
     pos = tb.sites.position
     all(0 <= x < L for x in pos) || bad("a site is outside [0, $L)")
     issorted(pos; lt = <=) || bad("sites are not in increasing order of position")
     for m in eachindex(mu.site)
-        0 <= mu.site[m] < length(pos) || bad("mutation $(m-1) has site $(mu.site[m])")
-        0 <= mu.node[m] < nn || bad("mutation $(m-1) has node $(mu.node[m])")
-        mu.time[m] >= nd.time[mu.node[m]+1] || bad("mutation $(m-1) is younger than its node")
-        m > 1 && mu.site[m-1] > mu.site[m] && bad("mutations are not sorted by site")
+        0 <= mu.site[m] < length(pos) || bad("mutation $(m - 1) has site $(mu.site[m])")
+        0 <= mu.node[m] < nn || bad("mutation $(m - 1) has node $(mu.node[m])")
+        mu.time[m] >= nd.time[mu.node[m] + 1] || bad("mutation $(m - 1) is younger than its node")
+        m > 1 && mu.site[m - 1] > mu.site[m] && bad("mutations are not sorted by site")
         q = mu.parent[m]
         q == -1 && continue
-        0 <= q < m - 1 || bad("mutation $(m-1) does not come after its parent $q")
-        mu.site[q+1] == mu.site[m] || bad("mutation $(m-1) and its parent are at different sites")
-        mu.time[q+1] >= mu.time[m] || bad("mutation $(m-1) is older than its parent")
+        0 <= q < m - 1 || bad("mutation $(m - 1) does not come after its parent $q")
+        mu.site[q + 1] == mu.site[m] || bad("mutation $(m - 1) and its parent are at different sites")
+        mu.time[q + 1] >= mu.time[m] || bad("mutation $(m - 1) is older than its parent")
     end
     for g in eachindex(mg.node)
-        0 <= mg.node[g] < nn || bad("migration $(g-1) has node $(mg.node[g])")
-        (0 <= mg.source[g] < np && 0 <= mg.dest[g] < np) || bad("migration $(g-1) names populations $(mg.source[g]), $(mg.dest[g])")
-        (mg.left[g] == 0 && mg.right[g] == L) || bad("migration $(g-1) has interval [$(mg.left[g]), $(mg.right[g]))")
-        g > 1 && mg.time[g-1] > mg.time[g] && bad("migrations are not sorted by time")
+        0 <= mg.node[g] < nn || bad("migration $(g - 1) has node $(mg.node[g])")
+        (0 <= mg.source[g] < np && 0 <= mg.dest[g] < np) || bad("migration $(g - 1) names populations $(mg.source[g]), $(mg.dest[g])")
+        (mg.left[g] == 0 && mg.right[g] == L) || bad("migration $(g - 1) has interval [$(mg.left[g]), $(mg.right[g]))")
+        g > 1 && mg.time[g - 1] > mg.time[g] && bad("migrations are not sorted by time")
     end
-    true
+    return true
 end
 check_tables(ped::Pedigree; complete::Bool = ped.nsimplified == 0) = check_tables(tskit_tables(ped); complete)
 
@@ -997,15 +1043,17 @@ check on them (it must equal [`tmrca`](@ref) on the pedigree).
 function table_tmrca(tb::NamedTuple, locus::Integer, a::Integer, b::Integer)
     ed, time = tb.edges, tb.nodes.time
     x = locus - 1
-    up(n) = (e = findfirst(e -> ed.child[e] == n && ed.left[e] <= x < ed.right[e], eachindex(ed.left));
-             e === nothing ? -1 : ed.parent[e])
+    up(n) = (
+        e = findfirst(e -> ed.child[e] == n && ed.left[e] <= x < ed.right[e], eachindex(ed.left));
+        e === nothing ? -1 : ed.parent[e]
+    )
     while a != b
         (a == -1 || b == -1) && return nothing
-        if time[a+1] < time[b+1] || (time[a+1] == time[b+1] && a > b)
+        if time[a + 1] < time[b + 1] || (time[a + 1] == time[b + 1] && a > b)
             a = up(a)
         else
             b = up(b)
         end
     end
-    time[a+1]
+    return time[a + 1]
 end

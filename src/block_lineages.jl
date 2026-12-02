@@ -84,16 +84,16 @@ function qtsim_switch_law(L::Integer, u::Real)
     for K in 1:Kmax
         pk *= u / K                       # Pois(K)
         tailsum += pk
-        pk < 1e-300 && break
+        pk < 1.0e-300 && break
         # r_c = C(M−c−1, K−1)/C(M, K): r_0 = K/M, r_{c+1} = r_c (M−c−K)/(M−c−1)
         r = K / M
-        for c in 0:M-K
-            P[c+1] += pk * r
+        for c in 0:(M - K)
+            P[c + 1] += pk * r
             c + 1 <= M - K && (r *= (M - c - K) / (M - c - 1))
         end
     end
     pnone += max(0.0, 1 - tailsum)        # P(K ≥ L), up to rounding
-    (; P, pnone)
+    return (; P, pnone)
 end
 
 """
@@ -143,7 +143,7 @@ function block_map(p::Params, nb::Integer; partition::Symbol = :map, within::Sym
     ends = Int[]
     if nb > 1
         if partition === :position || M == 0 || F[end] <= 0 || nb >= L
-            for j in 1:nb-1
+            for j in 1:(nb - 1)
                 push!(ends, round(Int, j * L / nb) - 1)
             end
         else
@@ -152,7 +152,7 @@ function block_map(p::Params, nb::Integer; partition::Symbol = :map, within::Sym
             # map at few loci) the blocks are single loci, and the rest follow the map
             Ftot = F[end]
             prev = -1
-            for j in 1:nb-1
+            for j in 1:(nb - 1)
                 c = searchsortedfirst(F, j * Ftot / nb) - 1
                 c = clamp(c, prev + 1, M - (nb - j))
                 push!(ends, c)
@@ -171,24 +171,24 @@ function block_map(p::Params, nb::Integer; partition::Symbol = :map, within::Sym
     nloci = diff([0; hi])
     # snap each gap c ∈ 0:M-1 to a boundary 0:nbb; boundary j (1 ≤ j < nbb) is gap ends[j]
     snap = zeros(Int, M)
-    Fat(c) = c < 0 ? 0.0 : F[c+1]          # F at gap c, 0 before the first
-    for c in 0:M-1
-        b = blockof[c+1]                   # the block of locus c+1 (1-based), whose last gap…
+    Fat(c) = c < 0 ? 0.0 : F[c + 1]          # F at gap c, 0 before the first
+    for c in 0:(M - 1)
+        b = blockof[c + 1]                   # the block of locus c+1 (1-based), whose last gap…
         if b < nbb && c == ends[b]
-            snap[c+1] = b                  # on a boundary
+            snap[c + 1] = b                  # on a boundary
             continue
         end
         # inside block b: its lower boundary is b−1 (gap ends[b−1], or the start), its upper b
-        flo = b == 1 ? 0.0 : Fat(ends[b-1])
+        flo = b == 1 ? 0.0 : Fat(ends[b - 1])
         fhi = b == nbb ? (M > 0 ? F[end] : 0.0) : Fat(ends[b])
-        fc = Fat(c) - P[c+1] / 2           # the point's own mass at its middle
-        snap[c+1] = (fc - flo <= fhi - fc) ? b - 1 : b
+        fc = Fat(c) - P[c + 1] / 2           # the point's own mass at its middle
+        snap[c + 1] = (fc - flo <= fhi - fc) ? b - 1 : b
     end
     bmass = zeros(nbb - 1)
     pnone = law.pnone
-    for c in 0:M-1
-        j = snap[c+1]
-        (j == 0 || j == nbb) ? (pnone += P[c+1]) : (bmass[j] += P[c+1])
+    for c in 0:(M - 1)
+        j = snap[c + 1]
+        (j == 0 || j == nbb) ? (pnone += P[c + 1]) : (bmass[j] += P[c + 1])
     end
     rest = 1 - pnone
     cum = rest > 0 ? cumsum(bmass) ./ rest : Float64[]
@@ -198,10 +198,10 @@ function block_map(p::Params, nb::Integer; partition::Symbol = :map, within::Sym
     gk = 1 - law.pnone
     gcum = gk > 0 ? cumsum(P) ./ gk : Float64[]
     isempty(gcum) || (gcum[end] = 1.0)
-    lo = [1; hi[1:end-1] .+ 1]
-    gblock = Int32[blockof[c+1] for c in 0:M-1]
-    gf = [(c + 1 - lo[blockof[c+1]] + 1) / nloci[blockof[c+1]] for c in 0:M-1]
-    BlockMap(L, nbb, hi, blockof, nloci, pnone, cum, snap, model, u, P, bmass, within, law.pnone, gcum, gblock, gf)
+    lo = [1; hi[1:(end - 1)] .+ 1]
+    gblock = Int32[blockof[c + 1] for c in 0:(M - 1)]
+    gf = [(c + 1 - lo[blockof[c + 1]] + 1) / nloci[blockof[c + 1]] for c in 0:(M - 1)]
+    return BlockMap(L, nbb, hi, blockof, nloci, pnone, cum, snap, model, u, P, bmass, within, law.pnone, gcum, gblock, gf)
 end
 
 """
@@ -241,7 +241,7 @@ function check_blocks_params(p::Params)
     p.Demography === :fixed || bad("has a fixed population size (its start is the kernel's equilibrium sampler); Demography = :$(p.Demography)")
     p.Plasticity == 0 || bad("has no plasticity")
     p.StandardisePhenotype && bad("does not standardise phenotypes")
-    nothing
+    return nothing
 end
 
 """
@@ -252,8 +252,10 @@ summed over each block: the same law of genomes as `equilibrium_world`, without 
 dense `(L, 2, N)` array. `target` is the genic variance the effects are scaled to (as
 `equilibrium_genomes`'s numeric `target`).
 """
-function block_equilibrium!(s::BlockPop, p::Params, bm::BlockMap, rng::AbstractRNG;
-                            spectrum = stationary_spectrum(p), target::Real = init_target(p, spectrum, :genic))
+function block_equilibrium!(
+        s::BlockPop, p::Params, bm::BlockMap, rng::AbstractRNG;
+        spectrum = stationary_spectrum(p), target::Real = init_target(p, spectrum, :genic)
+    )
     st = spectrum
     N, L, nb = p.PopSize, p.NoQTL, bm.nb
     Y = s.Y
@@ -261,7 +263,7 @@ function block_equilibrium!(s::BlockPop, p::Params, bm::BlockMap, rng::AbstractR
     if st.VG > 0
         κ = sqrt(target / st.VG)
         m = 2N
-        cum = cumsum(1 / k for k in 1:m-1)
+        cum = cumsum(1 / k for k in 1:(m - 1))
         sd = sqrt(st.α2)
         idx = collect(1:m)
         for _ in 1:rand(rng, Poisson(st.theta * cum[end]))
@@ -291,7 +293,7 @@ function block_equilibrium!(s::BlockPop, p::Params, bm::BlockMap, rng::AbstractR
     end
     s.N = N
     s.extinct = false
-    s
+    return s
 end
 
 # one generation of the block model (develop, select, reproduce, rescale, mutate, swap);
@@ -338,7 +340,7 @@ function block_generation!(s::BlockPop, p::Params, bm::BlockMap, rng::AbstractRN
     end
     # reproduce
     Noff = p.Demography === :fixed ? p.PopSize :
-           min(p.PopSize, rand(rng, Poisson(p.GrowthRate * ns / (1 + (p.GrowthRate - 1) * ns / p.PopSize))))
+        min(p.PopSize, rand(rng, Poisson(p.GrowthRate * ns / (1 + (p.GrowthRate - 1) * ns / p.PopSize))))
     if Noff == 0
         s.extinct = true
         return stats
@@ -392,7 +394,7 @@ function block_generation!(s::BlockPop, p::Params, bm::BlockMap, rng::AbstractRN
     s.Y, s.Yo = s.Yo, s.Y                 # Noff ≤ PopSize: the buffers hold 2·PopSize chromosomes
     s.N = Noff
     s.gen += 1
-    stats
+    return stats
 end
 
 # within = :gaussian: the kernel's switch point; the blocks before its block from the starting
@@ -410,7 +412,7 @@ end
     end
     c = min(searchsortedfirst(bm.gcum, (u - bm.pnk) / (1 - bm.pnk)), length(bm.gcum))
     k = Int(bm.gblock[c]); f = bm.gf[c]
-    @inbounds for b in 1:k-1
+    @inbounds for b in 1:(k - 1)
         Yo[b, dst] = Y[b, a]
     end
     @inbounds if f >= 1
@@ -419,10 +421,10 @@ end
         m = s.ybar[k]
         Yo[k, dst] = m + f * (Y[k, a] - m) + (1 - f) * (Y[k, o] - m) + sqrt(2f * (1 - f) * s.vb[k]) * randn(rng)
     end
-    @inbounds for b in k+1:nb
+    @inbounds for b in (k + 1):nb
         Yo[b, dst] = Y[b, o]
     end
-    nothing
+    return nothing
 end
 
 # a gamete of parent `par` into column `dst` of Yo
@@ -442,7 +444,7 @@ end
         @inbounds for b in 1:j
             Yo[b, dst] = Y[b, a]
         end
-        @inbounds for b in j+1:nb
+        @inbounds for b in (j + 1):nb
             Yo[b, dst] = Y[b, o]
         end
         return nothing
@@ -462,12 +464,12 @@ end
     # starting strand absorbs in law, and one after the last changes nothing)
     pts = Int[]
     while length(pts) < K
-        c = rand(rng, 0:L-2)
+        c = rand(rng, 0:(L - 2))
         c in pts || push!(pts, c)
     end
     par = falses(nb)
     for c in pts
-        j = bm.snap[c+1]
+        j = bm.snap[c + 1]
         1 <= j < nb && (par[j] = !par[j])
     end
     cur, oth = a, o
@@ -475,7 +477,7 @@ end
         Yo[b, dst] = Y[b, cur]
         par[b] && ((cur, oth) = (oth, cur))
     end
-    nothing
+    return nothing
 end
 
 """
@@ -502,9 +504,11 @@ state while nothing recombines inside it), but V_G then converges slowly in `blo
 segregation ([`QTLSim.block_map`](@ref)). On the development inputs `within = :gaussian` with
 160 blocks met the convergence rule: validate/blocks_dev.log, validate/blocks_criteria.md.
 """
-function run_blocks(p::Params, rng::AbstractRNG; blocks::Integer = 40, partition::Symbol = :map, within::Symbol = :snap, burnin::Integer,
-                    at::Integer = first_event(p), record_from = nothing, spectrum = nothing, map = nothing,
-                    target = nothing, observe = nothing)
+function run_blocks(
+        p::Params, rng::AbstractRNG; blocks::Integer = 40, partition::Symbol = :map, within::Symbol = :snap, burnin::Integer,
+        at::Integer = first_event(p), record_from = nothing, spectrum = nothing, map = nothing,
+        target = nothing, observe = nothing
+    )
     checkparams(p); check_blocks_params(p)
     bm = map === nothing ? block_map(p, blocks; partition, within) : map
     st = spectrum === nothing ? stationary_spectrum(p) : spectrum
@@ -512,11 +516,13 @@ function run_blocks(p::Params, rng::AbstractRNG; blocks::Integer = 40, partition
     s = BlockPop(bm.nb, p.PopSize, initFitSD(p))
     block_equilibrium!(s, p, bm, rng; spectrum = st, target = tg)
     s.gen = protocol_start(p; burnin, at)
-    _run_blocks!(s, p, bm, rng; record_from = record_from === nothing ? s.gen : record_from, observe)
+    return _run_blocks!(s, p, bm, rng; record_from = record_from === nothing ? s.gen : record_from, observe)
 end
 
-function _run_blocks!(s::BlockPop, p::Params, bm::BlockMap, rng::AbstractRNG; record_from::Integer = s.gen,
-                      observe = nothing, stop::Integer = p.NoGenerations)
+function _run_blocks!(
+        s::BlockPop, p::Params, bm::BlockMap, rng::AbstractRNG; record_from::Integer = s.gen,
+        observe = nothing, stop::Integer = p.NoGenerations
+    )
     esd = envsd(p)
     L, μ = p.NoQTL, p.MutationRatePerGamete
     mutsd = μ > 0 ? sqrt(max((p.MutationScalar / (p.Ploidy * L * μ)) * envVar(p), 0.0)) : 0.0
@@ -533,7 +539,7 @@ function _run_blocks!(s::BlockPop, p::Params, bm::BlockMap, rng::AbstractRNG; re
         end
         s.extinct && (extinct_gen = st.gen)
     end
-    (; extinct = s.extinct, extinct_gen, start, gen, VG, VP, gbar, zbar, theta, Wbar, nsurv)
+    return (; extinct = s.extinct, extinct_gen, start, gen, VG, VP, gbar, zbar, theta, Wbar, nsurv)
 end
 
 """
@@ -565,7 +571,7 @@ function block_stats(Y::AbstractMatrix, nb::Integer, M::Integer)
         bg += 2v / M
         assoc += c / M
     end
-    (; blockgenic = bg, assoc)
+    return (; blockgenic = bg, assoc)
 end
 block_stats(s::BlockPop, bm::BlockMap) = block_stats(s.Y, bm.nb, 2s.N)
 
@@ -574,9 +580,11 @@ block_stats(s::BlockPop, bm::BlockMap) = block_stats(s.Y, bm.nb, 2s.N)
 
 `emulate(p; loci = :blocks, …)`: see [`emulate`](@ref).
 """
-function blocks_emulate(p::Params; blocks::Integer = 40, replicates::Integer = 40, seed = nothing,
-                        rng::Union{Nothing,AbstractRNG} = nothing, burnin::Integer = 2000, horizon::Integer = 2000,
-                        tail::Integer = 240_000, partition::Symbol = :map, within::Symbol = :snap)
+function blocks_emulate(
+        p::Params; blocks::Integer = 40, replicates::Integer = 40, seed = nothing,
+        rng::Union{Nothing, AbstractRNG} = nothing, burnin::Integer = 2000, horizon::Integer = 2000,
+        tail::Integer = 240_000, partition::Symbol = :map, within::Symbol = :snap
+    )
     replicates >= 1 || throw(ArgumentError("the block model needs replicates ≥ 1, got $replicates"))
     seed === nothing && rng === nothing && throw(ArgumentError("the block model needs a `seed` or an `rng`"))
     q = Params(p; Sample = 1, NoGenerations = burnin + horizon, MoveFitnessSDGen = burnin, ChangeFitnessGen = -1)
@@ -585,9 +593,11 @@ function blocks_emulate(p::Params; blocks::Integer = 40, replicates::Integer = 4
     st = stationary_spectrum(q)
     tg = init_target(q, st, :genic)
     seeds = rng === nothing ? [job_seed(seed, r) for r in 1:replicates] : [rand(rng, UInt64) for _ in 1:replicates]
-    runs = [run_blocks(q, Xoshiro(sd); map = bm, burnin, at = burnin, spectrum = st, target = tg, record_from = burnin)
-            for sd in seeds]
-    _blocks_summary(runs, burnin, horizon, tail)
+    runs = [
+        run_blocks(q, Xoshiro(sd); map = bm, burnin, at = burnin, spectrum = st, target = tg, record_from = burnin)
+            for sd in seeds
+    ]
+    return _blocks_summary(runs, burnin, horizon, tail)
 end
 
 # the emulator's result from the replicate runs (each recorded from the move on)
@@ -600,7 +610,7 @@ function _blocks_summary(runs, burnin, horizon, tail)
     alive = count(>(horizon), T)
     P2000 = alive / R
     sT = sort(T)
-    med = sT[cld(R, 2)] <= horizon && (isodd(R) || sT[R÷2+1] <= horizon) ? (isodd(R) ? sT[cld(R, 2)] : (sT[R÷2] + sT[R÷2+1]) / 2) : missing
+    med = sT[cld(R, 2)] <= horizon && (isodd(R) || sT[R ÷ 2 + 1] <= horizon) ? (isodd(R) ? sT[cld(R, 2)] : (sT[R ÷ 2] + sT[R ÷ 2 + 1]) / 2) : missing
     # end hazard: deaths in the last quarter of the horizon per run-generation at risk
     w0 = horizon - horizon ÷ 4
     atrisk = 0; deaths = 0
@@ -617,16 +627,20 @@ function _blocks_summary(runs, burnin, horizon, tail)
     Wbar_move = mn([at(r, :Wbar, burnin) for r in runs])
     VG_end = mn([at(r, :VG, last) for r in runs])
     lag_end = mn([at(r, :theta, last) - at(r, :zbar, last) for r in runs])
-    (; P2000, T = med, P240k, hazard, VG_move, Wbar_move, VG_end, lag_end, extinct = alive == 0 && all(r -> r.extinct, runs),
-     alive, replicates = R)
+    return (;
+        P2000, T = med, P240k, hazard, VG_move, Wbar_move, VG_end, lag_end, extinct = alive == 0 && all(r -> r.extinct, runs),
+        alive, replicates = R,
+    )
 end
 
 # emulated_half_survival_rate(p; loci = :blocks): the replicates are burned in once (the
 # burn-in does not depend on the rate), each rate continues copies of them with copies of
 # their generators (common random numbers), and P2000(k) ≥ 1/2 is bisected in log k.
-function blocks_half_survival_rate(p::Params; blocks::Integer = 40, replicates::Integer = 40, seed = nothing,
-                                   burnin::Integer = 2000, horizon::Integer = 2000, partition::Symbol = :map, within::Symbol = :snap,
-                                   rtol::Real = 1e-3, maxiter::Integer = 40, bracket = nothing)
+function blocks_half_survival_rate(
+        p::Params; blocks::Integer = 40, replicates::Integer = 40, seed = nothing,
+        burnin::Integer = 2000, horizon::Integer = 2000, partition::Symbol = :map, within::Symbol = :snap,
+        rtol::Real = 1.0e-3, maxiter::Integer = 40, bracket = nothing
+    )
     replicates >= 1 || throw(ArgumentError("the block model needs replicates ≥ 1, got $replicates"))
     seed === nothing && throw(ArgumentError("the block model needs a `seed`"))
     q = Params(p; Sample = 1, NoGenerations = burnin + horizon, MoveFitnessSDGen = burnin, ChangeFitnessGen = -1)
@@ -653,7 +667,7 @@ function blocks_half_survival_rate(p::Params; blocks::Integer = 40, replicates::
             _run_blocks!(s, qk, bm, rng; record_from = typemax(Int))
             s.extinct || (alive += 1)
         end
-        alive / replicates
+        return alive / replicates
     end
     bisect(lo, hi) = begin
         for _ in 1:maxiter
@@ -679,7 +693,7 @@ function blocks_half_survival_rate(p::Params; blocks::Integer = 40, replicates::
     end
     kc = drift_critical_rate(p).k
     bracket === nothing || return merge(_blocks_wide(P, kc, bisect), (; evals, bracketed = false))
-    merge(_blocks_wide(P, kc, bisect), (; evals))
+    return merge(_blocks_wide(P, kc, bisect), (; evals))
 end
 
 # the wide search of blocks_half_survival_rate: kc/8 to 2kc, the top doubled up to 64kc, the
@@ -698,5 +712,5 @@ function _blocks_wide(P, kc, bisect)
         hi = lo; lo -= log(2.0)
     end
     P(exp(lo)) >= 0.5 || return (; k50 = 0.0, kc)
-    (; k50 = bisect(lo, hi), kc)
+    return (; k50 = bisect(lo, hi), kc)
 end
