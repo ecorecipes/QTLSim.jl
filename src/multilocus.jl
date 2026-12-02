@@ -309,26 +309,6 @@ gaussian_vg_loci(p::Params; drift::Bool = false) =
 
 gaussian_vg_closed(Vm, Vs) = (Vm + sqrt(Vm^2 + 4Vm * Vs)) / 2
 
-"""
-    multilocus_equilibrium(p; drift = false, loci = :auto, tol = 1e-14, maxiter = 10^7)
-
-The equilibrium of the haplotype-moment recursion of the moments lowering, found by
-iterating one generation (selection, reproduction, mutation; see src/multilocus.jl) from
-[`gaussian_vg_loci`](@ref)'s deterministic value, at a fixed optimum, until `V_G` changes
-by less than `tol` relative to itself. With `drift = true` the population has `N =
-PopSize` adults (the Beverton–Holt equilibrium size under `Demography = :beverton_holt`)
-and `n` parents, `N W̄` survivors (`N W̄²/E[W²]` under fecundity selection). For several
-traits the variances are matrices. Returns `(; VG, genic, ld, N, nparents, Wbar)`: `VG`
-the within-population genetic variance (the expected sample variance, divisor `N − 1`,
-with drift), `genic` its genic part and `ld = VG − genic` the contribution of linkage
-disequilibrium. `loci` is the moments lowering's: the default `:auto` resolves as in
-`run_moments` ([`QTLSim.moments_loci`](@ref)), to `:rare_alleles` for one trait (the rare-alleles closure of src/rare_alleles.jl, [`rare_alleles_vg`](@ref)) and
-to `:rare_local` for several (for one population the closure of src/rare_alleles_traits.jl,
-[`rare_alleles_G`](@ref)), and to `:multilocus` for a heritable reaction norm; `loci = :multilocus` is the multilocus Gaussian model
-([`gaussian_vg_loci`](@ref), [`gaussian_G_loci`](@ref)). A heritable reaction norm is
-iterated as two traits under the fitness covariance: without drift its elevation entry is
-`run_moments`' at `ε = 0`, its slope entry is not the reaction norm's.
-"""
 function _multilocus_equilibrium_one(
         p::Params, M::Float64, Ω::Float64, V0::Float64, α2::Float64,
         ω::Vector{Float64}, ρ::Vector{Float64}, VE::Float64,
@@ -405,6 +385,26 @@ function _multilocus_equilibrium_traits(
     return (VG = VG * k, genic = g * k, ld = (VG - g) * k, N, nparents = n, Wbar)
 end
 
+"""
+    multilocus_equilibrium(p; drift = false, loci = :auto, tol = 1e-14, maxiter = 10^7)
+
+The equilibrium of the haplotype-moment recursion of the moments lowering, found by
+iterating one generation (selection, reproduction, mutation; see src/multilocus.jl) from
+[`gaussian_vg_loci`](@ref)'s deterministic value, at a fixed optimum, until `V_G` changes
+by less than `tol` relative to itself. With `drift = true` the population has `N =
+PopSize` adults (the Beverton–Holt equilibrium size under `Demography = :beverton_holt`)
+and `n` parents, `N W̄` survivors (`N W̄²/E[W²]` under fecundity selection). For several
+traits the variances are matrices. Returns `(; VG, genic, ld, N, nparents, Wbar)`: `VG`
+the within-population genetic variance (the expected sample variance, divisor `N − 1`,
+with drift), `genic` its genic part and `ld = VG − genic` the contribution of linkage
+disequilibrium. `loci` is the moments lowering's: the default `:auto` resolves as in
+`run_moments` ([`QTLSim.moments_loci`](@ref)), to `:rare_alleles` for one trait (the rare-alleles closure of src/rare_alleles.jl, [`rare_alleles_vg`](@ref)) and
+to `:rare_local` for several (for one population the closure of src/rare_alleles_traits.jl,
+[`rare_alleles_G`](@ref)), and to `:multilocus` for a heritable reaction norm; `loci = :multilocus` is the multilocus Gaussian model
+([`gaussian_vg_loci`](@ref), [`gaussian_G_loci`](@ref)). A heritable reaction norm is
+iterated as two traits under the fitness covariance: without drift its elevation entry is
+`run_moments`' at `ε = 0`, its slope entry is not the reaction norm's.
+"""
 function multilocus_equilibrium(p::Params; drift::Bool = false, loci::Symbol = :auto, tol::Real = 1.0e-14, maxiter::Integer = 10^7)
     p.Drift && throw(ArgumentError("no equilibrium without selection (Drift = true)"))
     nt = p.NoTraits
