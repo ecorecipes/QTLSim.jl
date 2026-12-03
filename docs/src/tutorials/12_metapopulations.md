@@ -413,7 +413,7 @@ finite-island approximation; dotted: Wright’s 1/(1 + 4Nm).
 </div>
 ```
 
-Every simulated Q<sub>ST</sub> agrees with the exact expectation for the
+Every simulated $Q_{\mathrm{ST}}$ agrees with the exact expectation for the
 generations recorded: the largest of the 10 values of \|z\| is 2.81, a
 value that 10 comparisons exceed by chance with probability 0.05.
 Wright’s 1/(1 + 4Nm) is furthest off with 4 demes and Nm ≈ 9.1, where it
@@ -693,9 +693,9 @@ $Q_{ST}$ well above the neutral expectation. Quantitatively it is a few
 percent off:
 
 over generations 1500–2980 its variance within demes is within 1% of the
-kernel’s and it underpredicts Q<sub>ST</sub> by 7%, as
+kernel’s and it underpredicts $Q_{\mathrm{ST}}$ by 7%, as
 `validate/moments_demes.jl` finds under weak selection with five and ten
-demes: the variance within demes within 4% and Q<sub>ST</sub> 2–7% low
+demes: the variance within demes within 4% and $Q_{\mathrm{ST}}$ 2–7% low
 (`validate/moments_demes.log`).
 
 ## Summary

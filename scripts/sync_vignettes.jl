@@ -132,6 +132,7 @@ function documenter_html(text::AbstractString)
     function flush_prose()
         s = String(take!(prose))
         s = replace(s, r"</?span\b[^>]*>" => "")
+        s = replace(s, r"([A-Za-z])<sub>([^<]+)</sub>" => s"$\1_{\\mathrm{\2}}$")
         s = format_csl_references(s)
         s = fix_continuation_lists(s)
         # a figure with a caption is an HTML <img> (it carries a size); Markdown keeps it
