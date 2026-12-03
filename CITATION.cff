@@ -4,7 +4,7 @@ message: >-
   (preferred-citation) and this software.
 title: "QTLSim.jl: a Julia port and categorical reformulation of QTSim"
 type: software
-version: 0.1.0
+version: 0.1.1
 # date-released: set when the release is made
 # doi: none yet; no software DOI has been minted
 license: GPL-3.0-or-later
