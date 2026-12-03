@@ -736,89 +736,77 @@ several percent under selection.
   kernel’s and SLiM’s migration compared on island and stepping-stone
   graphs.
 
+## References
+
 ```@raw html
-<div id="refs" class="references csl-bib-body hanging-indent">
+<div id="refs" class="references csl-bib-body hanging-indent" style="margin-top: 0.75em;">
 ```
 
 ```@raw html
-<div id="ref-KimuraWeiss1964" class="csl-entry">
+<div id="ref-KimuraWeiss1964" class="csl-entry" style="padding-left: 2em; text-indent: -2em; margin-bottom: 0.75em; overflow-wrap: break-word;">
 ```
 
-Kimura, Motoo, and George H. Weiss. 1964. “The Stepping Stone Model of
-Population Structure and the Decrease of Genetic Correlation with
-Distance.” *Genetics* 49 (4): 561–76.
-<https://doi.org/10.1093/genetics/49.4.561>.
-
-```@raw html
-</div>
-```
-
-```@raw html
-<div id="ref-Lande1992" class="csl-entry">
-```
-
-Lande, Russell. 1992. “Neutral Theory of Quantitative Genetic Variance
-in an Island Model with Local Extinction and Colonization.” *Evolution*
-46 (2): 381–89. <https://doi.org/10.1111/j.1558-5646.1992.tb02046.x>.
+Kimura, Motoo, and George H. Weiss. 1964. “The Stepping Stone Model of Population Structure and the Decrease of Genetic Correlation with Distance.” *Genetics* 49 (4): 561–76. <https://doi.org/10.1093/genetics/49.4.561>.
 
 ```@raw html
 </div>
 ```
 
 ```@raw html
-<div id="ref-Slatkin1991" class="csl-entry">
+<div id="ref-Lande1992" class="csl-entry" style="padding-left: 2em; text-indent: -2em; margin-bottom: 0.75em; overflow-wrap: break-word;">
 ```
 
-Slatkin, Montgomery. 1991. “Inbreeding Coefficients and Coalescence
-Times.” *Genetical Research* 58 (2): 167–75.
-<https://doi.org/10.1017/S0016672300029827>.
+Lande, Russell. 1992. “Neutral Theory of Quantitative Genetic Variance in an Island Model with Local Extinction and Colonization.” *Evolution* 46 (2): 381–89. <https://doi.org/10.1111/j.1558-5646.1992.tb02046.x>.
 
 ```@raw html
 </div>
 ```
 
 ```@raw html
-<div id="ref-Spitze1993" class="csl-entry">
+<div id="ref-Slatkin1991" class="csl-entry" style="padding-left: 2em; text-indent: -2em; margin-bottom: 0.75em; overflow-wrap: break-word;">
 ```
 
-Spitze, Ken. 1993. “Population Structure in *Daphnia Obtusa*:
-Quantitative Genetic and Allozymic Variation.” *Genetics* 135 (2):
-367–74. <https://doi.org/10.1093/genetics/135.2.367>.
+Slatkin, Montgomery. 1991. “Inbreeding Coefficients and Coalescence Times.” *Genetical Research* 58 (2): 167–75. <https://doi.org/10.1017/S0016672300029827>.
 
 ```@raw html
 </div>
 ```
 
 ```@raw html
-<div id="ref-Takahata1983" class="csl-entry">
+<div id="ref-Spitze1993" class="csl-entry" style="padding-left: 2em; text-indent: -2em; margin-bottom: 0.75em; overflow-wrap: break-word;">
 ```
 
-Takahata, Naoyuki. 1983. “Gene Identity and Genetic Differentiation of
-Populations in the Finite Island Model.” *Genetics* 104 (3): 497–512.
-<https://doi.org/10.1093/genetics/104.3.497>.
+Spitze, Ken. 1993. “Population Structure in *Daphnia Obtusa*: Quantitative Genetic and Allozymic Variation.” *Genetics* 135 (2): 367–74. <https://doi.org/10.1093/genetics/135.2.367>.
 
 ```@raw html
 </div>
 ```
 
 ```@raw html
-<div id="ref-Whitlock1999" class="csl-entry">
+<div id="ref-Takahata1983" class="csl-entry" style="padding-left: 2em; text-indent: -2em; margin-bottom: 0.75em; overflow-wrap: break-word;">
 ```
 
-Whitlock, Michael C. 1999. “Neutral Additive Genetic Variance in a
-Metapopulation.” *Genetical Research* 74 (3): 215–21.
-<https://doi.org/10.1017/S0016672399004127>.
+Takahata, Naoyuki. 1983. “Gene Identity and Genetic Differentiation of Populations in the Finite Island Model.” *Genetics* 104 (3): 497–512. <https://doi.org/10.1093/genetics/104.3.497>.
 
 ```@raw html
 </div>
 ```
 
 ```@raw html
-<div id="ref-Wright1931" class="csl-entry">
+<div id="ref-Whitlock1999" class="csl-entry" style="padding-left: 2em; text-indent: -2em; margin-bottom: 0.75em; overflow-wrap: break-word;">
 ```
 
-Wright, Sewall. 1931. “Evolution in Mendelian Populations.” *Genetics*
-16 (2): 97–159. <https://doi.org/10.1093/genetics/16.2.97>.
+Whitlock, Michael C. 1999. “Neutral Additive Genetic Variance in a Metapopulation.” *Genetical Research* 74 (3): 215–21. <https://doi.org/10.1017/S0016672399004127>.
+
+```@raw html
+</div>
+```
+
+```@raw html
+<div id="ref-Wright1931" class="csl-entry" style="padding-left: 2em; text-indent: -2em; margin-bottom: 0.75em; overflow-wrap: break-word;">
+```
+
+Wright, Sewall. 1931. “Evolution in Mendelian Populations.” *Genetics* 16 (2): 97–159. <https://doi.org/10.1093/genetics/16.2.97>.
 
 ```@raw html
 </div>

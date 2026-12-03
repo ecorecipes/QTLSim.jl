@@ -875,17 +875,17 @@ the same distribution, is proved in Lean in
 `lean/CategoricalQuantGen/Lowering.lean`, and the laws of demes and
 migration in `Demes.lean`.
 
+## References
+
 ```@raw html
-<div id="refs" class="references csl-bib-body hanging-indent">
+<div id="refs" class="references csl-bib-body hanging-indent" style="margin-top: 0.75em;">
 ```
 
 ```@raw html
-<div id="ref-Haller2023" class="csl-entry">
+<div id="ref-Haller2023" class="csl-entry" style="padding-left: 2em; text-indent: -2em; margin-bottom: 0.75em; overflow-wrap: break-word;">
 ```
 
-Haller, Benjamin C., and Philipp W. Messer. 2023. “SLiM 4: Multispecies
-Eco-Evolutionary Modeling.” *The American Naturalist* 201 (5): E127–39.
-<https://doi.org/10.1086/723601>.
+Haller, Benjamin C., and Philipp W. Messer. 2023. “SLiM 4: Multispecies Eco-Evolutionary Modeling.” *The American Naturalist* 201 (5): E127–39. <https://doi.org/10.1086/723601>.
 
 ```@raw html
 </div>

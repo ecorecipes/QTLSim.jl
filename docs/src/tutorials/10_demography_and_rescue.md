@@ -636,55 +636,47 @@ $R = 1.5$, all of 40 populations died in each backend, on average 1341
 and 1326 generations after the move, and at 0.02 with $R = 2$, after 583
 and 562.
 
+## References
+
 ```@raw html
-<div id="refs" class="references csl-bib-body hanging-indent">
+<div id="refs" class="references csl-bib-body hanging-indent" style="margin-top: 0.75em;">
 ```
 
 ```@raw html
-<div id="ref-BurgerLynch1995" class="csl-entry">
+<div id="ref-BurgerLynch1995" class="csl-entry" style="padding-left: 2em; text-indent: -2em; margin-bottom: 0.75em; overflow-wrap: break-word;">
 ```
 
-Bürger, Reinhard, and Michael Lynch. 1995. “Evolution and Extinction in
-a Changing Environment: A Quantitative-Genetic Analysis.” *Evolution* 49
-(1): 151–63. <https://doi.org/10.1111/j.1558-5646.1995.tb05967.x>.
-
-```@raw html
-</div>
-```
-
-```@raw html
-<div id="ref-GomulkiewiczHolt1995" class="csl-entry">
-```
-
-Gomulkiewicz, Richard, and Robert D. Holt. 1995. “When Does Evolution by
-Natural Selection Prevent Extinction?” *Evolution* 49 (1): 201–7.
-<https://doi.org/10.1111/j.1558-5646.1995.tb05971.x>.
+Bürger, Reinhard, and Michael Lynch. 1995. “Evolution and Extinction in a Changing Environment: A Quantitative-Genetic Analysis.” *Evolution* 49 (1): 151–63. <https://doi.org/10.1111/j.1558-5646.1995.tb05967.x>.
 
 ```@raw html
 </div>
 ```
 
 ```@raw html
-<div id="ref-Lande1976" class="csl-entry">
+<div id="ref-GomulkiewiczHolt1995" class="csl-entry" style="padding-left: 2em; text-indent: -2em; margin-bottom: 0.75em; overflow-wrap: break-word;">
 ```
 
-Lande, Russell. 1976. “Natural Selection and Random Genetic Drift in
-Phenotypic Evolution.” *Evolution* 30 (2): 314–34.
-<https://doi.org/10.1111/j.1558-5646.1976.tb00911.x>.
+Gomulkiewicz, Richard, and Robert D. Holt. 1995. “When Does Evolution by Natural Selection Prevent Extinction?” *Evolution* 49 (1): 201–7. <https://doi.org/10.1111/j.1558-5646.1995.tb05971.x>.
 
 ```@raw html
 </div>
 ```
 
 ```@raw html
-<div id="ref-Pagel2025" class="csl-entry">
+<div id="ref-Lande1976" class="csl-entry" style="padding-left: 2em; text-indent: -2em; margin-bottom: 0.75em; overflow-wrap: break-word;">
 ```
 
-Pagel, Mark, Jacob D. Gardner, and Andrew Meade. 2025.
-“Quantitative-Genetic Analysis of Directional Adaptation Suggests Low
-Maximum Sustainable Rates of Change in Agreement with Data from Field
-Populations.” *Scientific Reports* 15.
-<https://doi.org/10.1038/s41598-025-24445-2>.
+Lande, Russell. 1976. “Natural Selection and Random Genetic Drift in Phenotypic Evolution.” *Evolution* 30 (2): 314–34. <https://doi.org/10.1111/j.1558-5646.1976.tb00911.x>.
+
+```@raw html
+</div>
+```
+
+```@raw html
+<div id="ref-Pagel2025" class="csl-entry" style="padding-left: 2em; text-indent: -2em; margin-bottom: 0.75em; overflow-wrap: break-word;">
+```
+
+Pagel, Mark, Jacob D. Gardner, and Andrew Meade. 2025. “Quantitative-Genetic Analysis of Directional Adaptation Suggests Low Maximum Sustainable Rates of Change in Agreement with Data from Field Populations.” *Scientific Reports* 15. <https://doi.org/10.1038/s41598-025-24445-2>.
 
 ```@raw html
 </div>

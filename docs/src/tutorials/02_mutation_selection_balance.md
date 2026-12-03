@@ -356,67 +356,57 @@ The one-locus form misses the trend entirely. The [replication
 vignette](09_replicating_pagel_2025.md)
 makes the same comparison for the paper’s own parameter sets.
 
+## References
+
 ```@raw html
-<div id="refs" class="references csl-bib-body hanging-indent">
+<div id="refs" class="references csl-bib-body hanging-indent" style="margin-top: 0.75em;">
 ```
 
 ```@raw html
-<div id="ref-Burger1989" class="csl-entry">
+<div id="ref-Burger1989" class="csl-entry" style="padding-left: 2em; text-indent: -2em; margin-bottom: 0.75em; overflow-wrap: break-word;">
 ```
 
-Bürger, Reinhard, Günter P. Wagner, and Franz Stettinger. 1989. “How
-Much Heritable Variation Can Be Maintained in Finite Populations by
-Mutation-Selection Balance?” *Evolution* 43 (8): 1748–66.
-<https://doi.org/10.1111/j.1558-5646.1989.tb02624.x>.
-
-```@raw html
-</div>
-```
-
-```@raw html
-<div id="ref-FalconerMackay1996" class="csl-entry">
-```
-
-Falconer, Douglas S., and Trudy F. C. Mackay. 1996. *Introduction to
-Quantitative Genetics*. 4th ed. Longman.
+Bürger, Reinhard, Günter P. Wagner, and Franz Stettinger. 1989. “How Much Heritable Variation Can Be Maintained in Finite Populations by Mutation-Selection Balance?” *Evolution* 43 (8): 1748–66. <https://doi.org/10.1111/j.1558-5646.1989.tb02624.x>.
 
 ```@raw html
 </div>
 ```
 
 ```@raw html
-<div id="ref-HermissonWagner2004" class="csl-entry">
+<div id="ref-FalconerMackay1996" class="csl-entry" style="padding-left: 2em; text-indent: -2em; margin-bottom: 0.75em; overflow-wrap: break-word;">
 ```
 
-Hermisson, Joachim, and Günter P. Wagner. 2004. “The Population Genetic
-Theory of Hidden Variation and Genetic Robustness.” *Genetics* 168 (4):
-2271–84. <https://doi.org/10.1534/genetics.104.029173>.
+Falconer, Douglas S., and Trudy F. C. Mackay. 1996. *Introduction to Quantitative Genetics*. 4th ed. Longman.
 
 ```@raw html
 </div>
 ```
 
 ```@raw html
-<div id="ref-Lande1975" class="csl-entry">
+<div id="ref-HermissonWagner2004" class="csl-entry" style="padding-left: 2em; text-indent: -2em; margin-bottom: 0.75em; overflow-wrap: break-word;">
 ```
 
-Lande, Russell. 1975. “The Maintenance of Genetic Variability by
-Mutation in a Polygenic Character with Linked Loci.” *Genetical
-Research* 26 (3): 221–35. <https://doi.org/10.1017/S0016672300016037>.
+Hermisson, Joachim, and Günter P. Wagner. 2004. “The Population Genetic Theory of Hidden Variation and Genetic Robustness.” *Genetics* 168 (4): 2271–84. <https://doi.org/10.1534/genetics.104.029173>.
 
 ```@raw html
 </div>
 ```
 
 ```@raw html
-<div id="ref-Pagel2025" class="csl-entry">
+<div id="ref-Lande1975" class="csl-entry" style="padding-left: 2em; text-indent: -2em; margin-bottom: 0.75em; overflow-wrap: break-word;">
 ```
 
-Pagel, Mark, Jacob D. Gardner, and Andrew Meade. 2025.
-“Quantitative-Genetic Analysis of Directional Adaptation Suggests Low
-Maximum Sustainable Rates of Change in Agreement with Data from Field
-Populations.” *Scientific Reports* 15.
-<https://doi.org/10.1038/s41598-025-24445-2>.
+Lande, Russell. 1975. “The Maintenance of Genetic Variability by Mutation in a Polygenic Character with Linked Loci.” *Genetical Research* 26 (3): 221–35. <https://doi.org/10.1017/S0016672300016037>.
+
+```@raw html
+</div>
+```
+
+```@raw html
+<div id="ref-Pagel2025" class="csl-entry" style="padding-left: 2em; text-indent: -2em; margin-bottom: 0.75em; overflow-wrap: break-word;">
+```
+
+Pagel, Mark, Jacob D. Gardner, and Andrew Meade. 2025. “Quantitative-Genetic Analysis of Directional Adaptation Suggests Low Maximum Sustainable Rates of Change in Agreement with Data from Field Populations.” *Scientific Reports* 15. <https://doi.org/10.1038/s41598-025-24445-2>.
 
 ```@raw html
 </div>

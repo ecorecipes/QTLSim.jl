@@ -240,17 +240,17 @@ once as syntax: [One life cycle, two
 backends](07_one_life_cycle_two_backends.md)
 derives them, and a SLiM model, from it.
 
+## References
+
 ```@raw html
-<div id="refs" class="references csl-bib-body hanging-indent">
+<div id="refs" class="references csl-bib-body hanging-indent" style="margin-top: 0.75em;">
 ```
 
 ```@raw html
-<div id="ref-Patterson2022" class="csl-entry">
+<div id="ref-Patterson2022" class="csl-entry" style="padding-left: 2em; text-indent: -2em; margin-bottom: 0.75em; overflow-wrap: break-word;">
 ```
 
-Patterson, Evan, Owen Lynch, and James Fairbanks. 2022. “Categorical
-Data Structures for Technical Computing.” *Compositionality* 4: 5.
-<https://doi.org/10.32408/compositionality-4-5>.
+Patterson, Evan, Owen Lynch, and James Fairbanks. 2022. “Categorical Data Structures for Technical Computing.” *Compositionality* 4: 5. <https://doi.org/10.32408/compositionality-4-5>.
 
 ```@raw html
 </div>

@@ -620,103 +620,87 @@ end
   `withparams(g, p; θ = …)`; `slim_script` with one `Params` per deme
   still requires the demes’ trait fields to agree.
 
+## References
+
 ```@raw html
-<div id="refs" class="references csl-bib-body hanging-indent">
+<div id="refs" class="references csl-bib-body hanging-indent" style="margin-top: 0.75em;">
 ```
 
 ```@raw html
-<div id="ref-Jones2003" class="csl-entry">
+<div id="ref-Jones2003" class="csl-entry" style="padding-left: 2em; text-indent: -2em; margin-bottom: 0.75em; overflow-wrap: break-word;">
 ```
 
-Jones, Adam G., Stevan J. Arnold, and Reinhard Bürger. 2003. “Stability
-of the G-Matrix in a Population Experiencing Pleiotropic Mutation,
-Stabilizing Selection, and Genetic Drift.” *Evolution* 57 (8): 1747–60.
-<https://doi.org/10.1111/j.0014-3820.2003.tb00583.x>.
-
-```@raw html
-</div>
-```
-
-```@raw html
-<div id="ref-Jones2004" class="csl-entry">
-```
-
-Jones, Adam G., Stevan J. Arnold, and Reinhard Bürger. 2004. “Evolution
-and Stability of the G-Matrix on a Landscape with a Moving Optimum.”
-*Evolution* 58 (8): 1639–54.
-<https://doi.org/10.1111/j.0014-3820.2004.tb00450.x>.
+Jones, Adam G., Stevan J. Arnold, and Reinhard Bürger. 2003. “Stability of the G-Matrix in a Population Experiencing Pleiotropic Mutation, Stabilizing Selection, and Genetic Drift.” *Evolution* 57 (8): 1747–60. <https://doi.org/10.1111/j.0014-3820.2003.tb00583.x>.
 
 ```@raw html
 </div>
 ```
 
 ```@raw html
-<div id="ref-Jones2007" class="csl-entry">
+<div id="ref-Jones2004" class="csl-entry" style="padding-left: 2em; text-indent: -2em; margin-bottom: 0.75em; overflow-wrap: break-word;">
 ```
 
-Jones, Adam G., Stevan J. Arnold, and Reinhard Bürger. 2007. “The
-Mutation Matrix and the Evolution of Evolvability.” *Evolution* 61 (4):
-727–45. <https://doi.org/10.1111/j.1558-5646.2007.00071.x>.
+Jones, Adam G., Stevan J. Arnold, and Reinhard Bürger. 2004. “Evolution and Stability of the G-Matrix on a Landscape with a Moving Optimum.” *Evolution* 58 (8): 1639–54. <https://doi.org/10.1111/j.0014-3820.2004.tb00450.x>.
 
 ```@raw html
 </div>
 ```
 
 ```@raw html
-<div id="ref-Lande1975" class="csl-entry">
+<div id="ref-Jones2007" class="csl-entry" style="padding-left: 2em; text-indent: -2em; margin-bottom: 0.75em; overflow-wrap: break-word;">
 ```
 
-Lande, Russell. 1975. “The Maintenance of Genetic Variability by
-Mutation in a Polygenic Character with Linked Loci.” *Genetical
-Research* 26 (3): 221–35. <https://doi.org/10.1017/S0016672300016037>.
+Jones, Adam G., Stevan J. Arnold, and Reinhard Bürger. 2007. “The Mutation Matrix and the Evolution of Evolvability.” *Evolution* 61 (4): 727–45. <https://doi.org/10.1111/j.1558-5646.2007.00071.x>.
 
 ```@raw html
 </div>
 ```
 
 ```@raw html
-<div id="ref-Lande1979" class="csl-entry">
+<div id="ref-Lande1975" class="csl-entry" style="padding-left: 2em; text-indent: -2em; margin-bottom: 0.75em; overflow-wrap: break-word;">
 ```
 
-Lande, Russell. 1979. “Quantitative Genetic Analysis of Multivariate
-Evolution, Applied to Brain:body Size Allometry.” *Evolution* 33 (1):
-402–16. <https://doi.org/10.1111/j.1558-5646.1979.tb04694.x>.
+Lande, Russell. 1975. “The Maintenance of Genetic Variability by Mutation in a Polygenic Character with Linked Loci.” *Genetical Research* 26 (3): 221–35. <https://doi.org/10.1017/S0016672300016037>.
 
 ```@raw html
 </div>
 ```
 
 ```@raw html
-<div id="ref-Lande1980" class="csl-entry">
+<div id="ref-Lande1979" class="csl-entry" style="padding-left: 2em; text-indent: -2em; margin-bottom: 0.75em; overflow-wrap: break-word;">
 ```
 
-Lande, Russell. 1980. “The Genetic Covariance Between Characters
-Maintained by Pleiotropic Mutations.” *Genetics* 94 (1): 203–15.
-<https://doi.org/10.1093/genetics/94.1.203>.
+Lande, Russell. 1979. “Quantitative Genetic Analysis of Multivariate Evolution, Applied to Brain:body Size Allometry.” *Evolution* 33 (1): 402–16. <https://doi.org/10.1111/j.1558-5646.1979.tb04694.x>.
 
 ```@raw html
 </div>
 ```
 
 ```@raw html
-<div id="ref-LandeArnold1983" class="csl-entry">
+<div id="ref-Lande1980" class="csl-entry" style="padding-left: 2em; text-indent: -2em; margin-bottom: 0.75em; overflow-wrap: break-word;">
 ```
 
-Lande, Russell, and Stevan J. Arnold. 1983. “The Measurement of
-Selection on Correlated Characters.” *Evolution* 37 (6): 1210–26.
-<https://doi.org/10.1111/j.1558-5646.1983.tb00236.x>.
+Lande, Russell. 1980. “The Genetic Covariance Between Characters Maintained by Pleiotropic Mutations.” *Genetics* 94 (1): 203–15. <https://doi.org/10.1093/genetics/94.1.203>.
 
 ```@raw html
 </div>
 ```
 
 ```@raw html
-<div id="ref-Schluter1996" class="csl-entry">
+<div id="ref-LandeArnold1983" class="csl-entry" style="padding-left: 2em; text-indent: -2em; margin-bottom: 0.75em; overflow-wrap: break-word;">
 ```
 
-Schluter, Dolph. 1996. “Adaptive Radiation Along Genetic Lines of Least
-Resistance.” *Evolution* 50 (5): 1766–74.
-<https://doi.org/10.1111/j.1558-5646.1996.tb03563.x>.
+Lande, Russell, and Stevan J. Arnold. 1983. “The Measurement of Selection on Correlated Characters.” *Evolution* 37 (6): 1210–26. <https://doi.org/10.1111/j.1558-5646.1983.tb00236.x>.
+
+```@raw html
+</div>
+```
+
+```@raw html
+<div id="ref-Schluter1996" class="csl-entry" style="padding-left: 2em; text-indent: -2em; margin-bottom: 0.75em; overflow-wrap: break-word;">
+```
+
+Schluter, Dolph. 1996. “Adaptive Radiation Along Genetic Lines of Least Resistance.” *Evolution* 50 (5): 1766–74. <https://doi.org/10.1111/j.1558-5646.1996.tb03563.x>.
 
 ```@raw html
 </div>

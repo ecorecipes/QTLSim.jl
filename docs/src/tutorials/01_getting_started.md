@@ -272,19 +272,17 @@ reproduces the paper’s results.
   share loci, the G matrix, correlated responses and local adaptation in
   two dimensions.
 
+## References
+
 ```@raw html
-<div id="refs" class="references csl-bib-body hanging-indent">
+<div id="refs" class="references csl-bib-body hanging-indent" style="margin-top: 0.75em;">
 ```
 
 ```@raw html
-<div id="ref-Pagel2025" class="csl-entry">
+<div id="ref-Pagel2025" class="csl-entry" style="padding-left: 2em; text-indent: -2em; margin-bottom: 0.75em; overflow-wrap: break-word;">
 ```
 
-Pagel, Mark, Jacob D. Gardner, and Andrew Meade. 2025.
-“Quantitative-Genetic Analysis of Directional Adaptation Suggests Low
-Maximum Sustainable Rates of Change in Agreement with Data from Field
-Populations.” *Scientific Reports* 15.
-<https://doi.org/10.1038/s41598-025-24445-2>.
+Pagel, Mark, Jacob D. Gardner, and Andrew Meade. 2025. “Quantitative-Genetic Analysis of Directional Adaptation Suggests Low Maximum Sustainable Rates of Change in Agreement with Data from Field Populations.” *Scientific Reports* 15. <https://doi.org/10.1038/s41598-025-24445-2>.
 
 ```@raw html
 </div>

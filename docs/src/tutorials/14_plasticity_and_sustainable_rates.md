@@ -757,95 +757,77 @@ unreliable cue the best slope is smaller still.
   (a migrant expresses the norm in the deme it develops in;
   `withparams(g; Plasticity = …)` gives demes their own slopes).
 
+## References
+
 ```@raw html
-<div id="refs" class="references csl-bib-body hanging-indent">
+<div id="refs" class="references csl-bib-body hanging-indent" style="margin-top: 0.75em;">
 ```
 
 ```@raw html
-<div id="ref-BurgerLynch1995" class="csl-entry">
+<div id="ref-BurgerLynch1995" class="csl-entry" style="padding-left: 2em; text-indent: -2em; margin-bottom: 0.75em; overflow-wrap: break-word;">
 ```
 
-Bürger, Reinhard, and Michael Lynch. 1995. “Evolution and Extinction in
-a Changing Environment: A Quantitative-Genetic Analysis.” *Evolution* 49
-(1): 151–63. <https://doi.org/10.1111/j.1558-5646.1995.tb05967.x>.
-
-```@raw html
-</div>
-```
-
-```@raw html
-<div id="ref-Chevin2010" class="csl-entry">
-```
-
-Chevin, Luis-Miguel, Russell Lande, and Georgina M. Mace. 2010.
-“Adaptation, Plasticity, and Extinction in a Changing Environment:
-Towards a Predictive Theory.” *PLoS Biology* 8 (4): e1000357.
-<https://doi.org/10.1371/journal.pbio.1000357>.
+Bürger, Reinhard, and Michael Lynch. 1995. “Evolution and Extinction in a Changing Environment: A Quantitative-Genetic Analysis.” *Evolution* 49 (1): 151–63. <https://doi.org/10.1111/j.1558-5646.1995.tb05967.x>.
 
 ```@raw html
 </div>
 ```
 
 ```@raw html
-<div id="ref-Lande2009" class="csl-entry">
+<div id="ref-Chevin2010" class="csl-entry" style="padding-left: 2em; text-indent: -2em; margin-bottom: 0.75em; overflow-wrap: break-word;">
 ```
 
-Lande, Russell. 2009. “Adaptation to an Extraordinary Environment by
-Evolution of Phenotypic Plasticity and Genetic Assimilation.” *Journal
-of Evolutionary Biology* 22 (7): 1435–46.
-<https://doi.org/10.1111/j.1420-9101.2009.01754.x>.
+Chevin, Luis-Miguel, Russell Lande, and Georgina M. Mace. 2010. “Adaptation, Plasticity, and Extinction in a Changing Environment: Towards a Predictive Theory.” *PLoS Biology* 8 (4): e1000357. <https://doi.org/10.1371/journal.pbio.1000357>.
 
 ```@raw html
 </div>
 ```
 
 ```@raw html
-<div id="ref-Pagel2025" class="csl-entry">
+<div id="ref-Lande2009" class="csl-entry" style="padding-left: 2em; text-indent: -2em; margin-bottom: 0.75em; overflow-wrap: break-word;">
 ```
 
-Pagel, Mark, Jacob D. Gardner, and Andrew Meade. 2025.
-“Quantitative-Genetic Analysis of Directional Adaptation Suggests Low
-Maximum Sustainable Rates of Change in Agreement with Data from Field
-Populations.” *Scientific Reports* 15.
-<https://doi.org/10.1038/s41598-025-24445-2>.
+Lande, Russell. 2009. “Adaptation to an Extraordinary Environment by Evolution of Phenotypic Plasticity and Genetic Assimilation.” *Journal of Evolutionary Biology* 22 (7): 1435–46. <https://doi.org/10.1111/j.1420-9101.2009.01754.x>.
 
 ```@raw html
 </div>
 ```
 
 ```@raw html
-<div id="ref-Polechova2026" class="csl-entry">
+<div id="ref-Pagel2025" class="csl-entry" style="padding-left: 2em; text-indent: -2em; margin-bottom: 0.75em; overflow-wrap: break-word;">
 ```
 
-Polechová, Jitka. 2026. “Evolution of Species’ Range and Niche in
-Changing Environments.” *Proceedings of the National Academy of Sciences
-of the USA* 123 (19): e2604510123.
-<https://doi.org/10.1073/pnas.2604510123>.
+Pagel, Mark, Jacob D. Gardner, and Andrew Meade. 2025. “Quantitative-Genetic Analysis of Directional Adaptation Suggests Low Maximum Sustainable Rates of Change in Agreement with Data from Field Populations.” *Scientific Reports* 15. <https://doi.org/10.1038/s41598-025-24445-2>.
 
 ```@raw html
 </div>
 ```
 
 ```@raw html
-<div id="ref-PolechovaBarton2015" class="csl-entry">
+<div id="ref-Polechova2026" class="csl-entry" style="padding-left: 2em; text-indent: -2em; margin-bottom: 0.75em; overflow-wrap: break-word;">
 ```
 
-Polechová, Jitka, and Nicholas H. Barton. 2015. “Limits to Adaptation
-Along Environmental Gradients.” *Proceedings of the National Academy of
-Sciences of the USA* 112 (20): 6401–6.
-<https://doi.org/10.1073/pnas.1421515112>.
+Polechová, Jitka. 2026. “Evolution of Species’ Range and Niche in Changing Environments.” *Proceedings of the National Academy of Sciences of the USA* 123 (19): e2604510123. <https://doi.org/10.1073/pnas.2604510123>.
 
 ```@raw html
 </div>
 ```
 
 ```@raw html
-<div id="ref-XuShen2026" class="csl-entry">
+<div id="ref-PolechovaBarton2015" class="csl-entry" style="padding-left: 2em; text-indent: -2em; margin-bottom: 0.75em; overflow-wrap: break-word;">
 ```
 
-Xu, Kuangyi, and Hao Shen. 2026. *Eco-Evolutionary Feedbacks Generate
-Bistability in Population Persistence Under Gradual Environmental
-Change*. bioRxiv preprint.
+Polechová, Jitka, and Nicholas H. Barton. 2015. “Limits to Adaptation Along Environmental Gradients.” *Proceedings of the National Academy of Sciences of the USA* 112 (20): 6401–6. <https://doi.org/10.1073/pnas.1421515112>.
+
+```@raw html
+</div>
+```
+
+```@raw html
+<div id="ref-XuShen2026" class="csl-entry" style="padding-left: 2em; text-indent: -2em; margin-bottom: 0.75em; overflow-wrap: break-word;">
+```
+
+Xu, Kuangyi, and Hao Shen. 2026. *Eco-Evolutionary Feedbacks Generate Bistability in Population Persistence Under Gradual Environmental Change*. bioRxiv preprint.
 
 ```@raw html
 </div>
