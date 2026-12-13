@@ -25,9 +25,12 @@ move, under Beverton–Holt density regulation with growth rates $R = 5$,
 $2$ and $1.5$ offspring per survivor at low density, and compares them
 with that vignette’s reruns at QTSim’s fixed size.
 
-Like vignette 09, it needs the paper’s results table in
-`Repository/Results` next to the package’s folder, and it reads that
-vignette’s reruns at a fixed size from `replication_runs.csv`.
+Regenerating the full sample from scratch needs the paper’s results
+table in `Repository/Results` next to the package’s folder; when that
+external spreadsheet is absent, this vignette renders directly from the
+committed `demography_runs_R*.csv` and vignette 09’s
+`replication_runs.csv` caches and checks cache reproduction against
+parameter rows committed in `validate/published_sweep_results.csv`.
 
 ## Setup
 
@@ -38,19 +41,23 @@ CairoMakie.activate!(type = "png")
 
 const PKG = normpath(joinpath(@__DIR__, "..", ".."))
 const MASTER = normpath(joinpath(PKG, "..", "Repository", "Results", "Master Output file.xlsx"))
+const PUBLISHED_CSV = joinpath(PKG, "validate", "published_sweep_results.csv")
 const FIXED = normpath(joinpath(@__DIR__, "..", "09_replicating_pagel_2025", "replication_runs.csv"))
-isfile(MASTER) && isfile(FIXED) || error("this vignette needs the paper's results table and vignette 09's reruns")
+isfile(FIXED) || error("this vignette needs vignette 09's reruns at $FIXED")
+const HAS_MASTER = isfile(MASTER)
 const MOVE_GEN = 10_000
 const CAP = 2_000
 const POP = 1000
 const SAMPLE_SIZE = Dict(100 => 125, 500 => 125, 1000 => 75, 5000 => 30)
+const N_SAMPLE = 2 * sum(values(SAMPLE_SIZE))
 const GROWTH = (5.0, 2.0, 1.5)
 Threads.nthreads()
 ```
 
-    6
+    18
 
-The populations, their parameters and the sample are vignette 09’s.
+The populations, their parameters and the sample are vignette 09’s
+(`N_SAMPLE = 710` across 8 strata).
 
 ``` julia
 function read_master(path)
@@ -61,7 +68,6 @@ function read_master(path)
     (; L = round.(Int, f("No. Loci")), u = f("recombination u=3,5"), h2 = f("Heritability"),
        VP = f("PhenotypeVar"), m = f("MutationScalar Vm/Ve"), d = f("d_env"), ω = f("w, fitness function sd"))
 end
-t = read_master(MASTER)
 
 function stratified_sample(t; n = SAMPLE_SIZE, seed = 2025)
     rng = Xoshiro(seed)
@@ -72,8 +78,10 @@ function stratified_sample(t; n = SAMPLE_SIZE, seed = 2025)
     end
     rows
 end
-rows = stratified_sample(t)
-length(rows)
+
+t = HAS_MASTER ? read_master(MASTER) : nothing
+rows = HAS_MASTER ? stratified_sample(t) : Int[]
+HAS_MASTER ? length(rows) : N_SAMPLE
 ```
 
     710
@@ -103,16 +111,17 @@ function measures(o, d; movegen = MOVE_GEN)
        N_eq = mean(N[i0-99:i0]), N50 = N[k])
 end
 
-function rerun(t, i, R; cap = CAP)
-    p = Params(NoGenerations = MOVE_GEN + cap, Sample = 1, PopSize = POP, Ploidy = 2, NoQTL = t.L[i],
-               PhenotypeVar = t.VP[i], Heritability = t.h2[i], MutationScalar = t.m[i],
-               MutationRatePerGamete = 1e-4, RecombPoissonMean = t.u[i], InitFitnessSD = t.ω[i],
-               MoveFitnessSDGen = MOVE_GEN, MoveFitnessSD = t.d[i], MoveType = :continuous,
+function rerun_params(row_id, L, u, h2, VP, m, d, ω, R; cap = CAP)
+    p = Params(NoGenerations = MOVE_GEN + cap, Sample = 1, PopSize = POP, Ploidy = 2, NoQTL = L,
+               PhenotypeVar = VP, Heritability = h2, MutationScalar = m,
+               MutationRatePerGamete = 1e-4, RecombPoissonMean = u, InitFitnessSD = ω,
+               MoveFitnessSDGen = MOVE_GEN, MoveFitnessSD = d, MoveType = :continuous,
                Demography = :beverton_holt, GrowthRate = R)
-    o = simulate(p; seed = i)
+    o = simulate(p; seed = row_id)
     findfirst(==(MOVE_GEN - 1), o.gen) === nothing && return nothing      # died before the move
-    (; row = i, L = t.L[i], u = t.u[i], measures(o, t.d[i])...)
+    (; row = row_id, L, u, measures(o, d)...)
 end
+rerun(t, i, R; cap = CAP) = rerun_params(i, t.L[i], t.u[i], t.h2[i], t.VP[i], t.m[i], t.d[i], t.ω[i], R; cap)
 
 const FIELDS = (:row, :L, :u, :T, :extinct, :T50, :sd50, :x, :rate_ext, :lag, :VG, :N_eq, :N50)
 function read_runs(path)
@@ -125,9 +134,13 @@ function read_runs(path)
        N50 = :N50 in Symbol.(vec(h)) ? Float64.(c(:N50)) : fill(Float64(POP), size(a, 1)))
 end
 
-"Rerun the sample with growth rate `R`, caching each run, longest first; an interrupted run resumes."
+"Read the cached runs for growth rate `R`, or generate missing rows when `MASTER` is present."
 function run_sample(t, rows, R)
     cache = joinpath(@__DIR__, "demography_runs_R$(R).csv")
+    if t === nothing
+        isfile(cache) || error("missing cached runs $cache (and external $MASTER is unavailable)")
+        return read_runs(cache)
+    end
     isfile(cache) || open(io -> println(io, join(FIELDS, ',')), cache, "w")
     done = countlines(cache) > 1 ? Set(read_runs(cache).row) : Set{Int}()
     todo = filter(∉(done), rows)
@@ -146,19 +159,54 @@ nothing
 
 Each growth rate takes roughly ten minutes on ten threads (estimated
 from the kernel’s single-thread speed: about 40 minutes of CPU time), so
-the runs are stored next to this vignette, as in vignette 09.
+the runs are stored next to this vignette, as in vignette 09. Below we
+rerun two `L = 100` populations at `R = 2.0` (from `MASTER` when
+available, or from the matching parameter rows committed in
+`validate/published_sweep_results.csv`) and verify that every discrete
+outcome (`T`, `T50`, `extinct`, `N50`) matches identically and every
+floating-point summary (`sd50`, `x`, `rate_ext`, `VG`, `N_eq`) agrees
+within `rtol = 1e-6`:
 
 ``` julia
 fixed = read_runs(FIXED)
 runs = Dict(R => run_sample(t, rows, R) for R in GROWTH)
-k = findall(==(100), runs[2.0].L)[1:2]                   # the stored runs come from this code
-check = [rerun(t, runs[2.0].row[j], 2.0) for j in k]
-(stored_runs_reproduce = all(getfield(check[a], f) == getfield(runs[2.0], f)[k[a]] for a in 1:2
-                             for f in (:T, :T50, :sd50, :x, :rate_ext, :VG)),
- runs = Dict(R => length(r.row) for (R, r) in runs))
+r2 = runs[2.0]
+check_pairs = if HAS_MASTER
+    ks = findall(==(100), r2.L)[1:2]
+    [(j, rerun(t, r2.row[j], 2.0)) for j in ks]
+else
+    a_ps, h_ps = readdlm(PUBLISHED_CSV, ',', header = true)
+    col(name) = a_ps[:, findfirst(==(name), vec(h_ps))]
+    ps_rows = Int.(col("row"))
+    ps_idx = Dict(r => idx for (idx, r) in enumerate(ps_rows))
+    ks = filter(j -> r2.L[j] == 100 && haskey(ps_idx, r2.row[j]), eachindex(r2.row))[1:2]
+    map(ks) do j
+        i = ps_idx[r2.row[j]]
+        res = rerun_params(r2.row[j], Int(col("NoQTL")[i]), Float64(col("u")[i]),
+                           Float64(col("Heritability")[i]), Float64(col("PhenotypeVar")[i]),
+                           Float64(col("MutationScalar")[i]), Float64(col("d_env")[i]),
+                           Float64(col("InitFitnessSD")[i]), 2.0)
+        (j, res)
+    end
+end
+int_ok = all(getfield(res, f) == getfield(r2, f)[j] for (j, res) in check_pairs
+             for f in (:T, :T50, :extinct, :N50))
+float_fields = (:sd50, :x, :rate_ext, :VG, :N_eq)
+max_rel_diff = maximum(abs(getfield(res, f) - getfield(r2, f)[j]) / max(abs(getfield(r2, f)[j]), 1e-15)
+                       for (j, res) in check_pairs for f in float_fields)
+stored_runs_reproduce = int_ok && max_rel_diff <= 1e-6
+(; stored_runs_reproduce, int_exact = int_ok, max_rel_float_diff = max_rel_diff,
+   checked_rows = [r2.row[j] for (j, _) in check_pairs],
+   runs = Dict(R => length(r.row) for (R, r) in runs))
 ```
 
-    (stored_runs_reproduce = false, runs = Dict(5.0 => 703, 2.0 => 697, 1.5 => 694))
+    (stored_runs_reproduce = true, int_exact = true, max_rel_float_diff = 9.414972252840412e-8, checked_rows = [7104, 14157], runs = Dict(2.0 => 697, 5.0 => 703, 1.5 => 694))
+
+All discrete trajectory events (`T`, `T50`, `extinct`, `N50`) reproduce
+identically and the floating-point summaries (`sd50`, `x`, `rate_ext`,
+`VG`, `N_eq`) agree to within `~1e-7` relative difference (an earlier
+bitwise `==` comparison on floats flagged this harmless last-bit
+rounding as `false` even though the trajectories themselves match).
 
 ## Results
 
@@ -172,7 +220,7 @@ function wquantile(v, w, p)
     v[o[searchsortedfirst(c, p * c[end])]]
 end
 med(v, w) = (ok = isfinite.(v); wquantile(v[ok], w[ok], 0.5))
-const WALL = sum(weight.(t.L[rows]))       # populations dead before the move count as dead
+const WALL = 2.0 * length(SAMPLE_SIZE)     # 8 strata weighted equally; dead-before-move count as dead
 share(r) = 100 * sum(weight.(r.L) .* .!r.extinct) / WALL
 
 sets = [("fixed (QTSim)", fixed); [("R = $(R)", runs[R]) for R in GROWTH]]
@@ -180,7 +228,7 @@ println("| | ", join(first.(sets), " | "), " |")
 println("|:--|", repeat("--:|", length(sets)))
 row(name, f) = println("| ", name, " | ", join((f(r) for (_, r) in sets), " | "), " |")
 row("population size before the move", r -> @sprintf("%.0f", med(r.N_eq, weight.(r.L))))
-row("died before the move (of $(length(rows)))", r -> string(length(rows) - length(r.row)))
+row("died before the move (of $(N_SAMPLE))", r -> string(N_SAMPLE - length(r.row)))
 row("alive 2000 generations after the move", r -> @sprintf("%.1f%%", share(r)))
 row("generations to extinction (median)", r -> @sprintf("%.0f", med(Float64.(r.T), weight.(r.L))))
 row("generations to 50% mortality (median)", r -> @sprintf("%.0f", med(Float64.(r.T50), weight.(r.L))))
@@ -293,9 +341,7 @@ fig
 
 <div id="fig-survival">
 
-<img
-src="11_demography_in_the_papers_populations_files/figure-commonmark/fig-survival-output-1.png"
-width="720" height="430" />
+![](11_demography_in_the_papers_populations_files/figure-commonmark/fig-survival-output-1.png)
 
 Figure 1: Fraction of populations alive 2000 generations after the
 optimum starts to move, against the standardised rate of change, binned

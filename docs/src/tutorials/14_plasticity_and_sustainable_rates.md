@@ -205,14 +205,54 @@ runs = map(lines_[2:end]) do l
     f = split(l, ',')
     (set = Symbol(f[1]), dem = Symbol(f[2]), cost = f[3] == "true", b = parse(Float64, f[4]),
      rep = parse(Int, f[5]), rate = parse(Float64, f[6]), keff = parse(Float64, f[7]),
-     alive = f[8] == "false", vg0 = parse(Float64, f[10]), n0 = parse(Int, f[11]))
+     alive = f[8] == "false", text = parse(Int, f[9]), vg0 = parse(Float64, f[10]),
+     n0 = parse(Int, f[11]), lag = parse(Float64, f[12]), vgmove = parse(Float64, f[13]))
 end
 cell(set, dem, cost, b) = filter(r -> r.set == set && r.dem == dem && r.cost == cost && r.b == b, runs)
 SETS, DEMS, SLOPES = (:L100, :L500), (:fixed, :bh), (0.0, 0.25, 0.5, 0.75)
-length(runs)
+
+# Verify that the cached CSV comes from this kernel by rerunning one job's burn-in and
+# first branch (L100, fixed size, no cost, b = 0, rep = 1, seed0 = 20261110).
+stored_ref = first(filter(r -> r.set == :L100 && r.dem == :fixed && !r.cost && r.b == 0.0 && r.rep == 1, runs))
+p_chk = Params(Sample = 10, PopSize = 1000, Ploidy = 2, NoQTL = 100, RecombPoissonMean = 3.0,
+               PhenotypeVar = 0.03, Heritability = 0.4, MutationScalar = 0.005,
+               MutationRatePerGamete = 1.0e-4, InitFitnessSD = 4.0, MoveType = :continuous,
+               Demography = :fixed, NoGenerations = 10_000)
+seed_chk = 20261110 + 100_000 * 1 + 1
+w_chk = World(p_chk); rng_chk = MersenneTwister(seed_chk)
+init_env!(w_chk, rng_chk)
+for it in 0:9999
+    w_chk.gen = it
+    generation!(w_chk, rng_chk)
+end
+develop!(w_chk)
+vg0_chk = var(view(w_chk.genotype, 1:w_chk.N))
+w_br = deepcopy(w_chk)
+w_br.p = Params(w_chk.p; MoveFitnessSDGen = 10_000, MoveFitnessSD = stored_ref.rate,
+                Plasticity = 0.0, NoGenerations = 12_000)
+rng_br = MersenneTwister(seed_chk + 1_000_000)
+rec_br = QTLSim.records()
+text_chk = 2000
+for it in 10_000:11_999
+    w_br.gen = it
+    generation!(w_br, rng_br; rec = rec_br)
+    w_br.extinct && (text_chk = it - 10_000; break)
+end
+late_br = findall(g -> g >= 10_500, rec_br.gen)
+lag_chk = (w_br.extinct || isempty(late_br)) ? NaN : mean(rec_br.theta[late_br] .- rec_br.pheno_mean[late_br])
+vgmove_chk = (w_br.extinct || isempty(late_br)) ? NaN : mean(rec_br.geno_var[late_br])
+stored_runs_reproduce = (!w_br.extinct == stored_ref.alive) && (text_chk == stored_ref.text) &&
+    (w_chk.N == stored_ref.n0) && isapprox(vg0_chk, stored_ref.vg0; rtol = 1e-12) &&
+    isapprox(lag_chk, stored_ref.lag; rtol = 1e-12) && isapprox(vgmove_chk, stored_ref.vgmove; rtol = 1e-12)
+(; stored_runs_reproduce, n_rows = length(runs))
 ```
 
-    12320
+    (stored_runs_reproduce = true, n_rows = 12320)
+
+Rerunning a stored burn-in and moving-optimum branch (`L100`, fixed
+size, `b = 0`, replicate 1) reproduces the cached `vg0`, `n0`, survival,
+`lag`, and `vgmove` values in `validate/plasticity_rates.csv`
+(`stored_runs_reproduce = true`).
 
 The half-survival rate `k50` of a cell is the script’s estimator: a
 maximum-likelihood logistic regression of survival on `ln k` over the
@@ -757,77 +797,95 @@ unreliable cue the best slope is smaller still.
   (a migrant expresses the norm in the deme it develops in;
   `withparams(g; Plasticity = …)` gives demes their own slopes).
 
-## References
-
 ```@raw html
-<div id="refs" class="references csl-bib-body hanging-indent" style="margin-top: 0.75em;">
+<div id="refs" class="references csl-bib-body hanging-indent">
 ```
 
 ```@raw html
-<div id="ref-BurgerLynch1995" class="csl-entry" style="padding-left: 2em; text-indent: -2em; margin-bottom: 0.75em; overflow-wrap: break-word;">
+<div id="ref-BurgerLynch1995" class="csl-entry">
 ```
 
-Bürger, Reinhard, and Michael Lynch. 1995. “Evolution and Extinction in a Changing Environment: A Quantitative-Genetic Analysis.” *Evolution* 49 (1): 151–63. <https://doi.org/10.1111/j.1558-5646.1995.tb05967.x>.
-
-```@raw html
-</div>
-```
-
-```@raw html
-<div id="ref-Chevin2010" class="csl-entry" style="padding-left: 2em; text-indent: -2em; margin-bottom: 0.75em; overflow-wrap: break-word;">
-```
-
-Chevin, Luis-Miguel, Russell Lande, and Georgina M. Mace. 2010. “Adaptation, Plasticity, and Extinction in a Changing Environment: Towards a Predictive Theory.” *PLoS Biology* 8 (4): e1000357. <https://doi.org/10.1371/journal.pbio.1000357>.
+Bürger, Reinhard, and Michael Lynch. 1995. “Evolution and Extinction in
+a Changing Environment: A Quantitative-Genetic Analysis.” *Evolution* 49
+(1): 151–63. <https://doi.org/10.1111/j.1558-5646.1995.tb05967.x>.
 
 ```@raw html
 </div>
 ```
 
 ```@raw html
-<div id="ref-Lande2009" class="csl-entry" style="padding-left: 2em; text-indent: -2em; margin-bottom: 0.75em; overflow-wrap: break-word;">
+<div id="ref-Chevin2010" class="csl-entry">
 ```
 
-Lande, Russell. 2009. “Adaptation to an Extraordinary Environment by Evolution of Phenotypic Plasticity and Genetic Assimilation.” *Journal of Evolutionary Biology* 22 (7): 1435–46. <https://doi.org/10.1111/j.1420-9101.2009.01754.x>.
+Chevin, Luis-Miguel, Russell Lande, and Georgina M. Mace. 2010.
+“Adaptation, Plasticity, and Extinction in a Changing Environment:
+Towards a Predictive Theory.” *PLoS Biology* 8 (4): e1000357.
+<https://doi.org/10.1371/journal.pbio.1000357>.
 
 ```@raw html
 </div>
 ```
 
 ```@raw html
-<div id="ref-Pagel2025" class="csl-entry" style="padding-left: 2em; text-indent: -2em; margin-bottom: 0.75em; overflow-wrap: break-word;">
+<div id="ref-Lande2009" class="csl-entry">
 ```
 
-Pagel, Mark, Jacob D. Gardner, and Andrew Meade. 2025. “Quantitative-Genetic Analysis of Directional Adaptation Suggests Low Maximum Sustainable Rates of Change in Agreement with Data from Field Populations.” *Scientific Reports* 15. <https://doi.org/10.1038/s41598-025-24445-2>.
+Lande, Russell. 2009. “Adaptation to an Extraordinary Environment by
+Evolution of Phenotypic Plasticity and Genetic Assimilation.” *Journal
+of Evolutionary Biology* 22 (7): 1435–46.
+<https://doi.org/10.1111/j.1420-9101.2009.01754.x>.
 
 ```@raw html
 </div>
 ```
 
 ```@raw html
-<div id="ref-Polechova2026" class="csl-entry" style="padding-left: 2em; text-indent: -2em; margin-bottom: 0.75em; overflow-wrap: break-word;">
+<div id="ref-Pagel2025" class="csl-entry">
 ```
 
-Polechová, Jitka. 2026. “Evolution of Species’ Range and Niche in Changing Environments.” *Proceedings of the National Academy of Sciences of the USA* 123 (19): e2604510123. <https://doi.org/10.1073/pnas.2604510123>.
+Pagel, Mark, Jacob D. Gardner, and Andrew Meade. 2025.
+“Quantitative-Genetic Analysis of Directional Adaptation Suggests Low
+Maximum Sustainable Rates of Change in Agreement with Data from Field
+Populations.” *Scientific Reports* 15.
+<https://doi.org/10.1038/s41598-025-24445-2>.
 
 ```@raw html
 </div>
 ```
 
 ```@raw html
-<div id="ref-PolechovaBarton2015" class="csl-entry" style="padding-left: 2em; text-indent: -2em; margin-bottom: 0.75em; overflow-wrap: break-word;">
+<div id="ref-Polechova2026" class="csl-entry">
 ```
 
-Polechová, Jitka, and Nicholas H. Barton. 2015. “Limits to Adaptation Along Environmental Gradients.” *Proceedings of the National Academy of Sciences of the USA* 112 (20): 6401–6. <https://doi.org/10.1073/pnas.1421515112>.
+Polechová, Jitka. 2026. “Evolution of Species’ Range and Niche in
+Changing Environments.” *Proceedings of the National Academy of Sciences
+of the USA* 123 (19): e2604510123.
+<https://doi.org/10.1073/pnas.2604510123>.
 
 ```@raw html
 </div>
 ```
 
 ```@raw html
-<div id="ref-XuShen2026" class="csl-entry" style="padding-left: 2em; text-indent: -2em; margin-bottom: 0.75em; overflow-wrap: break-word;">
+<div id="ref-PolechovaBarton2015" class="csl-entry">
 ```
 
-Xu, Kuangyi, and Hao Shen. 2026. *Eco-Evolutionary Feedbacks Generate Bistability in Population Persistence Under Gradual Environmental Change*. bioRxiv preprint.
+Polechová, Jitka, and Nicholas H. Barton. 2015. “Limits to Adaptation
+Along Environmental Gradients.” *Proceedings of the National Academy of
+Sciences of the USA* 112 (20): 6401–6.
+<https://doi.org/10.1073/pnas.1421515112>.
+
+```@raw html
+</div>
+```
+
+```@raw html
+<div id="ref-XuShen2026" class="csl-entry">
+```
+
+Xu, Kuangyi, and Hao Shen. 2026. *Eco-Evolutionary Feedbacks Generate
+Bistability in Population Persistence Under Gradual Environmental
+Change*. bioRxiv preprint.
 
 ```@raw html
 </div>

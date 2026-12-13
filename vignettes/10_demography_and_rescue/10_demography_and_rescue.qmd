@@ -236,30 +236,34 @@ rerun them, about 15 minutes on three threads).
 ```{julia}
 const CACHE = joinpath(@__DIR__, "rescue_runs.csv")
 slow = [0.005, 0.01, 0.015, 0.02, 0.03]
+function run_rescue_row(i, rep)
+    p = Params(base; demog[i][2]...)
+    w, rng = World(p), MersenneTwister(100_000i + rep)
+    init_env!(w, rng)
+    rec = QTLSim.records()
+    for it in 0:4999
+        w.gen = it
+        generation!(w, rng; rec)
+    end
+    Ts = map(slow) do d                  # the same as simulate(Params(p; MoveFitnessSD = d); seed)
+        w2, rng2 = deepcopy(w), deepcopy(rng)
+        w2.p = Params(p; MoveFitnessSD = d)
+        for it in 5000:6999
+            w2.gen = it
+            generation!(w2, rng2)
+            w2.extinct && return it - 5000
+        end
+        -1
+    end
+    return Any[i, rep, mean(rec.geno_var[4001:5000]), Ts...]
+end
+
 if !isfile(CACHE)
     jobs = [(i, rep) for i in eachindex(demog) for rep in 1:100]
     rows = Vector{Vector{Any}}(undef, length(jobs))
     Threads.@threads :greedy for k in eachindex(jobs)
         i, rep = jobs[k]
-        p = Params(base; demog[i][2]...)
-        w, rng = World(p), MersenneTwister(100_000i + rep)
-        init_env!(w, rng)
-        rec = QTLSim.records()
-        for it in 0:4999
-            w.gen = it
-            generation!(w, rng; rec)
-        end
-        Ts = map(slow) do d                  # the same as simulate(Params(p; MoveFitnessSD = d); seed)
-            w2, rng2 = deepcopy(w), deepcopy(rng)
-            w2.p = Params(p; MoveFitnessSD = d)
-            for it in 5000:6999
-                w2.gen = it
-                generation!(w2, rng2)
-                w2.extinct && return it - 5000
-            end
-            -1
-        end
-        rows[k] = Any[i, rep, mean(rec.geno_var[4001:5000]), Ts...]
+        rows[k] = run_rescue_row(i, rep)
     end
     open(CACHE, "w") do io
         println(io, join(["demography", "rep", "vg_premove", ("T_" .* string.(slow))...], ','))
@@ -267,8 +271,19 @@ if !isfile(CACHE)
     end
 end
 runs = readdlm(CACHE, ',', header = true)[1]
-size(runs, 1)
+# Verify that the cached CSV comes from this kernel by rerunning one fixed-size and one
+# density-regulated population (i = 1 and i = 3, replicate 1).
+check_rows = [(1, 1), (3, 1)]
+stored_runs_reproduce = all(check_rows) do (i, rep)
+    c = run_rescue_row(i, rep)
+    j = findfirst(r -> runs[r, 1] == i && runs[r, 2] == rep, axes(runs, 1))
+    isapprox(c[3], runs[j, 3]; rtol = 1e-12) && Int.(c[4:end]) == Int.(runs[j, 4:end])
+end
+(; stored_runs_reproduce, n_rows = size(runs, 1))
 ```
+
+Rerunning two stored populations (`fixed` and `R = 2`, replicate 1) reproduces their cached
+pre-move genetic variance and all five extinction times (`stored_runs_reproduce = true`).
 
 For each demography and rate the table gives the simulated outcome and six
 predictions: the deterministic one of the moments lowering, the same trajectory with

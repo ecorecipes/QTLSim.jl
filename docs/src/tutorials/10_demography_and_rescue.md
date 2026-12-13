@@ -300,30 +300,34 @@ which gives the same runs. The runs are stored in `rescue_runs.csv`
 ``` julia
 const CACHE = joinpath(@__DIR__, "rescue_runs.csv")
 slow = [0.005, 0.01, 0.015, 0.02, 0.03]
+function run_rescue_row(i, rep)
+    p = Params(base; demog[i][2]...)
+    w, rng = World(p), MersenneTwister(100_000i + rep)
+    init_env!(w, rng)
+    rec = QTLSim.records()
+    for it in 0:4999
+        w.gen = it
+        generation!(w, rng; rec)
+    end
+    Ts = map(slow) do d                  # the same as simulate(Params(p; MoveFitnessSD = d); seed)
+        w2, rng2 = deepcopy(w), deepcopy(rng)
+        w2.p = Params(p; MoveFitnessSD = d)
+        for it in 5000:6999
+            w2.gen = it
+            generation!(w2, rng2)
+            w2.extinct && return it - 5000
+        end
+        -1
+    end
+    return Any[i, rep, mean(rec.geno_var[4001:5000]), Ts...]
+end
+
 if !isfile(CACHE)
     jobs = [(i, rep) for i in eachindex(demog) for rep in 1:100]
     rows = Vector{Vector{Any}}(undef, length(jobs))
     Threads.@threads :greedy for k in eachindex(jobs)
         i, rep = jobs[k]
-        p = Params(base; demog[i][2]...)
-        w, rng = World(p), MersenneTwister(100_000i + rep)
-        init_env!(w, rng)
-        rec = QTLSim.records()
-        for it in 0:4999
-            w.gen = it
-            generation!(w, rng; rec)
-        end
-        Ts = map(slow) do d                  # the same as simulate(Params(p; MoveFitnessSD = d); seed)
-            w2, rng2 = deepcopy(w), deepcopy(rng)
-            w2.p = Params(p; MoveFitnessSD = d)
-            for it in 5000:6999
-                w2.gen = it
-                generation!(w2, rng2)
-                w2.extinct && return it - 5000
-            end
-            -1
-        end
-        rows[k] = Any[i, rep, mean(rec.geno_var[4001:5000]), Ts...]
+        rows[k] = run_rescue_row(i, rep)
     end
     open(CACHE, "w") do io
         println(io, join(["demography", "rep", "vg_premove", ("T_" .* string.(slow))...], ','))
@@ -331,10 +335,22 @@ if !isfile(CACHE)
     end
 end
 runs = readdlm(CACHE, ',', header = true)[1]
-size(runs, 1)
+# Verify that the cached CSV comes from this kernel by rerunning one fixed-size and one
+# density-regulated population (i = 1 and i = 3, replicate 1).
+check_rows = [(1, 1), (3, 1)]
+stored_runs_reproduce = all(check_rows) do (i, rep)
+    c = run_rescue_row(i, rep)
+    j = findfirst(r -> runs[r, 1] == i && runs[r, 2] == rep, axes(runs, 1))
+    isapprox(c[3], runs[j, 3]; rtol = 1e-12) && Int.(c[4:end]) == Int.(runs[j, 4:end])
+end
+(; stored_runs_reproduce, n_rows = size(runs, 1))
 ```
 
-    400
+    (stored_runs_reproduce = true, n_rows = 400)
+
+Rerunning two stored populations (`fixed` and `R = 2`, replicate 1)
+reproduces their cached pre-move genetic variance and all five
+extinction times (`stored_runs_reproduce = true`).
 
 For each demography and rate the table gives the simulated outcome and
 six predictions: the deterministic one of the moments lowering, the same
@@ -636,47 +652,55 @@ $R = 1.5$, all of 40 populations died in each backend, on average 1341
 and 1326 generations after the move, and at 0.02 with $R = 2$, after 583
 and 562.
 
-## References
-
 ```@raw html
-<div id="refs" class="references csl-bib-body hanging-indent" style="margin-top: 0.75em;">
+<div id="refs" class="references csl-bib-body hanging-indent">
 ```
 
 ```@raw html
-<div id="ref-BurgerLynch1995" class="csl-entry" style="padding-left: 2em; text-indent: -2em; margin-bottom: 0.75em; overflow-wrap: break-word;">
+<div id="ref-BurgerLynch1995" class="csl-entry">
 ```
 
-Bürger, Reinhard, and Michael Lynch. 1995. “Evolution and Extinction in a Changing Environment: A Quantitative-Genetic Analysis.” *Evolution* 49 (1): 151–63. <https://doi.org/10.1111/j.1558-5646.1995.tb05967.x>.
-
-```@raw html
-</div>
-```
-
-```@raw html
-<div id="ref-GomulkiewiczHolt1995" class="csl-entry" style="padding-left: 2em; text-indent: -2em; margin-bottom: 0.75em; overflow-wrap: break-word;">
-```
-
-Gomulkiewicz, Richard, and Robert D. Holt. 1995. “When Does Evolution by Natural Selection Prevent Extinction?” *Evolution* 49 (1): 201–7. <https://doi.org/10.1111/j.1558-5646.1995.tb05971.x>.
+Bürger, Reinhard, and Michael Lynch. 1995. “Evolution and Extinction in
+a Changing Environment: A Quantitative-Genetic Analysis.” *Evolution* 49
+(1): 151–63. <https://doi.org/10.1111/j.1558-5646.1995.tb05967.x>.
 
 ```@raw html
 </div>
 ```
 
 ```@raw html
-<div id="ref-Lande1976" class="csl-entry" style="padding-left: 2em; text-indent: -2em; margin-bottom: 0.75em; overflow-wrap: break-word;">
+<div id="ref-GomulkiewiczHolt1995" class="csl-entry">
 ```
 
-Lande, Russell. 1976. “Natural Selection and Random Genetic Drift in Phenotypic Evolution.” *Evolution* 30 (2): 314–34. <https://doi.org/10.1111/j.1558-5646.1976.tb00911.x>.
+Gomulkiewicz, Richard, and Robert D. Holt. 1995. “When Does Evolution by
+Natural Selection Prevent Extinction?” *Evolution* 49 (1): 201–7.
+<https://doi.org/10.1111/j.1558-5646.1995.tb05971.x>.
 
 ```@raw html
 </div>
 ```
 
 ```@raw html
-<div id="ref-Pagel2025" class="csl-entry" style="padding-left: 2em; text-indent: -2em; margin-bottom: 0.75em; overflow-wrap: break-word;">
+<div id="ref-Lande1976" class="csl-entry">
 ```
 
-Pagel, Mark, Jacob D. Gardner, and Andrew Meade. 2025. “Quantitative-Genetic Analysis of Directional Adaptation Suggests Low Maximum Sustainable Rates of Change in Agreement with Data from Field Populations.” *Scientific Reports* 15. <https://doi.org/10.1038/s41598-025-24445-2>.
+Lande, Russell. 1976. “Natural Selection and Random Genetic Drift in
+Phenotypic Evolution.” *Evolution* 30 (2): 314–34.
+<https://doi.org/10.1111/j.1558-5646.1976.tb00911.x>.
+
+```@raw html
+</div>
+```
+
+```@raw html
+<div id="ref-Pagel2025" class="csl-entry">
+```
+
+Pagel, Mark, Jacob D. Gardner, and Andrew Meade. 2025.
+“Quantitative-Genetic Analysis of Directional Adaptation Suggests Low
+Maximum Sustainable Rates of Change in Agreement with Data from Field
+Populations.” *Scientific Reports* 15.
+<https://doi.org/10.1038/s41598-025-24445-2>.
 
 ```@raw html
 </div>
