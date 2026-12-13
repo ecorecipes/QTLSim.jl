@@ -27,7 +27,7 @@ job. `common.jl` holds the shared helpers.
   weights and the multilocus Gaussian fixed point; spot checks of `house_of_gauss_vg`,
   `gaussian_vg_loci`, `rare_alleles_rate`, `rare_hc_matrix`, `rare_hc_rates`,
   `local_weights`, `local_gain`, `local_sinv`, `hap_select`.
-- `check_spectrum.jl` (45) — the spectrum model (`loci = :spectrum`, src/spectrum.jl):
+- `check_spectrum.jl` (79 checks) — the spectrum model (`loci = :spectrum`, src/spectrum.jl):
   `E[Δp]` is Wright's formula on `ln W̄ = −λ²/(2S) − ln S/2` exactly, and the exact change
   under viability selection on a diploid locus in a Gaussian background to second order in
   the effect, at any lag (Hayward and Sella eq. 7); Kopp and Hermisson's `s(α)` up to
@@ -58,7 +58,7 @@ job. `common.jl` holds the shared helpers.
   order in `m` (relative error `O(m/N)`); Slatkin's stepping stone; spot checks of
   `qst_island`, `island_variances`, `deme_coalescence`, `neutral_deme_variances`,
   `exchange_origins` and `backward_migration`.
-- `check_demography.jl` (~15) — the Beverton–Holt fixed points `K(RW̄ − 1)/((R − 1)W̄)`
+- `check_demography.jl` (14 checks) — the Beverton–Holt fixed points `K(RW̄ − 1)/((R − 1)W̄)`
   (adults) and `K(RW̄ − 1)/(R − 1)` (survivors) and their stability, against
   `expected_offspring`; the thinned Poisson pgf of the Galton–Watson process, against
   `rescue_probability` and `extinction_distribution(:branching)`.
@@ -92,7 +92,7 @@ job. `common.jl` holds the shared helpers.
   terms, the two scaling invariances; spot checks of `xu_shen_critical_rate`,
   `xu_shen_equilibria`, `xu_shen_jacobian`, `xu_shen_stability`. Where a printed equation
   differs from the derivation the log records a note, with whether a result is affected.
-- `check_effective_size.jl` — the effective size of QTSim's life cycle (N adults, n breeders, N
+- `check_effective_size.jl` (29 checks) — the effective size of QTSim's life cycle (N adults, n breeders, N
   offspring with two distinct parents; validate/effective_size.md): the two-moment recursion of
   gene copies in different adults and in one adult, its mutation–drift balance E[V_G] = 2nV_m,
   coalescence times 2n + 1 and 2n + 2, the decay rate 1/(2n + 1), the variance size, the
@@ -101,6 +101,12 @@ job. `common.jl` holds the shared helpers.
   scheme returns n); haploid clones and fecundity selection;
   spot checks of `effective_size` (both schemes) and of the moments lowering's own drift
   (`hap_reproduce`, whose neutral fixed point is 2nV_m).
+- `check_blocks.jl` (79 checks) — linkage-block recombination and multi-locus variance identities.
+- `check_critical.jl` (62 checks) — critical environmental rate and extinction-threshold identities.
+- `check_linked_decay.jl` (76 checks) — linked-selection variance decay recursions.
+- `check_linked_dir.jl` (50 checks) — directional selection under physical linkage.
+- `check_linked_ld.jl` (39 checks) — linkage disequilibrium covariance identities.
+- `check_linked_source.jl` (51 checks) — linked-selection source-term identities.
 
 Square roots are handled by reducing a polynomial in `r = √D` modulo `r² = D`. Large
 rational identities are checked by substituting a closed form into the equations it

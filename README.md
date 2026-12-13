@@ -10,7 +10,7 @@ program by Andrew Meade (University of Reading); its source calls it QTLSim 1.0.
 
 The model follows a population of diploid individuals with an additive quantitative
 trait under Gaussian stabilising selection on viability, toward an optimum that can
-move. Survivors mate at random, gametes recombine at Poisson crossover points, and
+move. Survivors mate at random, gametes draw Poisson crossover points of which (as in QTSim, default `CrossoverModel = :qtsim`) only the first switches strands (at most one crossover per gamete), and
 offspring receive Poisson numbers of Gaussian mutations. The paper used it to estimate
 how fast a population can track a steadily changing environment before it goes extinct:
 about 3% of a phenotypic standard deviation per generation.
