@@ -20,8 +20,15 @@ predictions depend on.
 
 ## Installation
 
-QTLSim.jl is not registered in the Julia General registry; install it from GitHub
-(Julia 1.10 or later):
+`QTLSim.jl` requires Julia 1.13 or later. Install via [EcorecipesRegistry](https://github.com/ecorecipes/EcorecipesRegistry):
+
+```julia
+using Pkg
+Pkg.Registry.add(url = "https://github.com/ecorecipes/EcorecipesRegistry.git")
+Pkg.add("QTLSim")
+```
+
+Or install directly from GitHub:
 
 ```julia
 using Pkg

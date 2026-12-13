@@ -23,15 +23,22 @@ migration, and several traits with pleiotropy.
 
 ## Installation
 
-QTLSim.jl is not registered in the Julia General registry. Install it from GitHub:
+`QTLSim.jl` requires Julia 1.13 or later. Install via [EcorecipesRegistry](https://github.com/ecorecipes/EcorecipesRegistry):
+
+```julia
+using Pkg
+Pkg.Registry.add(url = "https://github.com/ecorecipes/EcorecipesRegistry.git")
+Pkg.add("QTLSim")
+```
+
+Or install directly from GitHub:
 
 ```julia
 using Pkg
 Pkg.add(url = "https://github.com/ecorecipes/QTLSim.jl")
 ```
 
-It needs Julia 1.10 or later. The categorical layer also needs Catlab
-(`Pkg.add("Catlab")`), which it loads as a package extension.
+The categorical layer also needs Catlab (`Pkg.add("Catlab")`), which it loads as a package extension.
 
 ## Quick start
 
